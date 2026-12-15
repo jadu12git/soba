@@ -1,0 +1,183 @@
+// Indicator registry: the list of indicators Soba knows, what each one needs, and the checks that
+// keep user settings valid. No page or chart code here (the Node tests run it).
+//
+// An indicator DEFINITION is a plain object. Fields:
+//
+//   id          unique key, saved in the browser (never rename one)
+//   name        full name shown in the library, e.g. "Exponential Moving Average"
+//   shortName   abbreviation shown in legends, e.g. "EMA"
+//   category    one of CATEGORIES below (not the virtual ones like "favorites")
+//   description one sentence for the library list
+//   doc         how it is calculated, in plain words (shown by the (i) button)
+//   plot        "overlay" (drawn on the price chart) or "pane" (its own panel under the chart)
+//   needs       market data it reads: "ohlc", "volume" (on every candle), "buyVolume" (not on
+//               candles yet; an indicator needing it shows as unavailable with the reason)
+//   inputs      calculation settings: [{ key, label, type, default, min, max, step, choices }]
+//               type is "int", "float", "source" (open/high/low/close/hl2/hlc3/ohlc4),
+//               "select" (choices: [[value, label]...]) or "bool"
+//   outputs     what it draws: [{ key, title, type: "line" | "histogram", color, negColor?, lineWidth?, when? }]
+//               when(p), optional: false if this output is switched off by the settings (e.g. RSI's MA)
+//   levels      (pane only, optional) fixed horizontal lines, e.g. RSI 70 / 30: [{ value, label }]
+//   range       (pane only, optional) fixed scale { min, max }, e.g. RSI 0..100
+//   warmup(p)   how many closed candles it needs before the first value
+//   repaint     "none": a closed candle's value never changes after it closes. Only the forming
+//               candle's value moves (and it is drawn as provisional).
+//   label(p)    the legend text for these settings, e.g. "EMA 20 close"
+//   create(p)   returns a calculator { push(bar), peek(bar) } (see math.js) whose results are
+//               { [output key]: number | null }
+//   check(p)    (optional) extra rule across inputs; returns an error message or null
+
+import { SOURCES } from "./math.js";
+
+// Library sections. "virtual" ones are built from the user's own lists, not from a category.
+export const CATEGORIES = [
+  { id: "favorites", name: "Favorites", virtual: true },
+  { id: "recent", name: "Recently used", virtual: true },
+  { id: "applied", name: "On this chart", virtual: true },
+  { id: "all", name: "All indicators", virtual: true },
+  { id: "trend", name: "Trend" },
+  { id: "momentum", name: "Momentum" },
+  { id: "volatility", name: "Volatility" },
+  { id: "volume", name: "Volume" },
+  { id: "structure", name: "Market structure" },
+  { id: "levels", name: "Support & resistance" },
+  { id: "metrics", name: "Metrics" },
+  { id: "strategies", name: "Strategies" },
+];
+
+// What the page can feed indicators today. Candles carry OHLC and total volume.
+export const DATA_AVAILABLE = new Set(["ohlc", "volume"]);
+export const DATA_BLOCKERS = {
+  buyVolume: "Needs the simulated buy/sell split on every candle. The engine already simulates it per tick; adding it to candles is planned for the next stage.",
+};
+
+export const LINE_STYLES = [[0, "Solid"], [1, "Dotted"], [2, "Dashed"]];
+
+const INPUT_TYPES = new Set(["int", "float", "source", "select", "bool"]);
+const OUTPUT_TYPES = new Set(["line", "histogram"]);
+
+const registry = new Map();
+
+/** Add a definition after checking it is complete. Throws on a broken definition. */
+export function defineIndicator(def) {
+  const problems = checkDefinition(def);
+  if (problems.length) throw new Error(`indicator ${def?.id}: ${problems.join("; ")}`);
+  if (registry.has(def.id)) throw new Error(`duplicate indicator id ${def.id}`);
+  registry.set(def.id, Object.freeze(def));
+  return def;
+}
+
+export function checkDefinition(def) {
+  const p = [];
+  if (!def || typeof def.id !== "string" || !/^[a-z][a-z0-9_]*$/.test(def.id)) p.push("id must be lower_snake_case");
+  for (const k of ["name", "shortName", "description", "doc"]) if (!def?.[k]) p.push(`missing ${k}`);
+  if (!CATEGORIES.some((c) => c.id === def?.category && !c.virtual)) p.push("unknown category");
+  if (!["overlay", "pane"].includes(def?.plot)) p.push("plot must be overlay or pane");
+  if (!Array.isArray(def?.needs) || !def.needs.length) p.push("needs is required");
+  if (!Array.isArray(def?.inputs)) p.push("inputs must be a list");
+  else for (const i of def.inputs) {
+    if (!i.key || !i.label || !INPUT_TYPES.has(i.type)) p.push(`bad input ${i.key}`);
+    if (i.type === "select" && !i.choices?.some(([v]) => v === i.default)) p.push(`input ${i.key} default not in choices`);
+  }
+  if (!Array.isArray(def?.outputs) || !def.outputs.length) p.push("outputs is required");
+  else for (const o of def.outputs) if (!o.key || !o.title || !OUTPUT_TYPES.has(o.type) || !o.color) p.push(`bad output ${o.key}`);
+  for (const f of ["warmup", "label", "create"]) if (typeof def?.[f] !== "function") p.push(`${f} must be a function`);
+  if (def?.repaint !== "none") p.push('repaint must be described ("none" for now)');
+  return p;
+}
+
+export const getIndicator = (id) => registry.get(id) ?? null;
+export const allIndicators = () => [...registry.values()];
+
+/** Is everything this indicator reads available? Returns null if yes, else the reason. */
+export function blocker(def) {
+  for (const n of def.needs) if (!DATA_AVAILABLE.has(n)) return DATA_BLOCKERS[n] ?? `Needs ${n} data, which the market doesn't provide yet.`;
+  return null;
+}
+
+export const defaultParams = (def) => Object.fromEntries(def.inputs.map((i) => [i.key, i.default]));
+
+export function defaultStyle(def) {
+  return Object.fromEntries(def.outputs.map((o) => [o.key, {
+    color: o.color, negColor: o.negColor ?? o.color, lineWidth: o.lineWidth ?? 2, lineStyle: o.lineStyle ?? 0, visible: true,
+  }]));
+}
+
+/**
+ * Check user-entered settings. Returns { params, errors } where params has every input (invalid
+ * or missing ones replaced by the default) and errors maps input key -> message.
+ */
+export function validateParams(def, raw) {
+  const params = {}, errors = {};
+  for (const i of def.inputs) {
+    const v = raw?.[i.key];
+    const r = checkInput(i, v);
+    if (r.error) { errors[i.key] = r.error; params[i.key] = i.default; } else params[i.key] = r.value;
+  }
+  if (!Object.keys(errors).length && def.check) {
+    const msg = def.check(params);
+    if (msg) errors._ = msg;
+  }
+  return { params, errors };
+}
+
+function checkInput(i, v) {
+  if (v === undefined || v === null || v === "") return { value: i.default };
+  switch (i.type) {
+    case "int": case "float": {
+      const n = typeof v === "number" ? v : Number(v);
+      if (!Number.isFinite(n)) return { error: "Enter a number" };
+      if (i.type === "int" && !Number.isInteger(n)) return { error: "Enter a whole number" };
+      if (i.min !== undefined && n < i.min) return { error: `At least ${i.min}` };
+      if (i.max !== undefined && n > i.max) return { error: `At most ${i.max}` };
+      return { value: n };
+    }
+    case "source": return SOURCES.some(([k]) => k === v) ? { value: v } : { error: "Unknown source" };
+    case "select": return i.choices.some(([k]) => k === v) ? { value: v } : { error: "Unknown choice" };
+    case "bool": return typeof v === "boolean" ? { value: v } : { error: "Must be on or off" };
+    default: return { error: "Unknown input type" };
+  }
+}
+
+const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+
+/** Clean saved style (colors must be #rrggbb or #rrggbbaa, widths 1..4). Unknown keys are dropped. */
+export function sanitizeStyle(def, raw) {
+  const base = defaultStyle(def), out = {};
+  for (const o of def.outputs) {
+    const r = raw?.[o.key] ?? {}, d = base[o.key];
+    out[o.key] = {
+      color: HEX.test(r.color) ? r.color : d.color,
+      negColor: HEX.test(r.negColor) ? r.negColor : d.negColor,
+      lineWidth: [1, 2, 3, 4].includes(r.lineWidth) ? r.lineWidth : d.lineWidth,
+      lineStyle: [0, 1, 2].includes(r.lineStyle) ? r.lineStyle : d.lineStyle,
+      visible: typeof r.visible === "boolean" ? r.visible : d.visible,
+    };
+  }
+  return out;
+}
+
+/**
+ * Search the library. Empty query returns everything. Ranked: exact abbreviation, then name or
+ * abbreviation starting with the query, then the query anywhere in name, abbreviation, category
+ * or keywords.
+ */
+export function searchIndicators(query, list = allIndicators()) {
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!q) return list.slice();
+  const scored = [];
+  for (const d of list) {
+    const short = d.shortName.toLowerCase(), name = d.name.toLowerCase();
+    const cat = CATEGORIES.find((c) => c.id === d.category)?.name.toLowerCase() ?? "";
+    const hay = [name, short, cat, ...(d.keywords ?? [])].join(" ");
+    let score = 0;
+    if (short === q) score = 3;
+    else if (short.startsWith(q) || name.startsWith(q)) score = 2;
+    else if (q.split(/\s+/).every((w) => hay.includes(w))) score = 1;
+    if (score) scored.push([score, d]);
+  }
+  return scored.sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name)).map(([, d]) => d);
+}
+
+/** A short "SOURCE" label, e.g. "close" -> "close", "hlc3" -> "hlc3". */
+export const sourceLabel = (src) => SOURCES.find(([k]) => k === src)?.[1] ?? src;

@@ -176,8 +176,19 @@ soba/
       api/problems.py     standard JSON error responses
       static/demo.html    live demo chart (TradingView Lightweight Charts)
       static/chart-view-controls.js  zoom / scroll / reset buttons for the chart
+      static/indicators/  the Indicators button, library, legends and indicator panes
+        math.js           streaming SMA / EMA / RMA / WMA / stdev (push = candle closed, peek = forming)
+        registry.js       what an indicator definition contains, settings checks, search
+        trend.js, momentum.js, volatility.js   the indicator definitions
+        engine.js         candles in, indicator values out (shares the chart's candle messages)
+        state.js          applied indicators, panes, favorites, templates (saved in the browser)
+        renderer.js, library-panel.js, settings-dialog.js, index.js   drawing and dialogs
+    tests/js/             JavaScript tests for static/ (run with node --test)
     tests/                pytest tests, one file per module
 ```
+
+The indicator roadmap (what is built in each stage and what is blocked) is in
+[`docs/indicators/PLAN.md`](docs/indicators/PLAN.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >

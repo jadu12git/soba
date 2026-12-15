@@ -1,0 +1,89 @@
+// Indicators: the one function the page calls. It adds the "Indicators" button to the chart
+// header and connects the pieces:
+//
+//   engine.js           candles in, indicator values out (no drawing)
+//   state.js            which indicators are applied, with what settings (saved in the browser)
+//   renderer.js         draws them on the chart, in the price pane or their own panes
+//   library-panel.js    the searchable library dialog
+//   settings-dialog.js  the settings dialog of one indicator
+//
+//   import { addIndicators } from "/static/indicators/index.js";
+//   const indicators = addIndicators(chart, LightweightCharts, {
+//     button: document.getElementById("ind-button-slot"),
+//     wrap: document.querySelector(".chart-wrap"),
+//     getTimeframe: () => "1m",
+//     getChartKind: () => "time",      // "price" for Renko / Line Break (indicators hide there)
+//   });
+//   indicators.setSnapshot(candles, forming);   // pass along the SAME messages the chart gets
+//   indicators.onCandle(candle, isFinal);
+//   indicators.refresh();                       // after a chart type or timeframe change
+//
+// Shortcut: "/" opens the library (when you aren't typing in a box).
+
+import "./catalog.js";
+import { createIndicatorEngine } from "./engine.js";
+import { createIndicatorState } from "./state.js";
+import { createIndicatorRenderer } from "./renderer.js";
+import { createLibraryPanel } from "./library-panel.js";
+import { createSettingsDialog } from "./settings-dialog.js";
+
+const CSS = `
+  .ind-open { display:flex; align-items:center; gap:6px; height:30px; padding:0 10px 0 8px; border-radius:6px; background:transparent;
+    border:1px solid transparent; color:#e6e8eb; font:inherit; cursor:pointer; }
+  .ind-open:hover, .ind-open[aria-expanded="true"] { background:rgba(255,255,255,.08); }
+  .ind-open:focus-visible { outline:2px solid #ff7a1a; outline-offset:1px; }
+  .ind-open svg { width:20px; height:20px; color:#ff7a1a; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .ind-open .ind-count { font-size:11px; font-weight:600; color:#1b1b1b; background:#ff7a1a; border-radius:9px; padding:0 6px; }
+  .ind-open .ind-count:empty { display:none; }
+`;
+const ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15c3-1 4-9 8-9s4 6 8 4"/><path d="M2 11c3 0 4-4 7-4" opacity=".5"/><path d="M12.5 3.5h-2.2c-1 0-1.5.6-1.7 1.6L7 16.2"/><path d="M6.6 9.2h4.2"/></svg>';
+
+function safeStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
+export function addIndicators(chart, LC, opts) {
+  if (!document.getElementById("indicators-button-css")) {
+    const el = document.createElement("style");
+    el.id = "indicators-button-css"; el.textContent = CSS;
+    document.head.appendChild(el);
+  }
+  const engine = createIndicatorEngine();
+  const state = createIndicatorState(safeStorage());
+  const settings = createSettingsDialog(state);
+  const library = createLibraryPanel(state, { onSettings: (uid) => settings.open(uid) });
+  const renderer = createIndicatorRenderer(chart, LC, {
+    engine, state, wrap: opts.wrap,
+    getTimeframe: opts.getTimeframe, getChartKind: opts.getChartKind,
+    onSettings: (uid) => settings.open(uid),
+    onDocs: (id) => library.open("all", id),
+  });
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ind-open";
+  btn.title = "Indicators, metrics & strategies ( / )";
+  btn.setAttribute("aria-haspopup", "dialog");
+  btn.innerHTML = `${ICON}<span>Indicators</span><span class="ind-count" aria-label="indicators on the chart"></span>`;
+  btn.onclick = () => library.open();
+  opts.button.appendChild(btn);
+  const count = () => { btn.querySelector(".ind-count").textContent = state.instances.length || ""; };
+  state.onChange(count);
+  count();
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || library.isOpen) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+    e.preventDefault();
+    library.open();
+  });
+
+  return {
+    setSnapshot: (candles, forming) => engine.setSnapshot(candles, forming),
+    onCandle: (candle, final) => engine.onCandle(candle, final),
+    refresh: () => renderer.refresh(),
+    setPrecision: (p) => renderer.setPrecision(p),
+    openLibrary: () => library.open(),
+    state, engine,
+  };
+}
