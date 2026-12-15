@@ -26,18 +26,20 @@
     background:rgba(23,26,33,.62); border:1px solid rgba(255,255,255,.08);
     -webkit-backdrop-filter:blur(14px) saturate(160%); backdrop-filter:blur(14px) saturate(160%);
     box-shadow:0 8px 24px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
-    opacity:0; transition:opacity .15s; }
-  .chart-wrap:hover .chart-controls, .chart-controls:focus-within { opacity:1; }
-  @media (hover:none) { .chart-controls { opacity:1; } }  /* phones/tablets have no hover, so always show */
+    opacity:0; pointer-events:none; transition:opacity .25s; }
+  /* Hidden by default. The script adds .show when the pointer reaches the bottom of the chart (see "Dock
+     visibility" below). pointer-events:none means a hidden button can't be clicked by accident. */
+  .chart-controls.show, .chart-controls:focus-within { opacity:1; pointer-events:auto; }
   .chart-controls .gap { width:1px; height:18px; margin:0 2px; background:rgba(255,255,255,.12); }
   .chart-controls button { position:relative; display:grid; place-items:center; width:28px; height:28px; padding:0;
     border:none; border-radius:8px; color:#fff; background:var(--tile);
     box-shadow:0 2px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
-    transition:transform .18s cubic-bezier(.34,1.56,.64,1), filter .15s; }
+    transition:filter .15s; }
   .chart-controls button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2;
     stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
-  .chart-controls button:hover { transform:translateY(-3px) scale(1.12); filter:brightness(1.1); }
-  .chart-controls button:active { transform:scale(.94); transition-duration:.06s; }
+  /* No movement on hover or click: the tile just gets slightly brighter, then slightly darker while pressed. */
+  .chart-controls button:hover { filter:brightness(1.12); }
+  .chart-controls button:active { filter:brightness(.92); }
   .chart-controls button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
   .chart-controls .t-zoom   { --tile:linear-gradient(160deg,#6ea8ff,#2f6fed); }
   .chart-controls .t-scroll { --tile:linear-gradient(160deg,#3fe0b0,#10a37f); }
@@ -66,9 +68,9 @@
   <div id="chart"></div>
   <div class="chart-controls" role="toolbar" aria-label="Chart view">
     <button id="zoom-out" class="t-zoom" data-tip="Zoom out" aria-label="Zoom out">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M20 20l-4.2-4.2"/></svg></button>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
     <button id="zoom-in" class="t-zoom" data-tip="Zoom in" aria-label="Zoom in">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M11 8v6M20 20l-4.2-4.2"/></svg></button>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
     <span class="gap" aria-hidden="true"></span>
     <button id="scroll-left" class="t-scroll" data-tip="Scroll to the left" aria-label="Scroll to the left">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
@@ -222,6 +224,40 @@ $("zoom-out").onclick = () => zoom(ZOOM_STEP);
 $("scroll-left").onclick = () => scrollBars(-1);
 $("scroll-right").onclick = () => scrollBars(+1);
 $("reset-view").onclick = resetView;
+
+// ---- Dock visibility: only show the controls when the user goes looking for them ------------------
+// The dock stays hidden while you just watch the chart. Moving the pointer (or tapping) into the bottom
+// strip of the chart shows it. Once you stop using it, it fades out again after HIDE_DELAY_MS.
+const dock = document.querySelector(".chart-controls");
+const chartWrap = document.querySelector(".chart-wrap");
+const SHOW_ZONE_PX = 120;     // how close to the bottom edge of the chart the pointer must be
+const HIDE_DELAY_MS = 2500;   // how long the dock waits, unused, before fading out
+let hideTimer = null;
+let lastPointer = "mouse";
+
+function showDock() { dock.classList.add("show"); }
+function hideDockSoon() {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => {
+    hideTimer = null;
+    // Still in use? A mouse resting on the dock or a keyboard focus inside it keeps it open.
+    // (Touch screens leave a fake :hover behind after a tap, so don't trust :hover for touch.)
+    const hovering = lastPointer === "mouse" && dock.matches(":hover");
+    if (hovering || dock.matches(":focus-within")) hideDockSoon();
+    else dock.classList.remove("show");
+  }, HIDE_DELAY_MS);
+}
+function onChartPointer(e) {
+  lastPointer = e.pointerType;
+  const inZone = chartWrap.getBoundingClientRect().bottom - e.clientY <= SHOW_ZONE_PX;
+  if (inZone) { showDock(); hideDockSoon(); }          // every move/tap in the zone restarts the countdown
+  else if (dock.classList.contains("show") && !hideTimer) hideDockSoon();  // left the zone: let it time out
+}
+// Capture phase: we see the events before the chart's own canvas handles them.
+chartWrap.addEventListener("pointermove", onChartPointer, { capture: true });
+chartWrap.addEventListener("pointerdown", onChartPointer, { capture: true });
+chartWrap.addEventListener("pointerleave", () => { if (dock.classList.contains("show")) hideDockSoon(); });
+dock.addEventListener("focusout", hideDockSoon);       // keyboard user tabbed away from the dock
 
 // Keyboard shortcut: Alt+R (Option+R on a Mac). We check e.code ("KeyR"), not e.key, because on a
 // Mac Option+R types the "®" character, so e.key would not be "r".
