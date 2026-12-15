@@ -22,7 +22,7 @@
 
 // ---- Settings: change these to tune how the dock feels ------------------------------------
 const ZOOM_STEP = 1.25;      // each click shows 25% more bars (zoom out) or 20% fewer (zoom in)
-const SCROLL_STEP = 0.25;    // each click moves a quarter of the visible width
+const SCROLL_STEP = 0.125;   // each click moves an eighth of the visible width
 const MIN_BARS = 10;         // never zoom in closer than 10 bars across the screen
 const MAX_BARS = 2000;       // never zoom out further than this many bars
 const SHOW_ZONE_PX = 120;    // how close to the bottom edge of the chart the pointer must be
