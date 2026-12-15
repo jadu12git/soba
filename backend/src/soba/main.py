@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -9,7 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from soba import __version__
@@ -109,12 +110,19 @@ def create_app(
         await StreamConnection(ws, registry, hub, settings).serve()
 
     # Serve files in soba/static/ (like chart-view-controls.js) at /static/<name>.
+    #
+    # The demo page loads them from a "versioned" folder instead: /static/v/<version>/<name>,
+    # where <version> is a fingerprint of every file in static/. When any file changes and the
+    # server restarts, the fingerprint changes, so every URL is new and the browser MUST download
+    # fresh copies. (Safari kept running old cached JavaScript after a `git pull` otherwise.)
+    # Imports inside the scripts are relative ("./chart-types.js"), so they stay in the same
+    # versioned folder automatically.
+    version = static_version()
+    app.mount(f"/static/v/{version}", StaticFiles(directory=STATIC), name="static-versioned")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    demo_html = (STATIC / "demo.html").read_text().replace('"/static/', f'"/static/v/{version}/')
 
-    # Tell the browser to re-check the page and its JavaScript on every load. Without this,
-    # browsers (Safari especially) can keep running old copies of the chart files for a while
-    # after you `git pull`, so a merged change seems to be missing. Re-checking is cheap: when
-    # nothing changed, the server answers "304 Not Modified" and the browser uses its copy.
+    # The page itself must also never come from the cache, or it would point at old versions.
     @app.middleware("http")
     async def no_stale_frontend(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -126,10 +134,24 @@ def create_app(
         return response
 
     @app.get("/demo", include_in_schema=False)
-    def demo() -> FileResponse:
-        return FileResponse(STATIC / "demo.html", media_type="text/html")
+    def demo() -> HTMLResponse:
+        return HTMLResponse(demo_html)
+
+    @app.get("/", include_in_schema=False)
+    def home() -> RedirectResponse:
+        return RedirectResponse("/demo")
 
     return app
+
+
+def static_version() -> str:
+    """Short fingerprint of everything in static/ (changes whenever any file there changes)."""
+    h = hashlib.sha256()
+    for f in sorted(STATIC.rglob("*")):
+        if f.is_file():
+            h.update(f.relative_to(STATIC).as_posix().encode())
+            h.update(f.read_bytes())
+    return h.hexdigest()[:12]
 
 
 def app_factory() -> FastAPI:
