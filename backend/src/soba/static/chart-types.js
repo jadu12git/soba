@@ -16,7 +16,7 @@
 //     selected timeframe, so a smaller timeframe gives them finer input. Their bricks are spaced
 //     evenly on the chart and are NOT time candles: the time shown for a brick is when it formed.
 
-import { SESSION_CHOICES, PERIOD_CHOICES } from "./order-flow.js";
+import { SESSION_CHOICES, TPO_SESSION_CHOICES, TPO_PERIOD_CHOICES } from "./order-flow.js";
 
 // ---- Icons (SVG drawn on a 20x20 grid, stroked with currentColor) -------------------------
 const I = {
@@ -84,8 +84,8 @@ export const CHART_TYPES = [
   { id: "tpo", name: "Time price opportunity", group: "Market profile", icon: I.tpo, kind: "time", draw: "custom",
     needs: ["ohlc", "volumeAtPrice"],
     options: {
-      session: { label: "Session (simulated UTC)", type: "choice", choices: SESSION_CHOICES, default: "1d" },
-      period: { label: "Letter every", type: "choice", choices: PERIOD_CHOICES, default: "30m" },
+      sessionLength: { label: "Session (simulated UTC)", type: "choice", choices: TPO_SESSION_CHOICES, default: "auto" },
+      letterPeriod: { label: "Letter every", type: "choice", choices: TPO_PERIOD_CHOICES, default: "auto" },
       rowTicks: { label: "Price step in ticks (0 = auto)", type: "int", min: 0, max: 100000, default: 0 },
       valueArea: { label: "Value area %", type: "int", min: 50, max: 95, default: 70 },
     } },

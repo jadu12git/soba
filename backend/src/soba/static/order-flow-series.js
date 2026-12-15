@@ -170,8 +170,8 @@ function drawFootprints(env) {
 function drawSessions(env, mode, sessions) {
   const { ctx, hr, vr, spacing, st, y, bars, all, xOfIndex, width: W, height: H } = env;
   const rowSize = st.rowSize;
-  // Candles underneath: full strength for the volume profile, faint behind TPO letters.
-  for (const b of bars) plainCandle(env, b, mode === "tpo" ? 0.22 : 0.9);
+  // Candles stay under the volume profile. TPO replaces them: its letters ARE the price action.
+  if (mode !== "tpo") for (const b of bars) plainCandle(env, b, 0.9);
   if (!rowSize || !bars.length) return;
 
   const sessionSec = st.sessionMs / 1000;
@@ -193,12 +193,20 @@ function drawSessions(env, mode, sessions) {
     const sx0 = Math.round(x0 * hr), sx1 = Math.round(x1 * hr), width = sx1 - sx0;
     if (width < 2) continue;
 
-    // The profile hangs off the left edge of the session's VISIBLE part, so a long session that
-    // started off screen (say a 1-day session on a 1-minute chart) still shows its profile.
-    const vx0 = Math.max(sx0, 0), vWidth = Math.min(sx1, W) - vx0;
-    if (vWidth < 2) continue;
-    if (mode === "sessionVolumeProfile") drawVolumeProfile(ctx, prof, rowSize, vx0, vWidth, y, hr);
-    else drawTpo(ctx, prof, rowSize, vx0, vWidth, y, hr, vr);
+    if (mode === "sessionVolumeProfile") {
+      // The volume profile hangs off the left edge of the session's VISIBLE part, so a long session
+      // that started off screen (say 1 day on a 1-minute chart) still shows its profile.
+      const vx0 = Math.max(sx0, 0), vWidth = Math.min(sx1, W) - vx0;
+      if (vWidth < 2) continue;
+      drawVolumeProfile(ctx, prof, rowSize, vx0, vWidth, y, hr);
+    } else {
+      // A TPO profile sits on its own session's time span, starting where the session starts,
+      // and never spills into the next session.
+      ctx.save();
+      ctx.beginPath(); ctx.rect(sx0, 0, width, H); ctx.clip();
+      drawTpo(ctx, prof, rowSize, sx0, width, y, hr, vr);
+      ctx.restore();
+    }
 
     // POC (solid) and value area high / low (dashed) across the session.
     const line = (price, dash, label) => {
@@ -240,9 +248,9 @@ function drawTpo(ctx, prof, rowSize, sx0, width, y, hr, vr) {
   // One letter per period that traded at the price; letters line up left to right.
   const cw = Math.max(2 * hr, Math.min(11 * hr, (width * 0.92) / Math.max(1, prof.maxCount)));
   const rowH = Math.abs(y(rowSize) - y(0));
-  const letters = cw >= 6 * hr && rowH >= 8 * vr;
+  const letters = cw >= 6 * hr && rowH >= 7 * vr;   // too small for a readable letter: draw blocks
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.font = `600 ${Math.round(Math.min(rowH * 0.85, cw * 1.2, 12 * vr))}px ${FONT}`;
+  ctx.font = `600 ${Math.round(Math.min(rowH * 0.95, cw * 1.2, 12 * vr))}px ${FONT}`;
   prof.rows.forEach((r, i) => {
     const top = Math.round(y(r.price + rowSize)), bottom = Math.round(y(r.price));
     const h = Math.max(1, bottom - top);

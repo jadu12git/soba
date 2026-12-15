@@ -18,10 +18,30 @@
 export const HOUR_MS = 3_600_000;
 export const SESSION_CHOICES = [["1h", "1 hour"], ["4h", "4 hours"], ["1d", "1 day"]];
 export const PERIOD_CHOICES = [["5m", "5 minutes"], ["15m", "15 minutes"], ["30m", "30 minutes"], ["1h", "1 hour"]];
+// TPO also offers "auto": a session and letter size that fit the chart's timeframe.
+export const TPO_SESSION_CHOICES = [["auto", "Auto"], ...SESSION_CHOICES];
+export const TPO_PERIOD_CHOICES = [["auto", "Auto"], ...PERIOD_CHOICES];
 const TF_MS = { "1m": 60_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "1h": HOUR_MS, "4h": 4 * HOUR_MS, "1d": 24 * HOUR_MS };
 
 /** Milliseconds in a timeframe code like "30m" (0 if unknown). */
 export function tfMs(code) { return TF_MS[code] ?? 0; }
+
+/**
+ * Automatic TPO session for a chart timeframe: long enough to hold a readable profile, short enough
+ * that each session sits on its own stretch of the chart (1m chart: 1 hour, 5m: 4 hours, else 1 day).
+ */
+export function autoTpoSession(chartTf) {
+  const ms = tfMs(chartTf);
+  return ms <= TF_MS["1m"] ? "1h" : ms <= TF_MS["5m"] ? "4h" : "1d";
+}
+
+/** Automatic TPO letter period: about a dozen letters per session (1h: 5m, 4h: 15m, 1 day: 1h). */
+export function autoTpoPeriod(session) {
+  const target = tfMs(session) / 12;
+  let best = PERIOD_CHOICES[0][0];
+  for (const [code] of PERIOD_CHOICES) if (tfMs(code) <= target) best = code;
+  return best;
+}
 
 /** The larger of two timeframe codes. */
 export function largerTf(a, b) { return tfMs(a) >= tfMs(b) ? a : b; }
