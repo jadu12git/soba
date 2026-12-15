@@ -22,7 +22,9 @@
 
 // ---- Settings: change these to tune how the dock feels ------------------------------------
 const ZOOM_STEP = 1.25;      // each click shows 25% more bars (zoom out) or 20% fewer (zoom in)
-const SCROLL_STEP = 0.125;   // each click moves an eighth of the visible width
+const SCROLL_BARS = 1;       // each click of the scroll arrows moves the chart this many bars (candles)
+const HOLD_DELAY_MS = 400;   // hold a scroll arrow this long and it starts repeating...
+const HOLD_REPEAT_MS = 60;   // ...one SCROLL_BARS step every this many milliseconds, until you let go
 const MIN_BARS = 10;         // never zoom in closer than 10 bars across the screen
 const MAX_BARS = 2000;       // never zoom out further than this many bars
 const SHOW_ZONE_PX = 120;    // how close to the bottom edge of the chart the pointer must be
@@ -109,14 +111,34 @@ export function zoom(chart, factor) {
   ts.setVisibleLogicalRange({ from: r.to - width, to: r.to });
 }
 
-export function scrollBars(chart, direction) {
+export function scrollBars(chart, direction, bars = SCROLL_BARS) {
   const ts = chart.timeScale();
-  const r = ts.getVisibleLogicalRange();
-  if (!r) return;
+  if (!ts.getVisibleLogicalRange()) return; // no data yet
   // scrollPosition() = how many bars the newest candle sits away from the right edge.
-  // direction: -1 = left (older candles), +1 = right (newer). `true` animates the move.
-  const shift = (r.to - r.from) * SCROLL_STEP * direction;
-  ts.scrollToPosition(ts.scrollPosition() + shift, true);
+  // direction: -1 = left (older candles), +1 = right (newer).
+  // The last argument `false` means "jump, don't animate": a 1-bar move is small enough to look
+  // smooth, and an animation would lag behind when the button is held down and repeating.
+  ts.scrollToPosition(ts.scrollPosition() + bars * direction, false);
+}
+
+// Press-and-hold for the scroll arrows, like TradingView: one step as soon as you press, then,
+// if you keep holding, a step every HOLD_REPEAT_MS until you let go or the pointer leaves the button.
+function holdToRepeat(button, step) {
+  let delayTimer = null;
+  let repeatTimer = null;
+  function stop() {
+    clearTimeout(delayTimer);
+    clearInterval(repeatTimer);
+    delayTimer = repeatTimer = null;
+  }
+  button.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return; // left mouse button, finger or pen only
+    stop();
+    step();
+    delayTimer = setTimeout(() => { repeatTimer = setInterval(step, HOLD_REPEAT_MS); }, HOLD_DELAY_MS);
+  });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) button.addEventListener(ev, stop);
+  window.addEventListener("blur", stop); // switching apps mid-hold must not leave it scrolling
 }
 
 export function resetView(chart) {
@@ -176,10 +198,19 @@ export function addChartViewControls(chart, container) {
     "scroll-right": () => scrollBars(chart, +1),
     "reset-view": () => resetView(chart),
   };
+  const isScroll = (id) => id === "scroll-left" || id === "scroll-right";
+
+  // The scroll arrows react on press (and repeat while held), not on click.
+  for (const id of ["scroll-left", "scroll-right"]) holdToRepeat(dock.querySelector("#" + id), actions[id]);
+
   // One click listener for the whole dock: find which button was clicked and run its action.
   dock.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
-    if (btn && actions[btn.id]) actions[btn.id]();
+    if (!btn || !actions[btn.id]) return;
+    // A mouse/touch click on a scroll arrow already moved the chart on pointerdown. e.detail is 0
+    // only for keyboard "clicks" (Enter or Space), so those still scroll one step.
+    if (isScroll(btn.id) && e.detail !== 0) return;
+    actions[btn.id]();
   });
 
   autoShowDock(dock, container);

@@ -116,3 +116,17 @@ def test_chart_view_controls_script_is_served(client: TestClient) -> None:
     assert "javascript" in r.headers["content-type"]
     for control in ("zoom-in", "zoom-out", "scroll-left", "scroll-right", "reset-view"):
         assert f'id="{control}"' in r.text
+
+
+def test_demo_page_loads_chart_type_picker(client: TestClient) -> None:
+    html = client.get("/demo").text
+    assert 'from "/static/chart-type-picker.js"' in html
+    assert 'from "/static/chart-series.js"' in html
+    assert 'id="ct-picker"' in html
+
+
+def test_chart_type_scripts_are_served(client: TestClient) -> None:
+    for name in ("chart-types.js", "chart-series.js", "chart-type-picker.js"):
+        r = client.get(f"/static/{name}")
+        assert r.status_code == 200, name
+        assert "javascript" in r.headers["content-type"], name
