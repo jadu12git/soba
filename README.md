@@ -58,34 +58,46 @@ Interpreter** > choose the one that shows `backend/.venv`. (The repo's
 > Run `source .venv/bin/activate` from the `backend` folder. You need to do
 > this in every new terminal window.
 
-### 4. Set the master secret
-
-Every simulated price is derived from a secret key. Create one for your
-machine:
+### 4. Run the server
 
 ```bash
-export SOBA_MASTER_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
+./run.sh
 ```
 
-`export` only lasts for this terminal window. If you skip it, the server still
-starts but warns you and the prices change on every restart.
-
-### 5. Run the server
-
-```bash
-uvicorn --factory soba.main:app_factory --port 8000
-```
+`run.sh` (in `backend/`) does the setup for you: it uses the venv, creates a
+master secret once in `backend/.soba-secret` (every simulated price is derived
+from it, and keeping the same one means prices stay the same across restarts),
+and starts the server. Open the file to see each step explained.
 
 Wait for `Application startup complete` (it first generates 48 simulated hours
 of price history, about 5 seconds). Then open in your browser:
 
-* http://localhost:8000/demo : a live candlestick chart. Switch the market to
+* http://127.0.0.1:8000/demo : a live candlestick chart. Switch the market to
   "Practice demo at 60x" to watch a simulated hour pass every minute.
-* http://localhost:8000/docs : the interactive REST API docs.
+* http://127.0.0.1:8000/docs : the interactive REST API docs.
 
-Stop the server with `Ctrl+C`.
+**Keep that terminal open** while you use the page: the page gets all its
+data from the server. Stop the server with `Ctrl+C`.
 
-### 6. Run the tests
+#### If something goes wrong
+
+* **Page says "Failed to load" or "can't reach the Soba server"**: the server
+  stopped. Look at the terminal running `./run.sh` for an error, then start it
+  again.
+* **`No module named 'soba'`** when running `uvicorn` yourself: newer Python
+  on macOS can skip the editable-install link file. `./run.sh` already works
+  around this with `--app-dir src`; if you start uvicorn by hand, add
+  `--app-dir src` too.
+* **`address already in use`**: another server is still running on port 8000.
+  Stop it with `Ctrl+C` in its terminal, or run `./run.sh 8001`.
+* **Starting it by hand** (what `run.sh` does):
+  ```bash
+  source .venv/bin/activate
+  export SOBA_MASTER_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
+  uvicorn --factory soba.main:app_factory --app-dir src --port 8000
+  ```
+
+### 5. Run the tests
 
 Open a second terminal (the `+` button in the terminal panel), then:
 
@@ -113,6 +125,7 @@ git pull                          # get the latest merged work
 cd backend && source .venv/bin/activate
 pip install -e ".[dev]"           # only if pyproject.toml changed
 pytest -m "not slow"
+./run.sh                          # start the server
 ```
 
 ### With Docker (optional)
