@@ -18,7 +18,7 @@ const LEVEL_COLOR = "rgba(139,147,161,.55)";
 
 const CSS = `
   .ind-legend { position:absolute; left:8px; z-index:4; display:flex; flex-direction:column; gap:2px;
-    max-width:calc(100% - 90px); pointer-events:none; font:12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    max-width:calc(100% - 90px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; pointer-events:none; font:12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   .ind-row { display:flex; align-items:center; gap:6px; min-height:22px; padding:1px 4px; border-radius:6px; pointer-events:auto;
     color:#c9ced6; white-space:nowrap; width:max-content; max-width:100%; }
   .ind-row:hover, .ind-row:focus-within { background:rgba(23,26,33,.85); }
@@ -37,7 +37,7 @@ const CSS = `
   .ind-btn svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   .ind-pane-btns { position:absolute; right:70px; z-index:4; display:flex; gap:1px; padding:1px; border-radius:6px;
     background:rgba(23,26,33,.7); }
-  .ind-menu { position:fixed; z-index:40; min-width:190px; background:#fff; color:#1d1f24; border-radius:10px; padding:5px;
+  .ind-menu { color-scheme:light; position:fixed; z-index:40; min-width:190px; background:#fff; color:#1d1f24; border-radius:10px; padding:5px;
     box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid #ff7a1a; font:13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   .ind-menu button { display:block; width:100%; text-align:left; padding:7px 10px; border:none; border-radius:7px; background:transparent;
     color:inherit; font:inherit; cursor:pointer; }
@@ -94,13 +94,16 @@ export function createIndicatorRenderer(chart, LC, opts) {
     else common.priceFormat = { type: "price", precision: 2, minMove: 0.01 };
     if (def.range) common.autoscaleInfoProvider = () => ({ priceRange: { minValue: def.range.min, maxValue: def.range.max } });
     if (out.type === "histogram") return { ...common, color: st.color };
+    if (out.type === "dots") {
+      return { ...common, color: st.color, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: st.lineWidth, crosshairMarkerVisible: false };
+    }
     return { ...common, color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, crosshairMarkerVisible: on };
   }
 
   function mount(inst) {
     const def = getIndicator(inst.id);
     const run = engine.acquire(def, inst.params);
-    const m = { inst, def, run, series: {}, lines: [] };
+    const m = { inst, def, run, series: {}, lines: [], fills: [] };
     const pane = paneIndexOf(inst.pane), on = shown(inst);
     for (const out of def.outputs) {
       const Type = out.type === "histogram" ? LC.HistogramSeries : LC.LineSeries;
@@ -111,6 +114,11 @@ export function createIndicatorRenderer(chart, LC, opts) {
     for (const lv of def.levels ?? []) {
       m.lines.push(first.createPriceLine({ price: lv.value, color: LEVEL_COLOR, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: "" }));
     }
+    (def.fills ?? []).forEach((fill, k) => {
+      const prim = new BandFill(chart, m, fill, k, { valueAt, timeAt, shiftOf, shown });
+      m.series[fill.between[0]].attachPrimitive(prim);
+      m.fills.push(prim);
+    });
     mounted.set(inst.uid, m);
     setData(m);
   }
@@ -123,24 +131,59 @@ export function createIndicatorRenderer(chart, LC, opts) {
     mounted.clear();
   }
 
-  function point(m, out, v, time) {
-    const x = v?.[out.key];
+  // Candle i's results (i = candles.length is the forming candle), or undefined.
+  const valueAt = (m, i) => (i < engine.candles.length ? m.run.values[i] : i === engine.candles.length ? m.run.forming : undefined);
+  const barAt = (i) => (i < engine.candles.length ? engine.candles[i] : engine.forming);
+
+  // Chart time for position j. Positions after the last candle (Ichimoku's cloud is drawn ahead)
+  // continue the candle spacing into the future; they are only places to draw, not candles.
+  function timeAt(j) {
+    const candles = engine.candles, f = engine.forming;
+    if (j < candles.length) return candles[j].time;
+    const lastIdx = candles.length - (f ? 0 : 1);
+    const last = f ?? candles[candles.length - 1];
+    if (!last) return null;
+    if (j === lastIdx) return last.time;
+    const step = engine.barSeconds || (candles.length > 1 ? candles[candles.length - 1].time - candles[candles.length - 2].time : 60);
+    return last.time + (j - lastIdx) * step;
+  }
+
+  function point(m, out, i, time) {
+    const v = valueAt(m, i), x = v?.[out.key];
     if (x === null || x === undefined) return { time };
     if (out.type !== "histogram") return { time, value: x };
     const st = m.inst.style[out.key];
-    return { time, value: x, color: x >= 0 ? st.color : st.negColor };
+    let up = x >= 0;
+    if (out.colorBy === "change") { const p = valueAt(m, i - 1)?.[out.key]; up = p === null || p === undefined || x >= p; }
+    else if (out.colorBy === "candle") { const b = barAt(i); up = !b || b.close >= b.open; }
+    return { time, value: x, color: up ? st.color : st.negColor };
   }
+
+  const shiftOf = (m, out) => (out.shift ? out.shift(m.inst.params) : 0);
+
+  function outputData(m, out) {
+    const n = engine.candles.length + (engine.forming ? 1 : 0), s = shiftOf(m, out), data = [];
+    for (let i = Math.max(0, -s); i < n; i++) {
+      const t = timeAt(i + s);
+      if (t !== null) data.push(point(m, out, i, t));
+    }
+    // Lightweight Charts draws a line straight across missing values. For outputs that switch on
+    // and off (Supertrend's up/down lines) make the segment leading into a gap invisible: a
+    // segment takes the colour of the point it starts from.
+    if (out.gaps) {
+      for (let k = 0; k < data.length - 1; k++) {
+        if (data[k].value !== undefined && data[k + 1].value === undefined) data[k] = { ...data[k], color: "rgba(0,0,0,0)" };
+      }
+    }
+    return data;
+  }
+  const redrawWhole = (m, out) => !!(shiftOf(m, out) || out.gaps);
 
   function setData(m) {
     const on = shown(m.inst);
-    const candles = engine.candles, f = engine.forming;
-    for (const out of m.def.outputs) {
-      if (!on) { m.series[out.key].setData([]); continue; }
-      const data = candles.map((c, i) => point(m, out, m.run.values[i], c.time));
-      if (f) data.push(point(m, out, m.run.forming, f.time));
-      m.series[out.key].setData(data);
-    }
-    m.shownClosed = candles.length;
+    for (const out of m.def.outputs) m.series[out.key].setData(on ? outputData(m, out) : []);
+    m.shownClosed = engine.candles.length;
+    for (const f of m.fills) f.update();
   }
 
   function updateTail(m) {
@@ -148,12 +191,15 @@ export function createIndicatorRenderer(chart, LC, opts) {
     const candles = engine.candles, f = engine.forming;
     for (const out of m.def.outputs) {
       const s = m.series[out.key];
+      // Shifted outputs move points that aren't the last one: redraw them whole (still cheap).
+      if (redrawWhole(m, out)) { s.setData(outputData(m, out)); continue; }
       // Only candles that closed since the last draw: older points can't change (and Lightweight
       // Charts only accepts updates to the last point or newer ones).
-      for (let i = m.shownClosed; i < candles.length; i++) s.update(point(m, out, m.run.values[i], candles[i].time));
-      if (f) s.update(point(m, out, m.run.forming, f.time));
+      for (let i = m.shownClosed; i < candles.length; i++) s.update(point(m, out, i, candles[i].time));
+      if (f) s.update(point(m, out, candles.length, f.time));
     }
     m.shownClosed = candles.length;
+    for (const fl of m.fills) fl.update();
   }
 
   // ---- layout: (re)create every indicator series in pane order -----------------------------------
@@ -284,31 +330,34 @@ export function createIndicatorRenderer(chart, LC, opts) {
       const top = host ? host.getBoundingClientRect().top - base.top : 0;
       el.style.top = `${Math.round(top + (el.classList.contains("ind-pane-btns") ? 3 : 4))}px`;
       el.hidden = idx < 0 || (idx > 0 && !kindIsTime());
+      // A short pane scrolls its legend instead of spilling over the pane below.
+      if (!el.classList.contains("ind-pane-btns") && host) el.style.maxHeight = `${Math.max(24, host.getBoundingClientRect().height - 8)}px`;
     }
   }
 
   // Values in the legend: at the crosshair, or the latest (the forming candle's is provisional).
   function updateValues() {
     const candles = engine.candles, f = engine.forming;
-    let idx = -1, provisional = false;
-    if (hovered !== null) idx = findTime(candles, hovered);
-    let pick;
-    if (hovered !== null && f && hovered === f.time) { pick = (m) => m.run.forming; provisional = true; }
-    else if (idx >= 0) pick = (m) => m.run.values[idx];
-    else if (f) { pick = (m) => m.run.forming; provisional = true; }
-    else pick = (m) => m.run.values[candles.length - 1];
+    // Position under the crosshair (or the newest candle). For a shifted output (Ichimoku) the value
+    // DRAWN there belongs to an earlier or later candle, so look that one up.
+    let base = f ? candles.length : candles.length - 1;
+    if (hovered !== null) {
+      const idx = findTime(candles, hovered);
+      if (idx >= 0) base = idx;
+    }
     for (const el of legends) {
       for (const row of el.querySelectorAll(".ind-row[data-uid]")) {
         const m = mounted.get(row.dataset.uid);
         if (!m) continue;
-        const v = pick(m) ?? {};
         const digits = m.def.plot === "overlay" ? precision : 2;
         row.querySelector(".ind-vals").innerHTML = m.def.outputs
           .filter((o) => m.inst.style[o.key].visible && (!o.when || o.when(m.inst.params)))
           .map((o) => {
-            const x = v[o.key];
-            const color = o.type === "histogram" && x < 0 ? m.inst.style[o.key].negColor : m.inst.style[o.key].color;
-            const text = x === null || x === undefined ? "n/a" : x.toFixed(digits);
+            const i = base - shiftOf(m, o);
+            const provisional = i === candles.length && !!f;
+            const pt = i >= 0 ? point(m, o, i, 0) : {};
+            const color = pt.color ?? m.inst.style[o.key].color;
+            const text = pt.value === undefined ? "n/a" : pt.value.toFixed(digits);
             return `<span style="color:${color}" class="${provisional ? "prov" : ""}" title="${esc(o.title)}${provisional ? " (forming candle, can still change)" : ""}">${text}</span>`;
           }).join("");
       }
@@ -407,6 +456,61 @@ export function createIndicatorRenderer(chart, LC, opts) {
     /** For tests and the page: which pane group each instance is in, and the scale families. */
     describe: () => state.instances.map((i) => ({ uid: i.uid, pane: paneIndexOf(i.pane), group: scaleGroup(getIndicator(i.id)) })),
   };
+}
+
+// ---- Shaded area between two outputs (Bollinger background, Ichimoku cloud) -------------------
+// A "series primitive": Lightweight Charts calls draw() whenever it paints, and we paint polygons
+// between the two lines, behind the series, using the chart's own time and price coordinates.
+class BandFill {
+  constructor(chart, m, fill, index, helpers) {
+    Object.assign(this, { chart, m, fill, index, h: helpers, series: null, requestUpdate: null });
+    this.view = { zOrder: () => "bottom", renderer: () => ({ draw: () => {}, drawBackground: (target) => this.draw(target) }) };
+  }
+  attached({ series, requestUpdate }) { this.series = series; this.requestUpdate = requestUpdate; }
+  detached() { this.series = null; }
+  paneViews() { return [this.view]; }
+  updateAllViews() {}
+  update() { this.requestUpdate?.(); }
+
+  draw(target) {
+    const { m, fill, h, series } = this;
+    const st = m.inst.style.fills?.[this.index];
+    if (!series || !st?.visible || !h.shown(m.inst)) return;
+    const [ka, kb] = fill.between;
+    const out = m.def.outputs.find((o) => o.key === ka);
+    const shift = h.shiftOf(m, out);
+    const ts = this.chart.timeScale();
+    const range = ts.getVisibleLogicalRange();
+    if (!range) return;
+    const n = (m.run.values.length) + (m.run.forming ? 1 : 0);
+    const pts = [];
+    for (let i = Math.max(0, -shift); i < n; i++) {
+      const v = h.valueAt(m, i), a = v?.[ka], b = v?.[kb];
+      const t = h.timeAt(i + shift);
+      if (a === null || a === undefined || b === null || b === undefined || t === null) { pts.push(null); continue; }
+      const x = ts.timeToCoordinate(t);
+      if (x === null) { pts.push(null); continue; }
+      pts.push({ x, ya: series.priceToCoordinate(a), yb: series.priceToCoordinate(b), up: a >= b });
+    }
+    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr, bitmapSize }) => {
+      const pos = hexToRgba(st.color, st.opacity), neg = hexToRgba(st.negColor, st.opacity);
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1], q = pts[i];
+        if (!p || !q || p.ya === null || q.ya === null || p.yb === null || q.yb === null) continue;
+        if (Math.max(p.x, q.x) * hr < 0 || Math.min(p.x, q.x) * hr > bitmapSize.width) continue;
+        ctx.fillStyle = p.up ? pos : neg;
+        ctx.beginPath();
+        ctx.moveTo(p.x * hr, p.ya * vr); ctx.lineTo(q.x * hr, q.ya * vr);
+        ctx.lineTo(q.x * hr, q.yb * vr); ctx.lineTo(p.x * hr, p.yb * vr);
+        ctx.closePath(); ctx.fill();
+      }
+    });
+  }
+}
+
+function hexToRgba(hex, opacity) {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${(opacity ?? 10) / 100})`;
 }
 
 function findTime(candles, t) {

@@ -166,3 +166,100 @@ export function movingAverage(kind, n) {
 }
 
 export const MA_KINDS = [["sma", "SMA"], ["ema", "EMA"], ["wma", "WMA"], ["rma", "RMA (Wilder)"]];
+
+// ---- Rolling sum of the last n values ----------------------------------------------------------
+export class RollingSum {
+  constructor(n) { this.n = n; this.w = new Window(n); this.sum = 0; this.pushes = 0; }
+  push(x) {
+    if (x === null) return this.value();
+    const out = this.w.push(x);
+    this.sum += x - (out ?? 0);
+    if (++this.pushes % 1024 === 0) { let s = 0; for (let i = 0; i < this.w.size; i++) s += this.w.at(i); this.sum = s; }
+    return this.value();
+  }
+  peek(x) {
+    if (x === null) return this.value();
+    if (this.w.size + 1 < this.n) return null;
+    return this.sum - (this.w.full ? this.w.oldest : 0) + x;
+  }
+  value() { return this.w.full ? this.sum : null; }
+}
+
+// ---- Highest / lowest of the last n values -----------------------------------------------------
+// Returns { value, ago } where ago = how many candles back it was (0 = this candle; on a tie the
+// most recent one counts). A plain scan of the window: n is at most a few hundred.
+export class Extreme {
+  constructor(n, kind) { this.n = n; this.w = new Window(n); this.max = kind === "max"; }
+  push(x) { if (x !== null) this.w.push(x); return this.value(); }
+  peek(x) {
+    if (x === null) return this.value();
+    if (this.w.size + 1 < this.n) return null;
+    return this._scan(this.w.full ? 1 : 0, x);
+  }
+  value() { return this.w.full ? this._scan(0, null) : null; }
+  _scan(from, extra) {
+    const vals = [];
+    for (let i = from; i < this.w.size; i++) vals.push(this.w.at(i));
+    if (extra !== null) vals.push(extra);
+    let best = 0;
+    for (let i = 1; i < vals.length; i++) if (this.max ? vals[i] >= vals[best] : vals[i] <= vals[best]) best = i;
+    return { value: vals[best], ago: vals.length - 1 - best };
+  }
+}
+
+// ---- The value n candles ago ---------------------------------------------------------------------
+export class Lag {
+  constructor(n) { this.w = new Window(n + 1); this.n = n; }
+  push(x) { if (x !== null) this.w.push(x); return this.w.full ? this.w.oldest : null; }
+  peek(x) {
+    if (x === null) return this.w.full ? this.w.oldest : null;
+    if (this.w.size + 1 < this.n + 1) return null;
+    return this.w.full ? this.w.at(1) : this.w.at(0);
+  }
+}
+
+// ---- Linear regression over the last n values ----------------------------------------------------
+// Least squares line through (0, x0) ... (n-1, x[n-1]). Returns { end, std } where end is the
+// line's value at the newest point and std the population standard deviation of the residuals.
+export class LinReg {
+  constructor(n) { this.n = n; this.w = new Window(n); }
+  push(x) { if (x !== null) this.w.push(x); return this.value(); }
+  peek(x) {
+    if (x === null) return this.value();
+    if (this.w.size + 1 < this.n) return null;
+    const vals = [];
+    for (let i = this.w.full ? 1 : 0; i < this.w.size; i++) vals.push(this.w.at(i));
+    vals.push(x);
+    return linreg(vals);
+  }
+  value() {
+    if (!this.w.full) return null;
+    const vals = [];
+    for (let i = 0; i < this.w.size; i++) vals.push(this.w.at(i));
+    return linreg(vals);
+  }
+}
+
+export function linreg(ys) {
+  const n = ys.length;
+  if (n === 1) return { end: ys[0], std: 0, slope: 0 };
+  const mx = (n - 1) / 2;
+  let my = 0;
+  for (const y of ys) my += y;
+  my /= n;
+  let sxy = 0, sxx = 0;
+  ys.forEach((y, i) => { sxy += (i - mx) * (y - my); sxx += (i - mx) ** 2; });
+  const slope = sxy / sxx, icept = my - slope * mx;
+  let ss = 0;
+  ys.forEach((y, i) => { ss += (y - (icept + slope * i)) ** 2; });
+  return { end: icept + slope * (n - 1), std: Math.sqrt(ss / n), slope };
+}
+
+/** True range: the candle's range, stretched to include the previous close (gaps count). */
+export function trueRange(bar, prevClose) {
+  if (prevClose === null || prevClose === undefined) return bar.high - bar.low;
+  return Math.max(bar.high, prevClose) - Math.min(bar.low, prevClose);
+}
+
+/** a / b, or null when b is 0 (or either is missing). */
+export const ratio = (a, b) => (a === null || b === null || b === 0 ? null : a / b);

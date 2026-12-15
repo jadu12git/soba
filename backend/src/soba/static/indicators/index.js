@@ -38,6 +38,8 @@ const CSS = `
 `;
 const ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15c3-1 4-9 8-9s4 6 8 4"/><path d="M2 11c3 0 4-4 7-4" opacity=".5"/><path d="M12.5 3.5h-2.2c-1 0-1.5.6-1.7 1.6L7 16.2"/><path d="M6.6 9.2h4.2"/></svg>';
 
+const TF_SECONDS = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 };
+
 function safeStorage() {
   try { return window.localStorage; } catch { return null; }
 }
@@ -79,7 +81,7 @@ export function addIndicators(chart, LC, opts) {
   });
 
   return {
-    setSnapshot: (candles, forming) => engine.setSnapshot(candles, forming),
+    setSnapshot: (candles, forming) => engine.setSnapshot(candles, forming, { barSeconds: TF_SECONDS[opts.getTimeframe()] ?? null }),
     onCandle: (candle, final) => engine.onCandle(candle, final),
     refresh: () => renderer.refresh(),
     setPrecision: (p) => renderer.setPrecision(p),

@@ -176,7 +176,7 @@ test("Bollinger Bands: SMA basis +/- 2 population standard deviations", () => {
 test("every indicator: forming-candle value equals the value once that candle closes", () => {
   const bars = walk(300);
   for (const def of allIndicators()) {
-    const a = def.create(defaultParams(def)), b = def.create(defaultParams(def));
+    const a = def.create(defaultParams(def), { barSeconds: 60 }), b = def.create(defaultParams(def), { barSeconds: 60 });
     for (const bar of bars) {
       const provisional = a.peek(bar);
       assert.deepEqual(provisional, a.peek(bar), def.id);      // peeking is side-effect free
@@ -239,7 +239,8 @@ test("saved styles are cleaned: bad colors, widths and styles fall back to defau
 test("search ranks the exact abbreviation first and finds words anywhere", () => {
   assert.equal(searchIndicators("rsi")[0].id, "rsi");
   assert.equal(searchIndicators("ema")[0].id, "ema");
-  assert.deepEqual(searchIndicators("moving average").map((d) => d.id).sort(), ["ema", "macd", "sma", "wma"]);   // MACD is "Moving Average Convergence..."
+  const ma = searchIndicators("moving average").map((d) => d.id);
+  for (const id of ["sma", "ema", "wma", "dema", "tema", "hma", "smma", "vwma", "macd"]) assert.ok(ma.includes(id), id);
   assert.deepEqual(searchIndicators("zzzz"), []);
   assert.equal(searchIndicators("").length, allIndicators().length);
   assert.ok(searchIndicators("volatility").some((d) => d.id === "bb"));

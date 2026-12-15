@@ -11,7 +11,7 @@ import { TIMEFRAMES } from "./state.js";
 
 const CSS = `
   .indset-backdrop { position:fixed; inset:0; z-index:55; background:rgba(8,10,14,.45); display:grid; place-items:center; padding:16px; }
-  .indset { width:min(440px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; background:#fff; color:#1d1f24;
+  .indset { color-scheme:light; width:min(440px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; background:#fff; color:#1d1f24;
     border-radius:14px; border-top:4px solid #ff7a1a; box-shadow:0 24px 60px rgba(0,0,0,.5); overflow:hidden;
     font:13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   .indset header { display:flex; align-items:center; padding:14px 16px 6px; background:#fff; border:none; }
@@ -118,10 +118,18 @@ export function createSettingsDialog(state) {
         const color = (k, label) => `<label class="chk">${label} <input type="color" data-style="${o.key}" data-k="${k}" value="${esc(st[k].slice(0, 7))}" aria-label="${esc(o.title)} ${label.toLowerCase()}"></label>`;
         const line = o.type === "line" ? `
           <select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} thickness">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>${w}px</option>`).join("")}</select>
-          <select data-style="${o.key}" data-k="lineStyle" aria-label="${esc(o.title)} line style">${LINE_STYLES.map(([v, l]) => `<option value="${v}" ${v === st.lineStyle ? "selected" : ""}>${l}</option>`).join("")}</select>` : "";
+          <select data-style="${o.key}" data-k="lineStyle" aria-label="${esc(o.title)} line style">${LINE_STYLES.map(([v, l]) => `<option value="${v}" ${v === st.lineStyle ? "selected" : ""}>${l}</option>`).join("")}</select>`
+          : o.type === "dots" ? `<select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} dot size">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>Dot ${w}</option>`).join("")}</select>` : "";
         return `<fieldset class="out"><legend>${esc(o.title)}</legend><div class="row">
           <label class="chk"><input type="checkbox" data-style="${o.key}" data-k="visible" ${st.visible ? "checked" : ""}> Show</label>
           ${o.type === "histogram" ? color("color", "Rising") + color("negColor", "Falling") : color("color", "Color")}${line}</div></fieldset>`;
+      }).join("") + (def.fills ?? []).map((f, k) => {
+        const st = draft.style.fills[k];
+        const color = (key, label) => `<label class="chk">${label} <input type="color" data-fill="${k}" data-k="${key}" value="${esc(st[key].slice(0, 7))}" aria-label="${esc(f.title)} ${label.toLowerCase()}"></label>`;
+        return `<fieldset class="out"><legend>${esc(f.title)} (fill)</legend><div class="row">
+          <label class="chk"><input type="checkbox" data-fill="${k}" data-k="visible" ${st.visible ? "checked" : ""}> Show</label>
+          ${f.negColor ? color("color", "Above") + color("negColor", "Below") : color("color", "Color")}
+          <label class="chk">Opacity <input type="number" min="0" max="100" step="5" style="width:64px" data-fill="${k}" data-k="opacity" value="${st.opacity}" aria-label="${esc(f.title)} opacity percent">%</label></div></fieldset>`;
       }).join("");
     }
 
@@ -160,6 +168,12 @@ export function createSettingsDialog(state) {
       } else if (el.dataset.style) {
         const st = draft.style[el.dataset.style], k = el.dataset.k;
         st[k] = k === "visible" ? el.checked : k === "lineWidth" || k === "lineStyle" ? Number(el.value) : el.value;
+        preview();
+      } else if (el.dataset.fill) {
+        const st = draft.style.fills[Number(el.dataset.fill)], k = el.dataset.k;
+        if (k === "visible") st.visible = el.checked;
+        else if (k === "opacity") { const n = Math.round(Number(el.value)); if (Number.isFinite(n)) st.opacity = Math.min(100, Math.max(0, n)); }
+        else st[k] = el.value;
         preview();
       } else if (el.dataset.tf) {
         if (el.dataset.tf === "all") draft.timeframes = el.checked ? null : [];

@@ -3,5 +3,6 @@
 import "./trend.js";
 import "./momentum.js";
 import "./volatility.js";
+import "./volume.js";
 
 export * from "./registry.js";

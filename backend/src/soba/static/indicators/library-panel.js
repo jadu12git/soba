@@ -14,7 +14,7 @@ const CSS = `
   .indlib-backdrop { position:fixed; inset:0; z-index:50; background:rgba(8,10,14,.55); display:grid; place-items:center;
     opacity:0; transition:opacity .14s ease; padding:16px; }
   .indlib-backdrop.open { opacity:1; }
-  .indlib { width:min(860px, 100%); height:min(620px, calc(100vh - 32px)); display:flex; flex-direction:column;
+  .indlib { color-scheme:light; width:min(860px, 100%); height:min(620px, calc(100vh - 32px)); display:flex; flex-direction:column;
     background:#fff; color:#1d1f24; border-radius:14px; border-top:4px solid #ff7a1a; overflow:hidden;
     box-shadow:0 24px 60px rgba(0,0,0,.5); transform:translateY(8px) scale(.985); transition:transform .14s ease;
     font:13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }

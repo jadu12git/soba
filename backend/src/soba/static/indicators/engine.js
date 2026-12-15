@@ -2,7 +2,7 @@
 // indicator, and updates them as live candles arrive. No page or chart code (Node tests run it).
 //
 //   const engine = createIndicatorEngine();
-//   engine.setSnapshot(serverCandles, serverForming);   // after every (re)subscribe
+//   engine.setSnapshot(serverCandles, serverForming, { barSeconds: 60 });   // after every (re)subscribe
 //   engine.onCandle(serverCandle, isFinal);             // every live candle message
 //   const run = engine.acquire(def, params);            // start computing an indicator
 //   run.values[i]       results for closed candle i ({ [output key]: number | null })
@@ -24,6 +24,7 @@ const KEEP_CANDLES = 5000;
 export function createIndicatorEngine() {
   let closed = [];
   let forming = null;
+  let ctx = {};               // { barSeconds }: passed to every indicator's create()
   const runs = new Map();     // key -> run
   const listeners = new Set();
 
@@ -31,7 +32,7 @@ export function createIndicatorEngine() {
     const run = {
       key, def, params, refs: 0, calc: null, values: [], forming: null,
       reset() {
-        run.calc = def.create(params);
+        run.calc = def.create(params, ctx);
         run.values = closed.map((c) => run.calc.push(c));
         run.forming = forming ? run.calc.peek(forming) : null;
       },
@@ -50,6 +51,8 @@ export function createIndicatorEngine() {
   return {
     get candles() { return closed; },
     get forming() { return forming; },
+    /** Length of one candle in seconds, if the page said (used to place drawings ahead of price). */
+    get barSeconds() { return ctx.barSeconds ?? null; },
 
     /** Same settings -> same computation. Call release() when done. */
     acquire(def, params) {
@@ -68,7 +71,8 @@ export function createIndicatorEngine() {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 
     /** Full history from the server. Duplicate times are dropped, order is fixed. */
-    setSnapshot(candles, formingCandle) {
+    setSnapshot(candles, formingCandle, context = {}) {
+      ctx = { ...context };
       const seen = new Map();
       for (const c of candles.map(normalizeCandle)) seen.set(c.time, c);
       closed = [...seen.values()].sort((a, b) => a.time - b.time);
