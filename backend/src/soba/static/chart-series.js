@@ -26,6 +26,8 @@ import {
   getChartType, DEFAULT_TYPE, UP, DOWN, normalizeCandle, ohlcPoint, closePoint, hollowPoint, customPoint,
   heikinAshiPoint, renkoBrickSize, createRenko, createLineBreak, bricksToPoints, decimalsOf, defaultOptions,
 } from "./chart-types.js";
+import { OrderFlowView } from "./order-flow-series.js";
+import { createFootprintStore, tfMs, largerTf, SESSION_CHOICES, PERIOD_CHOICES } from "./order-flow.js";
 
 const ORANGE = "#ff7a1a";
 const MAX_CANDLES = 6000;   // keep at most this many closed candles in memory, then trim to KEEP_CANDLES
@@ -124,6 +126,8 @@ function seriesFor(chart, LC, type, opts, ctx) {
     case "columns": case "highLow": case "hlcArea": case "volumeCandles": {
       return chart.addCustomSeries(new SobaCustomView(type.id, LC.customSeriesDefaultOptions), { color: ORANGE });
     }
+    case "footprint": case "tpo": case "sessionVolumeProfile":
+      return chart.addCustomSeries(new OrderFlowView(type.id, ctx.orderFlowState, LC.customSeriesDefaultOptions), { color: ORANGE });
     default: throw new Error(`no series for chart type ${type.id}`);
   }
 }
@@ -133,6 +137,7 @@ const TIME_POINT = {
   bars: ohlcPoint, candles: ohlcPoint, hollow: hollowPoint,
   line: closePoint, lineMarkers: closePoint, stepLine: closePoint, area: closePoint, baseline: closePoint,
   columns: customPoint, highLow: customPoint, hlcArea: customPoint, volumeCandles: customPoint,
+  footprint: customPoint, tpo: customPoint, sessionVolumeProfile: customPoint,
   heikinAshi: (c, _prev, prevOut) => heikinAshiPoint(c, prevOut),
 };
 
@@ -142,6 +147,9 @@ const samePoint = (a, b) => {
   for (const k in b) if (!(k in a)) return false;
   return true;
 };
+
+const ORDER_FLOW_TYPES = new Set(["footprint", "tpo", "sessionVolumeProfile"]);
+const choiceLabel = (choices, v) => (choices.find(([k]) => k === v) ?? [v, v])[1].toLowerCase();
 
 // Price types (Renko, Line Break) are drawn on evenly spaced fake times 1, 2, 3...
 // The time axis and crosshair then show the real simulated time each brick formed.
@@ -175,9 +183,15 @@ export function createChartSeries(chart, LC, init = {}) {
   let shownSuffix = [];    // what is on screen after shownBase
   let brickInfo = "";
 
+  // Order flow (footprint / TPO / session volume profile). The page owns the WebSocket: it asks
+  // `orderFlowRequest` what to subscribe to and passes the server's messages back in.
+  let chartTf = init.tf ?? "1m";
+  const flow = { store: createFootprintStore(), rowSize: 0, key: "" };
+  let repaintFrame = 0;
+
   // ---- converting candles to points -----------------------------------------------------
   function rebuild() {
-    committed = []; builder = null; brickInfo = "";
+    committed = []; builder = null; brickInfo = orderFlowInfo();
     if (type.kind === "time") {
       const fn = TIME_POINT[type.id];
       let prev = null, prevOut = null;
@@ -249,10 +263,12 @@ export function createChartSeries(chart, LC, init = {}) {
     shownBase = committed.length; shownSuffix = t;
   }
 
+  const showVolume = () => type.kind === "time" && type.id !== "footprint";
   function vbar(c) { return { time: c.time, value: c.volume, color: c.close >= c.open ? "#1f4d49" : "#5a2a2a" }; }
   function drawVolume() {
     // Volume bars sit on the real time axis, so they only make sense for time-based types.
-    volume.setData(type.kind === "time" ? closed.concat(forming ? [forming] : []).map(vbar) : []);
+    // The footprint already shows each candle's volume row by row, so it hides them.
+    volume.setData(showVolume() ? closed.concat(forming ? [forming] : []).map(vbar) : []);
   }
 
   // Baseline: a fixed price if the user typed one; otherwise the middle of the prices on screen,
@@ -298,6 +314,49 @@ export function createChartSeries(chart, LC, init = {}) {
 
   function priceFormat() { return { priceFormat: { type: "price", precision, minMove: tickSize } }; }
 
+  // ---- order flow ---------------------------------------------------------------------------
+  // What the order-flow chart types need from the server's "orderflow" channel, or null.
+  //   footprint: one footprint per candle of the chart's timeframe.
+  //   session volume profile: one footprint per session (it IS the session's profile).
+  //   TPO: one footprint per letter period; sessions are grouped here in the browser.
+  // A session can't be shorter than one candle, so it grows to the chart's timeframe if needed.
+  function orderFlowRequest() {
+    if (!ORDER_FLOW_TYPES.has(type.id)) return null;
+    const span = 1000 * tfMs(chartTf);                         // time covered by the candle history
+    if (type.id === "footprint") return { tf: chartTf, row: options.rowTicks ?? 0, rows: 12, history: 1000 };
+    const session = largerTf(options.session, chartTf);
+    if (type.id === "sessionVolumeProfile") {
+      return { tf: session, row: 0, rows: options.rows, history: Math.min(1000, Math.ceil(span / tfMs(session)) + 1) };
+    }
+    const period = tfMs(options.period) > tfMs(session) ? session : options.period;
+    const sessions = Math.ceil(span / tfMs(session)) + 1;
+    return { tf: period, row: options.rowTicks ?? 0, rows: 3, history: Math.min(1000, sessions * (tfMs(session) / tfMs(period))) };
+  }
+
+  function sessionMs() { return tfMs(largerTf(options.session ?? "1d", chartTf)); }
+  const orderFlowState = () => ({ store: flow.store, rowSize: flow.rowSize, options, sessionMs: sessionMs() });
+
+  function orderFlowInfo() {
+    if (!ORDER_FLOW_TYPES.has(type.id)) return "";
+    const rows = flow.rowSize ? `Rows of ${flow.rowSize.toFixed(precision)}. ` : "Loading order flow… ";
+    if (type.id === "footprint") return `${rows}Sell | buy volume per row (simulated). Zoom in to see the numbers.`;
+    const sess = `Sessions of ${choiceLabel(SESSION_CHOICES, largerTf(options.session, chartTf))} of simulated UTC time`;
+    if (type.id === "tpo") return `${rows}${sess}, a letter every ${choiceLabel(PERIOD_CHOICES, orderFlowRequest().tf)}.`;
+    return `${rows}${sess}, value area ${options.valueArea}% (simulated volume).`;
+  }
+
+  // When what we'd subscribe to changes, the footprints we hold belong to the old request: drop them.
+  function syncFlowKey() {
+    const key = JSON.stringify(orderFlowRequest());
+    if (key !== flow.key) { flow.key = key; flow.store.reset(); flow.rowSize = 0; }
+    brickInfo = type.kind === "time" ? orderFlowInfo() : brickInfo;
+  }
+
+  function repaint() {
+    if (repaintFrame) return;
+    repaintFrame = requestAnimationFrame(() => { repaintFrame = 0; if (series && ORDER_FLOW_TYPES.has(type.id)) series.applyOptions({}); });
+  }
+
   // Swap the price series for the current type, keeping the user's view where possible.
   function mountSeries(prevKind) {
     const ts = chart.timeScale();
@@ -307,7 +366,8 @@ export function createChartSeries(chart, LC, init = {}) {
     // Different kinds use different time axes, so the old series must go first.
     if (old && !keepView) chart.removeSeries(old);
     rebuild();
-    series = seriesFor(chart, LC, type, options, { baselinePrice: baselinePrice() });
+    syncFlowKey();
+    series = seriesFor(chart, LC, type, options, { baselinePrice: baselinePrice(), orderFlowState });
     series.applyOptions(priceFormat());
     applyAxisLabels();
     drawAll();
@@ -357,18 +417,40 @@ export function createChartSeries(chart, LC, init = {}) {
       if (forming && c.time < forming.time) return;                   // arrived out of order
       if (forming && c.time > forming.time) {                         // missed the close message
         closed.push(forming); commit(forming);
-        if (type.kind === "time") volume.update(vbar(forming));
+        if (showVolume()) volume.update(vbar(forming));
       }
       if (final) { closed.push(c); forming = null; commit(c); }
       else forming = c;
       if (closed.length > MAX_CANDLES) { closed = closed.slice(-KEEP_CANDLES); mountSeries(null); return; }
       drawChanges();
-      if (type.kind === "time") volume.update(vbar(c));
+      if (showVolume()) volume.update(vbar(c));
+    },
+
+    /** The chart's timeframe (the page calls this before it subscribes to a new timeframe). */
+    setTimeframe(tf) { chartTf = tf; syncFlowKey(); },
+
+    /** What to subscribe to on the "orderflow" channel for the current chart type, or null. */
+    get orderFlowRequest() { return orderFlowRequest(); },
+
+    /** The "orderflow" channel's snapshot for the current request. */
+    setOrderFlow(snapshot) {
+      flow.store.load(snapshot.footprints.concat(snapshot.forming ? [snapshot.forming] : []));
+      flow.rowSize = +snapshot.row_size;
+      brickInfo = orderFlowInfo();
+      repaint();
+    },
+
+    /** One live "orderflow" message's footprint. */
+    onOrderFlow(footprint) {
+      flow.store.put(footprint);
+      if (flow.store.size > 1200) flow.store.trimBefore(flow.store.all()[flow.store.size - 1000].time);
+      repaint();
     },
 
     /** New instrument: its price precision and tick size. */
     setPrecision(p, tick) {
       precision = p; tickSize = tick;
+      flow.store.reset(); flow.rowSize = 0; flow.key = "";
       series.applyOptions(priceFormat());
       if (bidLine) { series.removePriceLine(bidLine); series.removePriceLine(askLine); }
       bidLine = askLine = null; quote = null;

@@ -16,6 +16,8 @@
 //     selected timeframe, so a smaller timeframe gives them finer input. Their bricks are spaced
 //     evenly on the chart and are NOT time candles: the time shown for a brick is when it formed.
 
+import { SESSION_CHOICES, PERIOD_CHOICES } from "./order-flow.js";
+
 // ---- Icons (SVG drawn on a 20x20 grid, stroked with currentColor) -------------------------
 const I = {
   bars: '<path d="M5 4v12M3 7h2M5 13h2M12 3v12M10 12h2M12 6h2"/>',
@@ -46,11 +48,12 @@ const I = {
 //   icon      SVG inner markup (above)
 //   kind      "time" (one point per candle) or "price" (bricks form on price movement)
 //   draw      how chart-series.js draws it (a Lightweight Charts series type or a custom renderer)
-//   needs     data the type needs. "ohlc" and "volume" come with every candle. The others are not
-//             produced by the server yet, which is why those types are disabled.
+//   needs     data the type needs. "ohlc" and "volume" come with every candle; "volumeAtPrice" and
+//             "aggressorSide" come from the server's "orderflow" channel (simulated order flow).
+//             A type whose needs aren't all in DATA_AVAILABLE is shown disabled with its blocker.
 //   options   settings the user can change, with their defaults
 //   blocker   (unavailable types only) why it is disabled, in plain words
-export const DATA_AVAILABLE = new Set(["ohlc", "volume"]);
+export const DATA_AVAILABLE = new Set(["ohlc", "volume", "volumeAtPrice", "aggressorSide"]);
 
 export const CHART_TYPES = [
   { id: "bars", name: "Bars", group: "OHLC", icon: I.bars, kind: "time", draw: "bar", needs: ["ohlc"] },
@@ -70,15 +73,29 @@ export const CHART_TYPES = [
   { id: "columns", name: "Columns", group: "Range", icon: I.columns, kind: "time", draw: "custom", needs: ["ohlc"] },
   { id: "highLow", name: "High-low", group: "Range", icon: I.highLow, kind: "time", draw: "custom", needs: ["ohlc"] },
 
-  { id: "footprint", name: "Volume footprint", group: "Market profile", icon: I.footprint, kind: "time", draw: "none",
+  // These three read the simulated order flow (buy/sell volume per price level) from the server's
+  // "orderflow" channel. See order-flow.js for the math and order-flow-series.js for the drawing.
+  { id: "footprint", name: "Volume footprint", group: "Market profile", icon: I.footprint, kind: "time", draw: "custom",
     needs: ["ohlc", "volumeAtPrice", "aggressorSide"],
-    blocker: "Needs buy/sell volume at each price level. The simulator makes one volume number per tick with no buyer/seller side yet." },
-  { id: "tpo", name: "Time price opportunity", group: "Market profile", icon: I.tpo, kind: "time", draw: "none",
-    needs: ["ohlc", "profileRenderer"],
-    blocker: "Not built yet: needs a market-profile renderer and session periods on the simulation clock." },
-  { id: "sessionVolumeProfile", name: "Session volume profile", group: "Market profile", icon: I.volumeProfile, kind: "time", draw: "none",
+    options: {
+      rowTicks: { label: "Row size in ticks (0 = auto)", type: "int", min: 0, max: 100000, default: 0 },
+      imbalancePercent: { label: "Imbalance at (% of other side)", type: "int", min: 150, max: 1000, default: 300 },
+    } },
+  { id: "tpo", name: "Time price opportunity", group: "Market profile", icon: I.tpo, kind: "time", draw: "custom",
     needs: ["ohlc", "volumeAtPrice"],
-    blocker: "Needs volume at each price level. The server only sends total volume per candle, and spreading it across the range would be made up." },
+    options: {
+      session: { label: "Session (simulated UTC)", type: "choice", choices: SESSION_CHOICES, default: "1d" },
+      period: { label: "Letter every", type: "choice", choices: PERIOD_CHOICES, default: "30m" },
+      rowTicks: { label: "Price step in ticks (0 = auto)", type: "int", min: 0, max: 100000, default: 0 },
+      valueArea: { label: "Value area %", type: "int", min: 50, max: 95, default: 70 },
+    } },
+  { id: "sessionVolumeProfile", name: "Session volume profile", group: "Market profile", icon: I.volumeProfile, kind: "time", draw: "custom",
+    needs: ["ohlc", "volumeAtPrice", "aggressorSide"],
+    options: {
+      session: { label: "Session (simulated UTC)", type: "choice", choices: SESSION_CHOICES, default: "1d" },
+      rows: { label: "Rows per session", type: "int", min: 10, max: 200, default: 40 },
+      valueArea: { label: "Value area %", type: "int", min: 50, max: 95, default: 70 },
+    } },
 
   { id: "heikinAshi", name: "Heikin Ashi", group: "Derived", icon: I.heikinAshi, kind: "time", draw: "candles", needs: ["ohlc"] },
   { id: "renko", name: "Renko", group: "Derived", icon: I.renko, kind: "price", draw: "candles", needs: ["ohlc"],
@@ -163,7 +180,9 @@ export function hollowPoint(c, prev) {
 
 /** Full candle for the custom renderers (columns, high-low, HLC area, volume candles). */
 export function customPoint(c, prev) {
-  return { ...ohlcPoint(c), volume: c.volume, up: upVsPrev(c, prev) };
+  // `t` repeats the time: Lightweight Charts hands custom renderers the point WITHOUT its `time`,
+  // and the order-flow charts need it to find each candle's footprint.
+  return { ...ohlcPoint(c), volume: c.volume, up: upVsPrev(c, prev), t: c.time };
 }
 
 // ---- Heikin Ashi ----------------------------------------------------------------------------

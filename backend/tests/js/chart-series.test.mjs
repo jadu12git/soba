@@ -64,11 +64,11 @@ test("switching chart type swaps only the price series and reuses the same candl
   const chart = fakeChart();
   const view = createChartSeries(chart, LC, { type: "candles" });
   view.setSnapshot(history(20), raw(21, 120, 121, 119, 120.5));
-  for (const id of ["bars", "hollow", "line", "lineMarkers", "stepLine", "area", "baseline", "hlcArea", "columns", "highLow", "volumeCandles", "heikinAshi", "candles"]) {
+  for (const id of ["bars", "hollow", "line", "lineMarkers", "stepLine", "area", "baseline", "hlcArea", "columns", "highLow", "volumeCandles", "heikinAshi", "footprint", "tpo", "sessionVolumeProfile", "candles"]) {
     view.setType(id);
     assert.equal(chart.series.length, 2, id);
     assert.equal(priceSeries(chart).data.length, 21, id);           // 20 closed + forming
-    assert.equal(volumeSeries(chart).data.length, 21, id);
+    assert.equal(volumeSeries(chart).data.length, id === "footprint" ? 0 : 21, id);  // footprint shows volume in its rows
   }
   assert.equal(view.type, "candles");
 });
@@ -153,4 +153,74 @@ test("empty and single-candle data", () => {
     view.setSnapshot([raw(1, 5, 6, 4, 5.5)], null);
     assert.ok(priceSeries(chart).data.length <= 1, id);
   }
+});
+
+// ---- Order flow chart types (footprint, TPO, session volume profile) ----------------------------
+const flowRaw = (i, rows) => ({ t: i * 60000, complete: true, rows: rows.map(([p, b, s, n = 1]) => [String(p), b, s, n]) });
+const paint = (chart) => {
+  // Runs the custom series' painter against a recording canvas and returns the calls it made.
+  const s = priceSeries(chart), calls = [];
+  const ctx = new Proxy({ canvas: { height: 400 } }, {
+    get: (o, k) => (k in o ? o[k] : (...a) => calls.push([k, ...a])),
+    set: (o, k, v) => { o[k] = v; return true; },
+  });
+  // Like Lightweight Charts, hand the renderer each point WITHOUT its time.
+  const bars = s.data.map(({ time, ...p }, i) => ({ x: 10 + i * 80, time: i, originalData: p }));
+  s.view.update({ bars, barSpacing: 80, visibleRange: { from: 0, to: bars.length }, conflationFactor: 1 });
+  s.view.renderer().draw({ useBitmapCoordinateSpace: (fn) => fn({ context: ctx, horizontalPixelRatio: 1, verticalPixelRatio: 1, bitmapSize: { width: 800, height: 400 } }) }, (p) => 400 - (p - 95) * 30);   // 30 px per price unit
+  return calls;
+};
+
+test("order-flow types say what to subscribe to; other types ask for nothing", () => {
+  const chart = fakeChart();
+  const view = createChartSeries(chart, LC, { type: "candles", tf: "5m" });
+  assert.equal(view.orderFlowRequest, null);
+  view.setType("footprint", { rowTicks: 4 });
+  assert.deepEqual(view.orderFlowRequest, { tf: "5m", row: 4, rows: 12, history: 1000 });
+  view.setType("sessionVolumeProfile", { session: "4h", rows: 30, valueArea: 70 });
+  assert.deepEqual(view.orderFlowRequest, { tf: "4h", row: 0, rows: 30, history: 22 });  // 1000 x 5m = 83h -> 21 sessions + 1
+  view.setType("tpo", { session: "1d", period: "30m", rowTicks: 0, valueArea: 70 });
+  assert.deepEqual(view.orderFlowRequest, { tf: "30m", row: 0, rows: 3, history: 240 });  // 5 days of 30m letters
+  view.setTimeframe("1d");                     // a session can't be shorter than a candle
+  view.setType("sessionVolumeProfile", { session: "1h", rows: 40, valueArea: 70 });
+  assert.equal(view.orderFlowRequest.tf, "1d");
+  view.setType("line");
+  assert.equal(view.orderFlowRequest, null);
+});
+
+test("footprint: candles stay the same data; order flow is drawn only where it exists", async () => {
+  const chart = fakeChart();
+  const view = createChartSeries(chart, LC, { type: "footprint", tf: "1m" });
+  view.setSnapshot(history(3), raw(4, 103, 104, 102, 103.5));
+  assert.equal(priceSeries(chart).data.length, 4);
+  view.setOrderFlow({ row_size: "1", footprints: [flowRaw(2, [[100, 5, 1], [101, 2, 9]])], forming: flowRaw(4, [[103, 1, 1]]) });
+  assert.match(view.info, /Rows of 1\.00/);
+  const calls = paint(chart);
+  const texts = calls.filter((c) => c[0] === "fillText").map((c) => c[1]);
+  assert.ok(texts.includes("5") && texts.includes("9"), texts.join(","));   // candle 2's sell | buy numbers
+  assert.ok(texts.includes("-3"));                                           // its delta: 7 - 10
+  // A live update replaces the forming candle's footprint.
+  view.onOrderFlow(flowRaw(4, [[103, 7, 1]]));
+  assert.ok(paint(chart).some((c) => c[0] === "fillText" && c[1] === "7"));
+});
+
+test("switching timeframe drops footprints of the old timeframe", () => {
+  const chart = fakeChart();
+  const view = createChartSeries(chart, LC, { type: "footprint", tf: "1m" });
+  view.setSnapshot(history(3), null);
+  view.setOrderFlow({ row_size: "1", footprints: [flowRaw(1, [[100, 5, 1]])], forming: null });
+  view.setTimeframe("5m");
+  assert.ok(!paint(chart).some((c) => c[0] === "fillText"));                  // nothing left to draw
+  assert.match(view.info, /Loading order flow/);
+});
+
+test("session volume profile draws POC and value area lines only for complete sessions", () => {
+  const chart = fakeChart();
+  const view = createChartSeries(chart, LC, { type: "sessionVolumeProfile", tf: "1m", options: { session: "1h", rows: 40, valueArea: 70 } });
+  view.setSnapshot(history(3), null);
+  view.setOrderFlow({ row_size: "1", footprints: [flowRaw(0, [[100, 10, 10], [101, 1, 1]])], forming: null });
+  const labels = paint(chart).filter((c) => c[0] === "fillText").map((c) => c[1]);
+  assert.deepEqual(labels.sort(), ["POC", "VAH", "VAL"]);
+  view.setOrderFlow({ row_size: "1", footprints: [{ ...flowRaw(0, [[100, 10, 10]]), complete: false }], forming: null });
+  assert.equal(paint(chart).filter((c) => c[0] === "fillText").length, 0);
 });

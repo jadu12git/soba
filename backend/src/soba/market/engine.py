@@ -14,7 +14,12 @@ fixed simulated-time steps (``ProcessParams.step_ms``). Each step combines:
 * Poisson shocks that release a decaying impulse, boost volatility, drain
   liquidity and often tip the market into the turbulent regime;
 * a liquidity factor that widens spreads and thins volume;
-* an intraday activity curve over the simulated UTC day.
+* an intraday activity curve over the simulated UTC day;
+* simulated order flow: each tick's volume is split into buyer-initiated and
+  seller-initiated parts. The split follows the same step's price move (a
+  push up is mostly buying, a push down mostly selling), so order flow and
+  prices always tell the same story. It uses no extra random numbers, so
+  prices are bit-for-bit what they were before this was added.
 
 Output is quantised to integer ticks. Random numbers are drawn in fixed-size
 blocks from a PCG64 generator in a fixed per-step layout, so the tick sequence
@@ -35,13 +40,20 @@ from soba.market.params import RANGE, TREND_DOWN, TREND_UP, TURBULENT
 from soba.market.seeding import make_generator
 
 BLOCK = 4096
+# How strongly the price move tilts the buy/sell split: buyer share = 1 / (1 + exp(-k * move)),
+# where move is the step's log-return in units of the instrument's base volatility.
+FLOW_TILT = 0.9
 MINUTE_MS = 60_000
 DAY_MS = 86_400_000
 
 
 @dataclass(frozen=True, slots=True)
 class Tick:
-    """One quote. Prices are integer ticks; ``t`` is simulated ms since the Unix epoch."""
+    """One quote. Prices are integer ticks; ``t`` is simulated ms since the Unix epoch.
+
+    ``buy_volume`` is the simulated buyer-initiated part of ``volume`` (traded at
+    the ask); the rest, ``volume - buy_volume``, was seller-initiated.
+    """
 
     seq: int
     t: int
@@ -49,6 +61,11 @@ class Tick:
     ask: int
     mid: int
     volume: int
+    buy_volume: int = 0
+
+    @property
+    def sell_volume(self) -> int:
+        return self.volume - self.buy_volume
 
 
 @dataclass(slots=True)
@@ -280,6 +297,7 @@ class PriceProcess:
         )
         turb_prob = p.shock_turbulent_prob
         base_hs, max_hs, base_vol = p.base_half_spread_ticks, p.max_half_spread_ticks, p.base_volume
+        flow_k = FLOW_TILT / sig_base
 
         x, anchor, last_ra = self._x, self._anchor, self._last_range_anchor
         regime, age, drift = self._regime, self._age, self._drift
@@ -395,7 +413,8 @@ class PriceProcess:
                 pull = k_trend * (anchor - x) + 0.5 * drift
             imp = impulse * (1.0 - imp_keep)
             impulse -= imp
-            x += pull + k_fund * (x0 - x) + imp + sig * z
+            dx = pull + k_fund * (x0 - x) + imp + sig * z
+            x += dx
 
             # --- liquidity, spread, volume
             liq = phi_l * liq + l_innov * z_liq[pos]
@@ -421,8 +440,16 @@ class PriceProcess:
                 + 1
             )
 
+            # --- simulated order flow: who started the trades (see module docstring)
+            m = flow_k * dx
+            if m > 30.0:
+                m = 30.0
+            elif m < -30.0:
+                m = -30.0
+            buy = int(vol / (1.0 + exp(-m)) + 0.5)
+
             seq += 1
-            append(Tick(seq, t, mid - hs, mid + hs, mid, vol))
+            append(Tick(seq, t, mid - hs, mid + hs, mid, vol, buy))
             t += step_ms
             pos += 1
 

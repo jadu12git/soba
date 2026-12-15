@@ -24,14 +24,22 @@ from soba.core.prices import PriceFormat
 from soba.market.candles import Timeframe
 from soba.market.clock import wall_ms
 from soba.market.registry import MarketRegistry
-from soba.market.runtime import CandleUpdate, QuoteUpdate, candle_topic, quote_topic
+from soba.market.runtime import (
+    CandleUpdate,
+    MarketRuntime,
+    QuoteUpdate,
+    candle_topic,
+    quote_topic,
+)
 from soba.streaming.hub import Hub, Mailbox, Topic
 from soba.streaming.protocol import (
     Ping,
     SubscribeCandles,
+    SubscribeOrderFlow,
     SubscribeQuotes,
     Unsubscribe,
     candle_json,
+    footprint_json,
     parse_client_message,
     quote_json,
 )
@@ -49,6 +57,10 @@ class _Subscription:
     mailbox: Mailbox
     fmt: PriceFormat
     seq: int = 0
+    # Order-flow subscriptions only: where to read footprints, and the row size in ticks.
+    runtime: MarketRuntime | None = None
+    symbol: str = ""
+    row: int = 0
 
 
 def _dumps(obj: dict[str, Any]) -> str:
@@ -113,7 +125,9 @@ class StreamConnection:
                 continue
             self._handle(msg)
 
-    def _handle(self, msg: SubscribeCandles | SubscribeQuotes | Unsubscribe | Ping) -> None:
+    def _handle(
+        self, msg: SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow | Unsubscribe | Ping
+    ) -> None:
         if isinstance(msg, Ping):
             self._send_control({"type": "pong", "server_time": wall_ms()})
         elif isinstance(msg, Unsubscribe):
@@ -126,7 +140,7 @@ class StreamConnection:
         else:
             self._subscribe(msg)
 
-    def _subscribe(self, msg: SubscribeCandles | SubscribeQuotes) -> None:
+    def _subscribe(self, msg: SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow) -> None:
         if msg.id in self.subs:
             self._error(msg.id, "duplicate_id", "subscription id already in use")
             return
@@ -147,7 +161,39 @@ class StreamConnection:
         # Registration and snapshot happen with no await in between, so no update
         # can fall between the snapshot and the first live message.
         snapshot: dict[str, Any]
-        if isinstance(msg, SubscribeCandles):
+        row = 0
+        if isinstance(msg, SubscribeOrderFlow):
+            try:
+                tf = Timeframe.parse(msg.tf)
+            except ValueError:
+                self._error(msg.id, "unknown_timeframe", f"no timeframe {msg.tf}")
+                return
+            # Same topic as the candles: every candle update becomes an order-flow update.
+            topic = candle_topic(runtime.market_id, msg.symbol, tf)
+            self.hub.subscribe(topic, mailbox)
+            row = msg.row or runtime.auto_row(msg.symbol, tf, msg.rows)
+            closed = runtime.closed_candles(msg.symbol, tf, msg.history)
+            forming_fp = None
+            forming_c = runtime.forming_candle(msg.symbol, tf)
+            if forming_c is not None:
+                forming_fp = runtime.footprint(msg.symbol, tf, forming_c.t, row)
+            snapshot = {
+                "type": "snapshot",
+                "id": msg.id,
+                "seq": 0,
+                "channel": "orderflow",
+                "market": runtime.market_id,
+                "symbol": msg.symbol,
+                "tf": tf.code,
+                "row": row,
+                "row_size": fmt.format(row),
+                "footprints": [
+                    footprint_json(fp, fmt)
+                    for fp in runtime.footprints(msg.symbol, tf, closed, row)
+                ],
+                "forming": footprint_json(forming_fp, fmt) if forming_fp is not None else None,
+            }
+        elif isinstance(msg, SubscribeCandles):
             try:
                 tf = Timeframe.parse(msg.tf)
             except ValueError:
@@ -182,7 +228,11 @@ class StreamConnection:
                 "symbol": msg.symbol,
                 "quote": quote_json(tick, fmt) if tick is not None else None,
             }
-        sub = _Subscription(msg.id, runtime.market_id, topic, mailbox, fmt)
+        sub = _Subscription(
+            msg.id, runtime.market_id, topic, mailbox, fmt, runtime=runtime, symbol=msg.symbol
+        )
+        if isinstance(msg, SubscribeOrderFlow):
+            sub.row = row
         self.subs[msg.id] = sub
         self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
         self._send_control(snapshot)
@@ -218,17 +268,32 @@ class StreamConnection:
                 for item in sub.mailbox.drain():
                     if self.subs.get(sub.id) is not sub:
                         break
+                    payload = self._format(sub, item)
+                    if payload is None:
+                        continue
                     sub.seq += 1
-                    await send(_dumps(self._format(sub, item)))
+                    await send(_dumps(payload))
             await asyncio.sleep(coalesce)
 
     @staticmethod
-    def _format(sub: _Subscription, item: Any) -> dict[str, Any]:
+    def _format(sub: _Subscription, item: Any) -> dict[str, Any] | None:
+        if isinstance(item, CandleUpdate) and sub.row:
+            assert sub.runtime is not None
+            fp = sub.runtime.footprint(sub.symbol, item.tf, item.candle.t, sub.row)
+            if fp is None:  # older than the stored order flow; nothing honest to send
+                return None
+            return {
+                "type": "orderflow",
+                "id": sub.id,
+                "seq": sub.seq + 1,
+                "final": item.final,
+                "footprint": footprint_json(fp, sub.fmt),
+            }
         if isinstance(item, CandleUpdate):
             return {
                 "type": "candle",
                 "id": sub.id,
-                "seq": sub.seq,
+                "seq": sub.seq + 1,
                 "final": item.final,
                 "candle": candle_json(item.candle, sub.fmt),
             }
@@ -236,7 +301,7 @@ class StreamConnection:
             return {
                 "type": "quote",
                 "id": sub.id,
-                "seq": sub.seq,
+                "seq": sub.seq + 1,
                 "quote": quote_json(item.tick, sub.fmt),
             }
         raise TypeError(f"unexpected hub item {type(item).__name__}")

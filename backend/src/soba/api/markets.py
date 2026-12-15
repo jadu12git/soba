@@ -12,7 +12,7 @@ from soba.market.candles import Timeframe
 from soba.market.instruments import InstrumentSpec
 from soba.market.registry import MarketRegistry
 from soba.market.runtime import MarketRuntime
-from soba.streaming.protocol import candle_json, quote_json
+from soba.streaming.protocol import candle_json, footprint_json, quote_json
 
 router = APIRouter(prefix="/v1")
 
@@ -80,6 +80,42 @@ def get_candles(
         "tf": timeframe.code,
         "candles": [candle_json(c, fmt) for c in closed],
         "forming": candle_json(forming, fmt) if forming is not None else None,
+        "simulated": True,
+    }
+
+
+@router.get("/markets/{market_id}/instruments/{symbol}/orderflow")
+def get_orderflow(
+    request: Request,
+    market_id: str,
+    symbol: str,
+    tf: Annotated[str, Query(max_length=4)] = "1m",
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    row: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+    rows: Annotated[int, Query(ge=2, le=200)] = 12,
+) -> dict[str, object]:
+    """Simulated buy/sell volume per price level for recent candles (row 0 = automatic size)."""
+    rt = _market(request, market_id)
+    spec = _instrument(rt, symbol)
+    try:
+        timeframe = Timeframe.parse(tf)
+    except ValueError:
+        raise Problem(422, "unknown_timeframe", f"No timeframe {tf}") from None
+    fmt = spec.price_format
+    size = row or rt.auto_row(symbol, timeframe, rows)
+    closed = rt.closed_candles(symbol, timeframe, limit)
+    forming_c = rt.forming_candle(symbol, timeframe)
+    forming = rt.footprint(symbol, timeframe, forming_c.t, size) if forming_c else None
+    return {
+        "market": rt.market_id,
+        "symbol": symbol,
+        "tf": timeframe.code,
+        "row": size,
+        "row_size": fmt.format(size),
+        "footprints": [
+            footprint_json(f, fmt) for f in rt.footprints(symbol, timeframe, closed, size)
+        ],
+        "forming": footprint_json(forming, fmt) if forming is not None else None,
         "simulated": True,
     }
 

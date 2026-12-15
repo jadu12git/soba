@@ -18,6 +18,7 @@ from soba.market.candles import ALL_TIMEFRAMES, Candle, CandleAggregator, Timefr
 from soba.market.clock import SimClock
 from soba.market.engine import PriceProcess, Tick
 from soba.market.instruments import InstrumentSpec
+from soba.market.orderflow import Footprint, OrderFlowBook, auto_row
 from soba.market.seeding import derive_instrument_seed, derive_market_seed, seed_commitment
 
 log = logging.getLogger(__name__)
@@ -96,6 +97,9 @@ class MarketRuntime:
             s.symbol: CandleAggregator(ALL_TIMEFRAMES, config.history_limit)
             for s in config.instruments
         }
+        # Simulated order flow (buy/sell volume per price level), kept per 1m minute for as
+        # long as 1m candles are kept.
+        self._books = {s.symbol: OrderFlowBook(config.history_limit) for s in config.instruments}
         self._sim_now = config.genesis_ms
         self._task: asyncio.Task[None] | None = None
 
@@ -119,6 +123,29 @@ class MarketRuntime:
 
     def forming_candle(self, symbol: str, tf: Timeframe) -> Candle | None:
         return self._aggs[symbol].forming(tf)
+
+    def footprints(
+        self, symbol: str, tf: Timeframe, candles: list[Candle], row: int
+    ) -> list[Footprint]:
+        """Order flow of ``candles`` (of timeframe ``tf``); candles with none stored are skipped."""
+        book = self._books[symbol]
+        out = []
+        for c in candles:
+            fp = book.footprint(c.t, tf.ms, row)
+            if fp is not None:
+                out.append(fp)
+        return out
+
+    def footprint(self, symbol: str, tf: Timeframe, t: int, row: int) -> Footprint | None:
+        return self._books[symbol].footprint(t, tf.ms, row)
+
+    def auto_row(self, symbol: str, tf: Timeframe, target_rows: int) -> int:
+        """Row size in ticks that gives about ``target_rows`` rows for a typical recent candle."""
+        candles = self._aggs[symbol].closed(tf, 200)
+        forming = self._aggs[symbol].forming(tf)
+        if forming is not None:
+            candles.append(forming)
+        return auto_row((c.h - c.l for c in candles), target_rows)
 
     def public_info(self) -> dict[str, object]:
         return {
@@ -154,7 +181,9 @@ class MarketRuntime:
                 continue
             total += len(ticks)
             agg = self._aggs[symbol]
+            book = self._books[symbol]
             for tick in ticks:
+                book.ingest(tick)
                 closed = agg.ingest(tick)
                 if publish and closed:
                     for tf, c in closed:

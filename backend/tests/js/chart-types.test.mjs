@@ -25,20 +25,21 @@ test("every chart type has a unique id, a name, a group, an icon and a kind", ()
   assert.equal(getChartType(DEFAULT_TYPE).id, "candles");
 });
 
-test("types that need data the server doesn't send are unavailable and say why", () => {
-  for (const id of ["footprint", "tpo", "sessionVolumeProfile"]) {
-    const t = getChartType(id);
-    assert.equal(isAvailable(t), false, id);
-    assert.ok(t.blocker.length > 20, id);
-  }
-  for (const id of ["candles", "bars", "renko", "lineBreak", "heikinAshi", "volumeCandles"]) assert.ok(isAvailable(getChartType(id)), id);
+test("every chart type now has the data it needs; a type needing unknown data would be unavailable", () => {
+  for (const t of CHART_TYPES) assert.ok(isAvailable(t), t.id);
+  // The order-flow types read the simulated buy/sell volume per price from the server.
+  for (const id of ["footprint", "tpo", "sessionVolumeProfile"]) assert.ok(getChartType(id).needs.includes("volumeAtPrice"), id);
+  assert.equal(isAvailable({ id: "x", needs: ["ohlc", "level2OrderBook"] }), false);
+  assert.equal(isAvailable(null), false);
 });
 
 test("saved preferences: unknown or unavailable types fall back to candles, bad options to defaults", () => {
   assert.equal(loadPreference(null).type, "candles");
   assert.equal(loadPreference("{not json").type, "candles");
   assert.equal(loadPreference({ type: "nope" }).type, "candles");
-  assert.equal(loadPreference({ type: "footprint" }).type, "candles");
+  assert.equal(loadPreference({ type: "footprint" }).type, "footprint");
+  const tpo = loadPreference({ type: "tpo", options: { tpo: { session: "2d", period: "15m", valueArea: 40 } } });
+  assert.deepEqual(tpo.options.tpo, { session: "1d", period: "15m", rowTicks: 0, valueArea: 70 });
   const p = loadPreference(JSON.stringify({ type: "renko", options: { renko: { brickMethod: "weird", atrLength: 9999, brickSize: -1, extra: 1 } } }));
   assert.equal(p.type, "renko");
   assert.deepEqual(p.options.renko, { brickMethod: "atr", atrLength: 14, brickSize: null });
