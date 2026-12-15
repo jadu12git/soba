@@ -52,7 +52,7 @@ import { addChartTypePicker } from "/static/chart-type-picker.js";
 import { createChartSeries } from "/static/chart-series.js";
 
 const LC = LightweightCharts;
-const state = { market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, quoteSub:null, seq:{}, instruments:{} };
+const state = { market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, quoteSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{} };
 const $ = (id) => document.getElementById(id);
 
 const chart = LC.createChart($("chart"), {
@@ -69,7 +69,7 @@ const chart = LC.createChart($("chart"), {
 const tickSize = () => +(state.instruments[state.symbol]?.tick_size ?? 0.01);
 let view = null;
 const typePicker = addChartTypePicker($("ct-picker"), {
-  onChange: (type, options) => view.setType(type, options),
+  onChange: (type, options) => { view.setType(type, options); syncOrderFlow(); },
   getInfo: () => view?.info ?? "",
   tickSize,
 });
@@ -94,6 +94,22 @@ function subscribe() {
   state.quoteSub = "q" + (++state.subId);
   send({ op:"subscribe", channel:"candles", id: state.candleSub, market: state.market, symbol: state.symbol, tf: state.tf, history: 1000 });
   send({ op:"subscribe", channel:"quotes", id: state.quoteSub, market: state.market, symbol: state.symbol });
+  view.setTimeframe(state.tf);
+  syncOrderFlow(true);
+}
+
+// Footprint, TPO and session volume profile also need the simulated order flow (buy/sell volume at
+// each price). That's one more subscription on the SAME WebSocket, only while one of those chart
+// types is showing. chart-series.js says what it needs; this just (un)subscribes when that changes.
+function syncOrderFlow(force = false) {
+  const req = view.orderFlowRequest;
+  const key = req ? JSON.stringify([state.market, state.symbol, req]) : "";
+  if (!force && key === state.flowKey) return;
+  if (state.flowSub) send({ op:"unsubscribe", id: state.flowSub });
+  state.flowSub = null; state.flowKey = key;
+  if (!req) return;
+  state.flowSub = "f" + (++state.subId);
+  send({ op:"subscribe", channel:"orderflow", id: state.flowSub, market: state.market, symbol: state.symbol, ...req });
 }
 
 function onMessage(ev) {
@@ -105,6 +121,10 @@ function onMessage(ev) {
   }
   if (m.type === "snapshot" && m.channel === "candles" && m.id === state.candleSub) {
     view.setSnapshot(m.candles, m.forming);
+  } else if (m.type === "snapshot" && m.channel === "orderflow" && m.id === state.flowSub) {
+    view.setOrderFlow(m);
+  } else if (m.type === "orderflow" && m.id === state.flowSub) {
+    view.onOrderFlow(m.footprint);
   } else if (m.type === "candle" && m.id === state.candleSub) {
     view.onCandle(m.candle, m.final);
     $("simtime").textContent = "Simulated time " + new Date(m.candle.t).toISOString().replace("T"," ").slice(0,16) + " UTC";
@@ -122,7 +142,8 @@ function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; subscribe(); };
+  // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
+  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; subscribe(); };
   ws.onmessage = onMessage;
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; setTimeout(connect, 1500); };
 }
