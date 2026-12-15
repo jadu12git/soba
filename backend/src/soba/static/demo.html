@@ -28,6 +28,7 @@
   <label>Market <select id="market"></select></label>
   <label>Instrument <select id="symbol"></select></label>
   <div id="tf-picker"></div>
+  <div id="ct-picker"></div>
   <div class="quote" aria-live="polite">
     <div><span>Bid</span><b id="bid">-</b></div>
     <div><span>Ask</span><b id="ask">-</b></div>
@@ -47,6 +48,8 @@
 // type="module" lets this script `import` code from other files.
 import { addChartViewControls } from "/static/chart-view-controls.js";
 import { addTimeframePicker } from "/static/timeframe-picker.js";
+import { addChartTypePicker } from "/static/chart-type-picker.js";
+import { createChartSeries } from "/static/chart-series.js";
 
 const LC = LightweightCharts;
 const state = { market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, quoteSub:null, seq:{}, instruments:{} };
@@ -59,13 +62,18 @@ const chart = LC.createChart($("chart"), {
   crosshair: { mode: LC.CrosshairMode.Normal },
   autoSize: true,
 });
-const candles = chart.addSeries(LC.CandlestickSeries, { upColor:"#26a69a", downColor:"#ef5350", borderVisible:false, wickUpColor:"#26a69a", wickDownColor:"#ef5350" });
-const volume = chart.addSeries(LC.HistogramSeries, { priceScaleId:"", priceFormat:{ type:"volume" }, color:"#3a4152" });
-chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-let bidLine = null, askLine = null;
 
-function bar(c) { return { time: c.t / 1000, open: +c.o, high: +c.h, low: +c.l, close: +c.c }; }
-function vbar(c) { return { time: c.t / 1000, value: c.v, color: (+c.c >= +c.o) ? "#1f4d49" : "#5a2a2a" }; }
+// The chart type menu (Candles, Line, Renko...) lives in chart-type-picker.js, and the code that
+// draws the chosen type lives in chart-series.js. Switching type only redraws: it never
+// resubscribes or touches the simulated market.
+const tickSize = () => +(state.instruments[state.symbol]?.tick_size ?? 0.01);
+let view = null;
+const typePicker = addChartTypePicker($("ct-picker"), {
+  onChange: (type, options) => view.setType(type, options),
+  getInfo: () => view?.info ?? "",
+  tickSize,
+});
+view = createChartSeries(chart, LC, { type: typePicker.value, options: typePicker.optionsFor(typePicker.value) });
 
 async function getJSON(path) {
   let r;
@@ -96,22 +104,15 @@ function onMessage(ev) {
     state.seq[m.id] = m.seq;
   }
   if (m.type === "snapshot" && m.channel === "candles" && m.id === state.candleSub) {
-    const all = m.forming ? m.candles.concat([m.forming]) : m.candles;
-    candles.setData(all.map(bar));
-    volume.setData(all.map(vbar));
-    chart.timeScale().scrollToRealTime();
+    view.setSnapshot(m.candles, m.forming);
   } else if (m.type === "candle" && m.id === state.candleSub) {
-    candles.update(bar(m.candle));
-    volume.update(vbar(m.candle));
+    view.onCandle(m.candle, m.final);
     $("simtime").textContent = "Simulated time " + new Date(m.candle.t).toISOString().replace("T"," ").slice(0,16) + " UTC";
     $("seqinfo").textContent = "seq " + m.seq + (m.final ? " (candle closed)" : "");
   } else if ((m.type === "quote" || (m.type === "snapshot" && m.channel === "quotes")) && m.id === state.quoteSub && m.quote) {
     const q = m.quote;
     $("bid").textContent = q.bid; $("ask").textContent = q.ask; $("spread").textContent = q.spread;
-    if (!bidLine) {
-      bidLine = candles.createPriceLine({ price:+q.bid, color:"#ef5350", lineWidth:1, lineStyle:LC.LineStyle.Dotted, axisLabelVisible:true, title:"bid" });
-      askLine = candles.createPriceLine({ price:+q.ask, color:"#26a69a", lineWidth:1, lineStyle:LC.LineStyle.Dotted, axisLabelVisible:true, title:"ask" });
-    } else { bidLine.applyOptions({ price:+q.bid }); askLine.applyOptions({ price:+q.ask }); }
+    view.setQuote(+q.bid, +q.ask);
   } else if (m.type === "error") {
     $("status").textContent = "Server error: " + m.code + " " + m.message;
   }
@@ -140,8 +141,7 @@ async function loadInstruments() {
 
 function applyPrecision() {
   const i = state.instruments[state.symbol];
-  candles.applyOptions({ priceFormat: { type:"price", precision: i.precision, minMove: +i.tick_size } });
-  if (bidLine) { candles.removePriceLine(bidLine); candles.removePriceLine(askLine); bidLine = askLine = null; }
+  view.setPrecision(i.precision, +i.tick_size);
 }
 
 // Chart view controls (the zoom / scroll / reset dock) live in their own file: chart-view-controls.js.
