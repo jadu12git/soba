@@ -303,3 +303,74 @@ def test_heartbeat(fake_wall: FakeWall) -> None:
     app = create_app(make_settings(heartbeat_s=0.05, demo_markets=False), wall=fake_wall)
     with TestClient(app) as client, client.websocket_connect("/v1/stream") as ws:
         assert recv(ws)["type"] == "heartbeat"
+
+
+def subscribe_orderflow(
+    ws: WebSocketTestSession, sid: str = "of1", tf: str = "1m", history: int = 5, row: int = 0
+) -> dict[str, Any]:
+    ws.send_json(
+        {
+            "op": "subscribe",
+            "channel": "orderflow",
+            "id": sid,
+            "market": "global",
+            "symbol": "SBX",
+            "tf": tf,
+            "history": history,
+            "row": row,
+        }
+    )
+    assert recv(ws) == {"type": "subscribed", "id": sid, "simulated": True}
+    snap = recv(ws)
+    assert snap["type"] == "snapshot" and snap["channel"] == "orderflow" and snap["seq"] == 0
+    return snap
+
+
+def _volume(fp: dict[str, Any]) -> int:
+    return sum(r[1] + r[2] for r in fp["rows"])
+
+
+def test_orderflow_channel_matches_candles(harness: Harness) -> None:
+    with harness.client.websocket_connect("/v1/stream") as ws:
+        candles = subscribe_candles(ws, sid="c", tf="5m", history=5)
+        flow = subscribe_orderflow(ws, tf="5m", history=5)
+        assert flow["row"] >= 1 and flow["row_size"]
+        assert_no_leak(flow, harness.sim_now())
+        assert [f["t"] for f in flow["footprints"]] == [c["t"] for c in candles["candles"]]
+        for fp, c in zip(flow["footprints"], candles["candles"], strict=True):
+            assert _volume(fp) == c["v"] and fp["complete"] is True
+            prices = [float(r[0]) for r in fp["rows"]]
+            assert prices == sorted(prices)
+            assert float(c["l"]) - 1 < prices[0] <= float(c["l"])  # bottom row holds the low
+        assert flow["forming"]["t"] == candles["forming"]["t"]
+
+        harness.advance(400_000)  # closes the forming 5m candle
+        by_type: dict[str, list[dict[str, Any]]] = {"candle": [], "orderflow": []}
+        while not (by_type["candle"] and not by_type["candle"][-1]["final"]) or not (
+            by_type["orderflow"] and not by_type["orderflow"][-1]["final"]
+        ):
+            m = recv(ws)
+            by_type[m["type"]].append(m)
+        assert [m["seq"] for m in by_type["orderflow"]] == list(
+            range(1, len(by_type["orderflow"]) + 1)
+        )
+        for cm, fm in zip(by_type["candle"], by_type["orderflow"], strict=True):
+            assert cm["final"] == fm["final"]
+            assert cm["candle"]["t"] == fm["footprint"]["t"]
+            assert cm["candle"]["v"] == _volume(fm["footprint"])
+            assert_no_leak(fm, harness.sim_now())
+
+
+def test_orderflow_fixed_row_and_errors(harness: Harness) -> None:
+    with harness.client.websocket_connect("/v1/stream") as ws:
+        snap = subscribe_orderflow(ws, tf="15m", row=7, history=2)
+        assert snap["row"] == 7
+        for fp in snap["footprints"]:
+            ticks = [round(float(r[0]) / 0.1) for r in fp["rows"]]  # SBX tick size is 0.1
+            assert all(t % 7 == 0 for t in ticks)
+        ws.send_json(
+            {"op": "subscribe", "channel": "orderflow", "id": "x", "market": "global",
+             "symbol": "SBX", "tf": "9m"}
+        )  # fmt: skip
+        err = recv(ws)
+        assert err["type"] == "error" and err["code"] == "unknown_timeframe"

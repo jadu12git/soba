@@ -130,3 +130,14 @@ def test_chart_type_scripts_are_served(client: TestClient) -> None:
         r = client.get(f"/static/{name}")
         assert r.status_code == 200, name
         assert "javascript" in r.headers["content-type"], name
+
+
+def test_orderflow(client: TestClient) -> None:
+    candles = client.get("/v1/markets/global/instruments/KITE/candles?tf=15m&limit=4").json()
+    body = client.get("/v1/markets/global/instruments/KITE/orderflow?tf=15m&limit=4").json()
+    assert body["simulated"] is True and body["row"] >= 1
+    assert [f["t"] for f in body["footprints"]] == [c["t"] for c in candles["candles"]]
+    for f, c in zip(body["footprints"], candles["candles"], strict=True):
+        assert sum(r[1] + r[2] for r in f["rows"]) == c["v"]
+    bad = client.get("/v1/markets/global/instruments/KITE/orderflow?tf=7m")
+    assert bad.status_code == 422
