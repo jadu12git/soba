@@ -145,3 +145,25 @@ def test_fold_invariant_for_irregular_ticks(steps: list[tuple[int, int, int]]) -
         for c in m1:
             groups.setdefault(tf.bucket(c.t), []).append(c)
         assert [fold(groups[k], k) for k in sorted(groups)] == _all(agg, tf)
+
+
+def test_candle_buy_volume_is_the_sum_of_its_ticks_buy_volume() -> None:
+    """Every candle carries the simulated buy volume of the ticks it was folded from."""
+    agg = CandleAggregator(timeframes=[Timeframe.M1, Timeframe.H1], history_limit=10_000)
+    ticks = list(process(market="candles-bv").advance_to(2 * 3_600_000 + 5_000))
+    for tick in ticks:
+        agg.ingest(tick)
+    for tf in (Timeframe.M1, Timeframe.H1):
+        for c in _all(agg, tf):
+            inside = [t for t in ticks if tf.bucket(t.t) == c.t]
+            assert c.bv == sum(t.buy_volume for t in inside)
+            assert c.v == sum(t.volume for t in inside)
+            assert 0 <= c.bv <= c.v
+    assert any(c.bv > 0 for c in _all(agg, Timeframe.M1))
+
+
+def test_fold_adds_buy_volume_and_old_candles_default_to_zero() -> None:
+    a = Candle(0, 10, 12, 9, 11, 5, 2, 3)
+    b = Candle(60_000, 11, 13, 10, 12, 7, 3, 1)
+    assert fold([a, b], 0) == Candle(0, 10, 13, 9, 12, 12, 5, 4)
+    assert Candle(0, 1, 1, 1, 1, 1, 1).bv == 0  # built the old way, without buy volume

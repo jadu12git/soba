@@ -11,6 +11,7 @@
 
 import { getIndicator } from "./registry.js";
 import { scaleGroup } from "./state.js";
+import { TIMEFRAME_SECONDS, effectiveTimeframe, createMtfRun } from "./mtf.js";
 
 const MAIN_FACTOR = 3;          // the price pane is 3x as tall as a default indicator pane
 const COLLAPSED_PX = 26;        // a collapsed pane keeps just enough room for its legend
@@ -69,7 +70,8 @@ function addStylesOnce() {
 /**
  * @param chart  the page's Lightweight Charts chart
  * @param LC     the LightweightCharts module
- * @param opts   { engine, state, wrap, getTimeframe(), getChartKind(), onSettings(uid), onDocs(id) }
+ * @param opts   { engine, state, wrap, getTimeframe(), getChartKind(), onSettings(uid), onDocs(id),
+ *                 feeds }  feeds.acquire(tf) / feeds.release(tf): candle engines for higher timeframes
  */
 export function createIndicatorRenderer(chart, LC, opts) {
   addStylesOnce();
@@ -100,10 +102,21 @@ export function createIndicatorRenderer(chart, LC, opts) {
     return { ...common, color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, crosshairMarkerVisible: on };
   }
 
+  // The timeframe this instance is calculated on (the chart's, or a higher one it asked for).
+  const calcTfOf = (inst, def) => effectiveTimeframe(def.mtf === false ? null : inst.calcTf, opts.getTimeframe());
+
   function mount(inst) {
     const def = getIndicator(inst.id);
-    const run = engine.acquire(def, inst.params);
-    const m = { inst, def, run, series: {}, lines: [], fills: [] };
+    const tf = calcTfOf(inst, def);
+    let run, mtf = null;
+    if (tf !== opts.getTimeframe() && opts.feeds) {
+      // Calculated on a higher timeframe's candles, then lined up with the chart (see mtf.js).
+      const feed = opts.feeds.acquire(tf);
+      const hrun = feed.engine.acquire(def, inst.params);
+      mtf = { tf, feed, hrun };
+      run = createMtfRun(engine, feed.engine, hrun, TIMEFRAME_SECONDS[opts.getTimeframe()], TIMEFRAME_SECONDS[tf], inst.mtfProvisional);
+    } else run = engine.acquire(def, inst.params);
+    const m = { inst, def, run, mtf, series: {}, lines: [], fills: [] };
     const pane = paneIndexOf(inst.pane), on = shown(inst);
     for (const out of def.outputs) {
       const Type = out.type === "histogram" ? LC.HistogramSeries : LC.LineSeries;
@@ -126,7 +139,8 @@ export function createIndicatorRenderer(chart, LC, opts) {
   function unmountAll() {
     for (const m of mounted.values()) {
       for (const s of Object.values(m.series)) chart.removeSeries(s);
-      engine.release(m.run);
+      if (m.mtf) { m.mtf.feed.engine.release(m.mtf.hrun); opts.feeds.release(m.mtf.tf); }
+      else engine.release(m.run);
     }
     mounted.clear();
   }
@@ -192,7 +206,7 @@ export function createIndicatorRenderer(chart, LC, opts) {
     for (const out of m.def.outputs) {
       const s = m.series[out.key];
       // Shifted outputs move points that aren't the last one: redraw them whole (still cheap).
-      if (redrawWhole(m, out)) { s.setData(outputData(m, out)); continue; }
+      if (m.mtf || redrawWhole(m, out)) { s.setData(outputData(m, out)); continue; }
       // Only candles that closed since the last draw: older points can't change (and Lightweight
       // Charts only accepts updates to the last point or newer ones).
       for (let i = m.shownClosed; i < candles.length; i++) s.update(point(m, out, i, candles[i].time));
@@ -295,7 +309,8 @@ export function createIndicatorRenderer(chart, LC, opts) {
     const tfHidden = !state.showsOn(inst, opts.getTimeframe());
     row.className = "ind-row" + (shown(inst) ? "" : " is-hidden");
     row.dataset.uid = inst.uid;
-    const label = def.label(inst.params);
+    const tf = calcTfOf(inst, def);
+    const label = def.label(inst.params) + (tf !== opts.getTimeframe() ? ` · ${tf}` : "");
     const [short, ...rest] = label.split(" ");
     row.innerHTML =
       `<span class="ind-name"><b>${esc(short)}</b> ${esc(rest.join(" "))}</span>` +
@@ -354,7 +369,7 @@ export function createIndicatorRenderer(chart, LC, opts) {
           .filter((o) => m.inst.style[o.key].visible && (!o.when || o.when(m.inst.params)))
           .map((o) => {
             const i = base - shiftOf(m, o);
-            const provisional = i === candles.length && !!f;
+            const provisional = i === candles.length && !!f && (!m.mtf || m.run.formingProvisional);
             const pt = i >= 0 ? point(m, o, i, 0) : {};
             const color = pt.color ?? m.inst.style[o.key].color;
             const text = pt.value === undefined ? "n/a" : pt.value.toFixed(digits);
@@ -407,7 +422,8 @@ export function createIndicatorRenderer(chart, LC, opts) {
 
   // ---- wiring ----------------------------------------------------------------------------------
   // Live candles: batch all changes into one chart update per animation frame.
-  engine.subscribe((what) => {
+  engine.subscribe((what) => schedule(what));
+  function schedule(what) {
     dirty = what === "reset" || dirty === "reset" ? "reset" : "tail";
     if (frame) return;
     frame = requestAnimationFrame(() => {
@@ -416,7 +432,7 @@ export function createIndicatorRenderer(chart, LC, opts) {
       for (const m of mounted.values()) (full ? setData : updateTail)(m);
       updateValues();
     });
-  });
+  }
 
   state.onChange((what) => {
     if (what === "favorites" || what === "templates") return;
@@ -451,7 +467,9 @@ export function createIndicatorRenderer(chart, LC, opts) {
 
   return {
     /** Chart type or timeframe changed: show/hide what applies. Never deletes settings. */
-    refresh() { for (const m of mounted.values()) applyVisibility(m); applyPaneSizes(); renderLegends(); },
+    refresh() { layout(); },
+    /** A higher-timeframe feed changed: redraw the instances that use it (batched). */
+    higherChanged() { if ([...mounted.values()].some((m) => m.mtf)) schedule("tail"); },
     setPrecision(p) { precision = p; for (const m of mounted.values()) applyVisibility(m); updateValues(); },
     /** For tests and the page: which pane group each instance is in, and the scale families. */
     describe: () => state.instances.map((i) => ({ uid: i.uid, pane: paneIndexOf(i.pane), group: scaleGroup(getIndicator(i.id)) })),

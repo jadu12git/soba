@@ -154,8 +154,10 @@ export function loadPreference(raw) {
 
 // ---- Raw candles ---------------------------------------------------------------------------
 // The server sends { t: ms, o, h, l, c: "123.45" (strings), v, n }. We turn that into numbers once.
+// buyVolume: the simulated buyer-initiated part of the volume ("bv"). null if the server didn't
+// send it (an older server), so indicators that need it show nothing rather than a guess.
 export function normalizeCandle(c) {
-  return { time: c.t / 1000, open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: c.v ?? 0 };
+  return { time: c.t / 1000, open: +c.o, high: +c.h, low: +c.l, close: +c.c, volume: c.v ?? 0, buyVolume: Number.isFinite(c.bv) ? c.bv : null };
 }
 
 // ---- Time types: one output point per candle ---------------------------------------------

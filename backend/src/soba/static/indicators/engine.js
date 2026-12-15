@@ -41,7 +41,8 @@ export function createIndicatorEngine() {
     return run;
   }
 
-  const emit = (what) => { for (const fn of listeners) fn(what); };
+  let version = 0;            // goes up on every change (lets multi-timeframe views know to re-align)
+  const emit = (what) => { version++; for (const fn of listeners) fn(what); };
 
   function commit(c) {
     closed.push(c);
@@ -51,6 +52,7 @@ export function createIndicatorEngine() {
   return {
     get candles() { return closed; },
     get forming() { return forming; },
+    get version() { return version; },
     /** Length of one candle in seconds, if the page said (used to place drawings ahead of price). */
     get barSeconds() { return ctx.barSeconds ?? null; },
 

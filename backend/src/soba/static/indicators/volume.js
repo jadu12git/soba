@@ -66,6 +66,7 @@ defineIndicator({
   keywords: ["vwap", "session", "average price", "volume weighted"],
   description: "Average price of the session so far, weighted by simulated volume. Restarts each session.",
   doc: "From the first candle of each session: VWAP = sum(source x volume) / sum(volume), with HLC3 as source by default. Sessions are fixed slices of simulated UTC time (a day by default), because simulated markets trade around the clock. Bands = VWAP +/- multiplier x the volume-weighted standard deviation sqrt(sum(volume x source^2) / sum(volume) - VWAP^2). Until the session has traded some volume nothing is shown. The first session on the chart starts when the loaded history starts, so it can be partial.",
+  mtf: false,   // sessions are fixed slices of time; a higher timeframe would blur them
   plot: "overlay", needs: ["ohlc", "volume"],
   inputs: [
     { key: "anchor", label: "Session", type: "select", default: "1d", choices: VWAP_ANCHORS },
@@ -204,5 +205,52 @@ defineIndicator({
       push(bar) { const r = ratio(bar.volume, avg.value()); avg.push(bar.volume); return { rvol: r }; },
       peek(bar) { return { rvol: ratio(bar.volume, avg.value()) }; },
     };
+  },
+});
+
+// ---- Order flow on candles: buy volume vs sell volume ------------------------------------------
+// Every simulated tick's volume is split by the engine into buyer-initiated (traded at the ask) and
+// seller-initiated (at the bid). Candles add that up as "bv". Delta = buy volume - sell volume.
+const deltaOf = (bar) => (bar.buyVolume === null || bar.buyVolume === undefined ? null : 2 * bar.buyVolume - bar.volume);
+
+defineIndicator({
+  id: "vol_delta", name: "Volume Delta", shortName: "Delta", category: "volume",
+  keywords: ["delta", "order flow", "buy volume", "sell volume", "aggressor"],
+  description: "Simulated buy volume minus sell volume for each candle.",
+  doc: "Soba's engine splits every simulated tick's volume into buyer-initiated volume (traded at the ask) and seller-initiated volume (at the bid); a candle adds them up. Delta = buy volume - sell volume = 2 x buy volume - total volume. Green above zero (buyers were more aggressive), red below. The forming candle's delta keeps changing until it closes. Simulated order flow, not real exchange data.",
+  plot: "pane", needs: ["volume", "buyVolume"],
+  inputs: [],
+  outputs: [{ key: "delta", title: "Delta", type: "histogram", color: "#26a69a", negColor: "#ef5350" }],
+  levels: [{ value: 0, label: "0" }],
+  warmup: () => 1,
+  repaint: "none",
+  label: () => "Delta",
+  create() {
+    return { push: (bar) => ({ delta: deltaOf(bar) }), peek: (bar) => ({ delta: deltaOf(bar) }) };
+  },
+});
+
+defineIndicator({
+  id: "cvd", name: "Cumulative Volume Delta", shortName: "CVD", category: "volume",
+  keywords: ["cumulative delta", "cvd", "order flow", "buy volume", "sell volume"],
+  description: "Running total of simulated buy minus sell volume, optionally restarting each session.",
+  doc: "Adds each candle's volume delta (simulated buy volume - sell volume) to a running total. With a session chosen, the total restarts at 0 at the start of each session (fixed slices of simulated UTC time); with 'whole chart' it starts at 0 on the first loaded candle, so read its direction rather than its level. A candle without buy/sell data (from an older server) adds nothing and is reported as missing.",
+  plot: "pane", needs: ["volume", "buyVolume"],
+  inputs: [{ key: "anchor", label: "Restart every", type: "select", default: "none", choices: [["none", "Never (whole chart)"], ...VWAP_ANCHORS] }],
+  outputs: [{ key: "cvd", title: "CVD", type: "line", color: "#ff7a1a" }],
+  levels: [{ value: 0, label: "0" }],
+  warmup: () => 1,
+  repaint: "none",
+  label: (p) => `CVD${p.anchor === "none" ? "" : ` ${p.anchor}`}`,
+  create(p) {
+    let total = 0, session = null;
+    const step = (bar, commit) => {
+      const d = deltaOf(bar);
+      const start = p.anchor === "none" ? 0 : anchorStart(bar.time, p.anchor);
+      const base = start === session ? total : 0;
+      if (commit) { session = start; total = base + (d ?? 0); }
+      return { cvd: d === null ? null : base + d };
+    };
+    return { push: (bar) => step(bar, true), peek: (bar) => step(bar, false) };
   },
 });

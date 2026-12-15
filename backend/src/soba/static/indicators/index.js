@@ -13,6 +13,7 @@
 //     wrap: document.querySelector(".chart-wrap"),
 //     getTimeframe: () => "1m",
 //     getChartKind: () => "time",      // "price" for Renko / Line Break (indicators hide there)
+//     subscribeCandles: (tf, { snapshot, candle }) => unsubscribe,   // for multi-timeframe indicators
 //   });
 //   indicators.setSnapshot(candles, forming);   // pass along the SAME messages the chart gets
 //   indicators.onCandle(candle, isFinal);
@@ -54,8 +55,36 @@ export function addIndicators(chart, LC, opts) {
   const state = createIndicatorState(safeStorage());
   const settings = createSettingsDialog(state);
   const library = createLibraryPanel(state, { onSettings: (uid) => settings.open(uid) });
-  const renderer = createIndicatorRenderer(chart, LC, {
-    engine, state, wrap: opts.wrap,
+  // Higher-timeframe candle feeds for multi-timeframe indicators: one subscription per timeframe,
+  // shared by every instance that uses it, on the page's existing WebSocket (opts.subscribeCandles).
+  const feeds = new Map();
+  const feedApi = {
+    acquire(tf) {
+      let f = feeds.get(tf);
+      if (!f) {
+        const e = createIndicatorEngine();
+        f = { engine: e, refs: 0, stop: null };
+        e.subscribe(() => renderer?.higherChanged());
+        f.stop = opts.subscribeCandles?.(tf, {
+          snapshot: (candles, forming) => e.setSnapshot(candles, forming, { barSeconds: TF_SECONDS[tf] }),
+          candle: (candle, final) => e.onCandle(candle, final),
+        });
+        feeds.set(tf, f);
+      }
+      f.refs++;
+      return f;
+    },
+    release(tf) {
+      const f = feeds.get(tf);
+      if (!f || --f.refs > 0) return;
+      // Redrawing releases and re-acquires everything in one go: only unsubscribe if nobody
+      // picked the feed up again by the end of this task.
+      queueMicrotask(() => { if (f.refs <= 0 && feeds.get(tf) === f) { f.stop?.(); feeds.delete(tf); } });
+    },
+  };
+  let renderer = null;
+  renderer = createIndicatorRenderer(chart, LC, {
+    engine, state, wrap: opts.wrap, feeds: feedApi,
     getTimeframe: opts.getTimeframe, getChartKind: opts.getChartKind,
     onSettings: (uid) => settings.open(uid),
     onDocs: (id) => library.open("all", id),
@@ -87,5 +116,7 @@ export function addIndicators(chart, LC, opts) {
     setPrecision: (p) => renderer.setPrecision(p),
     openLibrary: () => library.open(),
     state, engine,
+    /** Higher-timeframe feeds currently subscribed (for checks and tests). */
+    get feedTimeframes() { return [...feeds.keys()]; },
   };
 }

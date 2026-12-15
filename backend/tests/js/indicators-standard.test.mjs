@@ -333,7 +333,7 @@ test("the library now covers every stage 2 indicator in the right sections", () 
     trend: ["sma", "ema", "wma", "dema", "tema", "hma", "smma", "vwma", "ma_ribbon", "supertrend", "psar", "ichimoku", "adx", "dmi", "aroon", "linreg"],
     momentum: ["rsi", "macd", "stoch", "stoch_rsi", "cci", "willr", "roc", "mom", "ao", "tsi", "uo", "mfi"],
     volatility: ["bb", "atr", "keltner", "donchian", "stdev", "bbw", "bbpb", "hv", "chop", "atr_stop"],
-    volume: ["volume", "vol_ma", "vwap", "obv", "ad", "cmf", "vosc", "pvt", "rvol"],
+    volume: ["volume", "vol_ma", "vwap", "obv", "ad", "cmf", "vosc", "pvt", "rvol", "vol_delta", "cvd"],
   };
   for (const [cat, ids] of Object.entries(want)) {
     for (const id of ids) assert.equal(getIndicator(id)?.category, cat, id);

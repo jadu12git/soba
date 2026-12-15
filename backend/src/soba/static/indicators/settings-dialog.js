@@ -8,6 +8,7 @@
 import { getIndicator, defaultParams, defaultStyle, validateParams, LINE_STYLES } from "./registry.js";
 import { SOURCES } from "./math.js";
 import { TIMEFRAMES } from "./state.js";
+import { TIMEFRAME_ORDER } from "./mtf.js";
 
 const CSS = `
   .indset-backdrop { position:fixed; inset:0; z-index:55; background:rgba(8,10,14,.45); display:grid; place-items:center; padding:16px; }
@@ -65,7 +66,10 @@ export function createSettingsDialog(state) {
     const inst = state.instance(uid);
     if (!inst) return;
     const def = getIndicator(inst.id);
-    const original = { params: clone(inst.params), style: clone(inst.style), timeframes: inst.timeframes ? [...inst.timeframes] : null };
+    const original = {
+      params: clone(inst.params), style: clone(inst.style), timeframes: inst.timeframes ? [...inst.timeframes] : null,
+      calcTf: inst.calcTf, mtfProvisional: inst.mtfProvisional,
+    };
     let draft = clone(original), errors = {}, tab = "inputs";
     lastFocus = document.activeElement;
 
@@ -108,7 +112,14 @@ export function createSettingsDialog(state) {
         }
         return `<div class="f"><label for="${id}">${esc(i.label)}</label>${field}${err ? `<div class="err" id="${id}-err">${esc(err)}</div>` : ""}</div>`;
       }).join("");
-      return rows + (errors._ ? `<div class="err" role="alert">${esc(errors._)}</div>` : "") +
+      const mtf = def.mtf === false ? "" : `
+        <div class="f"><label for="indset-calcTf">Timeframe</label><select id="indset-calcTf" data-mtf="calcTf">
+          <option value="" ${!draft.calcTf ? "selected" : ""}>Same as chart</option>
+          ${TIMEFRAME_ORDER.slice(1).map((tf) => `<option value="${tf}" ${draft.calcTf === tf ? "selected" : ""}>${tf}</option>`).join("")}</select></div>
+        <label class="chk"><input type="checkbox" data-mtf="mtfProvisional" ${draft.mtfProvisional ? "checked" : ""} ${draft.calcTf ? "" : "disabled"}>
+          Show the forming ${esc(draft.calcTf ?? "higher-timeframe")} value on the newest candle (provisional)</label>
+        <p class="note">A higher timeframe is used only when it is above the chart's. Each chart candle shows the value of the last ${esc(draft.calcTf ?? "higher-timeframe")} candle that had already CLOSED, so history never shows information that didn't exist yet.</p>`;
+      return rows + (errors._ ? `<div class="err" role="alert">${esc(errors._)}</div>` : "") + mtf +
         `<p class="note">Calculated from the simulated market's candles (open, high, low, close), whatever chart type is showing.</p>`;
     }
 
@@ -144,7 +155,9 @@ export function createSettingsDialog(state) {
     function preview() {
       const r = validateParams(def, draft.params);
       errors = r.errors;
-      if (!Object.keys(errors).length) state.update(uid, { params: r.params, style: draft.style, timeframes: draft.timeframes });
+      if (!Object.keys(errors).length) {
+        state.update(uid, { params: r.params, style: draft.style, timeframes: draft.timeframes, calcTf: draft.calcTf, mtfProvisional: draft.mtfProvisional });
+      }
     }
 
     panel.addEventListener("input", (e) => {
@@ -169,6 +182,10 @@ export function createSettingsDialog(state) {
         const st = draft.style[el.dataset.style], k = el.dataset.k;
         st[k] = k === "visible" ? el.checked : k === "lineWidth" || k === "lineStyle" ? Number(el.value) : el.value;
         preview();
+      } else if (el.dataset.mtf) {
+        if (el.dataset.mtf === "calcTf") draft.calcTf = el.value || null;
+        else draft.mtfProvisional = el.checked;
+        preview(); render(); root.querySelector(`[data-mtf="${el.dataset.mtf}"]`)?.focus();
       } else if (el.dataset.fill) {
         const st = draft.style.fills[Number(el.dataset.fill)], k = el.dataset.k;
         if (k === "visible") st.visible = el.checked;
@@ -197,7 +214,7 @@ export function createSettingsDialog(state) {
       if (t === root || t.closest(".x") || t.closest("[data-act=cancel]")) return finish(false);
       if (t.closest("[data-act=ok]")) return finish(true);
       if (t.closest("[data-act=reset]")) {
-        draft = { params: defaultParams(def), style: defaultStyle(def), timeframes: null };
+        draft = { params: defaultParams(def), style: defaultStyle(def), timeframes: null, calcTf: null, mtfProvisional: false };
         preview(); render(); return;
       }
       const tb = t.closest("[role=tab]");

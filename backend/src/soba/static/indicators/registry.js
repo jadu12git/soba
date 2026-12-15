@@ -10,8 +10,9 @@
 //   description one sentence for the library list
 //   doc         how it is calculated, in plain words (shown by the (i) button)
 //   plot        "overlay" (drawn on the price chart) or "pane" (its own panel under the chart)
-//   needs       market data it reads: "ohlc", "volume" (on every candle), "buyVolume" (not on
-//               candles yet; an indicator needing it shows as unavailable with the reason)
+//   needs       market data it reads: "ohlc", "volume", "buyVolume" (all on every candle). A
+//               need not in DATA_AVAILABLE makes the indicator show as unavailable with the reason
+//   mtf         false if it can't be calculated on another timeframe (session or drawing-based ones)
 //   inputs      calculation settings: [{ key, label, type, default, min, max, step, choices }]
 //               type is "int", "float", "source" (open/high/low/close/hl2/hlc3/ohlc4),
 //               "select" (choices: [[value, label]...]) or "bool"
@@ -56,10 +57,9 @@ export const CATEGORIES = [
 ];
 
 // What the page can feed indicators today. Candles carry OHLC and total volume.
-export const DATA_AVAILABLE = new Set(["ohlc", "volume"]);
-export const DATA_BLOCKERS = {
-  buyVolume: "Needs the simulated buy/sell split on every candle. The engine already simulates it per tick; adding it to candles is planned for the next stage.",
-};
+// "buyVolume" is the simulated buyer-initiated volume ("bv") the server adds to every candle.
+export const DATA_AVAILABLE = new Set(["ohlc", "volume", "buyVolume"]);
+export const DATA_BLOCKERS = {};
 
 export const LINE_STYLES = [[0, "Solid"], [1, "Dotted"], [2, "Dashed"]];
 

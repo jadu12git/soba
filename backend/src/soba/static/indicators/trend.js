@@ -247,6 +247,7 @@ defineIndicator({
   keywords: ["cloud", "kumo", "tenkan", "kijun", "senkou", "chikou"],
   description: "Conversion and base lines, a cloud projected forward, and a lagging close line.",
   doc: "Conversion (Tenkan) = middle of the highest high and lowest low of the last 9 candles. Base (Kijun) = the same over 26. Leading span A = (conversion + base) / 2 and leading span B = middle of the last 52 candles' range, both drawn 26 candles AHEAD (the cloud). Lagging span (Chikou) = the close drawn 26 candles BACK. Nothing here uses future prices: the cloud is today's value displayed in the future, and the lagging line is today's close displayed in the past. Because of that, a strategy must never read the lagging line at a past candle: on that candle the value did not exist yet.",
+  mtf: false,   // its spans are shifted by a number of candles of the chart
   plot: "overlay", needs: ["ohlc"],
   inputs: [
     lengthInput(9, "Conversion length", "conv"), lengthInput(26, "Base length", "base"),

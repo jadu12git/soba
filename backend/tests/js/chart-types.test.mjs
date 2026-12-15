@@ -50,9 +50,10 @@ test("saved preferences: unknown or unavailable types fall back to candles, bad 
 });
 
 test("normalizeCandle turns the server's strings into numbers and ms into seconds", () => {
-  assert.deepEqual(normalizeCandle({ t: 60000, o: "1.5", h: "2", l: "1", c: "1.75", v: 7, n: 3 }),
-    { time: 60, open: 1.5, high: 2, low: 1, close: 1.75, volume: 7 });
+  assert.deepEqual(normalizeCandle({ t: 60000, o: "1.5", h: "2", l: "1", c: "1.75", v: 7, n: 3, bv: 4 }),
+    { time: 60, open: 1.5, high: 2, low: 1, close: 1.75, volume: 7, buyVolume: 4 });
   assert.equal(normalizeCandle({ t: 0, o: "1", h: "1", l: "1", c: "1" }).volume, 0); // missing volume
+  assert.equal(normalizeCandle({ t: 0, o: "1", h: "1", l: "1", c: "1", v: 3 }).buyVolume, null); // older server: unknown, not 0
 });
 
 // ---- hollow candles ------------------------------------------------------------------------------

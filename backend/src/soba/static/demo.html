@@ -86,6 +86,7 @@ const indicators = addIndicators(chart, LC, {
   wrap: document.querySelector(".chart-wrap"),
   getTimeframe: () => state.tf,
   getChartKind: () => getChartType(view.type)?.kind ?? "time",
+  subscribeCandles,
 });
 
 async function getJSON(path) {
@@ -96,6 +97,22 @@ async function getJSON(path) {
   catch (e) { throw new Error(`can't reach the Soba server (${e.message}). Is it still running in your terminal?`); }
   if (!r.ok) throw new Error(path + " " + r.status);
   return r.json();
+}
+
+// Extra candle subscriptions on the SAME WebSocket, one per higher timeframe that a
+// multi-timeframe indicator needs (e.g. a 1h EMA on a 5m chart). indicators/index.js asks for them.
+const extraCandles = new Map();   // tf -> { id, h: { snapshot, candle } }
+function subscribeCandles(tf, h) {
+  const e = { id: null, h };
+  extraCandles.set(tf, e);
+  sendExtra(tf, e);
+  return () => { if (e.id) send({ op:"unsubscribe", id: e.id }); extraCandles.delete(tf); };
+}
+function sendExtra(tf, e) {
+  if (!state.market || !state.symbol) return;
+  if (e.id) send({ op:"unsubscribe", id: e.id });
+  e.id = "x" + (++state.subId);
+  send({ op:"subscribe", channel:"candles", id: e.id, market: state.market, symbol: state.symbol, tf, history: 1000 });
 }
 
 function send(obj) { if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj)); }
@@ -109,6 +126,7 @@ function subscribe() {
   send({ op:"subscribe", channel:"quotes", id: state.quoteSub, market: state.market, symbol: state.symbol });
   view.setTimeframe(state.tf);
   indicators.refresh();
+  for (const [tf, e] of extraCandles) sendExtra(tf, e);
   syncOrderFlow(true);
 }
 
@@ -140,6 +158,10 @@ function onMessage(ev) {
     view.setOrderFlow(m);
   } else if (m.type === "orderflow" && m.id === state.flowSub) {
     view.onOrderFlow(m.footprint);
+  } else if (m.channel === "candles" && m.type === "snapshot" && [...extraCandles.values()].some((e) => e.id === m.id)) {
+    [...extraCandles.values()].find((e) => e.id === m.id).h.snapshot(m.candles, m.forming);
+  } else if (m.type === "candle" && [...extraCandles.values()].some((e) => e.id === m.id)) {
+    [...extraCandles.values()].find((e) => e.id === m.id).h.candle(m.candle, m.final);
   } else if (m.type === "candle" && m.id === state.candleSub) {
     view.onCandle(m.candle, m.final);
     indicators.onCandle(m.candle, m.final);
@@ -159,7 +181,7 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
   // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; subscribe(); };
+  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; subscribe(); };
   ws.onmessage = onMessage;
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; setTimeout(connect, 1500); };
 }

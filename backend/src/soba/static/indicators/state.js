@@ -13,10 +13,13 @@
 //       uid        unique per instance, so EMA 9 and EMA 200 are two separate things
 //       pane       "main" (on the price chart) or the id of one of `panes`
 //       timeframes null = show on every timeframe, or a list like ["1m", "5m"]
+//       calcTf     null = calculate on the chart's timeframe, or a higher one like "1h" (see mtf.js)
+//       mtfProvisional  show the forming higher-timeframe value on the forming chart candle
 //   panes:     [{ id, factor, collapsed }]   indicator panes under the chart, top to bottom
 //   favorites: [indicator id], recents: [indicator id] (newest first), templates: { name: {...} }
 
 import { getIndicator, defaultParams, defaultStyle, validateParams, sanitizeStyle } from "./registry.js";
+import { TIMEFRAME_ORDER } from "./mtf.js";
 
 export const STORAGE_KEY = "soba.indicators.v1";
 export const MAX_RECENTS = 8;
@@ -82,6 +85,8 @@ function cleanLayout(raw) {
       visible: i.visible !== false,
       pane: pane ?? "",          // fixed below: a pane indicator with no valid pane gets a new one
       timeframes: tfs && tfs.length ? tfs : null,
+      calcTf: def.mtf !== false && TIMEFRAME_ORDER.includes(i.calcTf) ? i.calcTf : null,
+      mtfProvisional: i.mtfProvisional === true,
     });
   }
   for (const inst of instances) {
@@ -146,7 +151,7 @@ export function createIndicatorState(storage) {
       }
       let pane = "main";
       if (def.plot === "pane") { pane = freshPaneId(s.panes); s.panes.push({ id: pane, factor: 1, collapsed: false }); }
-      const inst = { uid: `i${s.nextId++}`, id, params: defaultParams(def), style, visible: true, pane, timeframes: null };
+      const inst = { uid: `i${s.nextId++}`, id, params: defaultParams(def), style, visible: true, pane, timeframes: null, calcTf: null, mtfProvisional: false };
       s.instances.push(inst);
       touchRecent(id);
       changed("layout");
@@ -162,7 +167,7 @@ export function createIndicatorState(storage) {
     },
 
     /** Apply new settings. Returns { ok, errors }. Nothing changes unless every input is valid. */
-    update(uid, { params, style, timeframes } = {}) {
+    update(uid, { params, style, timeframes, calcTf, mtfProvisional } = {}) {
       const inst = find(uid);
       if (!inst) return { ok: false, errors: { _: "Indicator not found" } };
       const def = getIndicator(inst.id);
@@ -172,8 +177,13 @@ export function createIndicatorState(storage) {
         if (Object.keys(r.errors).length) return { ok: false, errors: r.errors };
         nextParams = r.params;
       }
-      const paramsChanged = JSON.stringify(nextParams) !== JSON.stringify(inst.params);
+      let paramsChanged = JSON.stringify(nextParams) !== JSON.stringify(inst.params);
       inst.params = nextParams;
+      if (calcTf !== undefined) {
+        const tf = def.mtf !== false && TIMEFRAME_ORDER.includes(calcTf) ? calcTf : null;
+        if (tf !== inst.calcTf) { inst.calcTf = tf; paramsChanged = true; }
+      }
+      if (mtfProvisional !== undefined && !!mtfProvisional !== inst.mtfProvisional) { inst.mtfProvisional = !!mtfProvisional; paramsChanged = true; }
       if (style) inst.style = sanitizeStyle(def, style);
       if (timeframes !== undefined) {
         const tfs = Array.isArray(timeframes) ? timeframes.filter((t) => TIMEFRAMES.includes(t)) : null;

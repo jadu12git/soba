@@ -216,7 +216,8 @@ test("broken or duplicate definitions are refused", () => {
 });
 
 test("an indicator needing data the market doesn't send is reported with its reason", () => {
-  assert.match(blocker({ needs: ["ohlc", "buyVolume"] }), /buy\/sell/);
+  assert.equal(blocker({ needs: ["ohlc", "buyVolume"] }), null);                 // candles carry buy volume now
+  assert.match(blocker({ needs: ["ohlc", "bookDepth"] }), /bookDepth/);
 });
 
 test("settings are validated: types, ranges, choices and cross-field rules", () => {
