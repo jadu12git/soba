@@ -1,0 +1,80 @@
+"""Settings loaded from environment variables (prefix ``SOBA_``)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+from dataclasses import dataclass, field
+
+log = logging.getLogger(__name__)
+
+
+def _float(name: str, default: float) -> float:
+    v = os.environ.get(name)
+    return float(v) if v else default
+
+
+def _int(name: str, default: int) -> int:
+    v = os.environ.get(name)
+    return int(v) if v else default
+
+
+def _bool(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    return default if not v else v.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    master_secret: bytes
+    # How much simulated history to generate when a market starts (Phase 1 has no storage).
+    preroll_hours: float = 48.0
+    # Fixed genesis for the shared market (ms since epoch). None = start of the UTC day
+    # ``ceil(preroll_hours / 24)`` days ago, so restarts on the same day reproduce prices.
+    genesis_ms: int | None = None
+    demo_markets: bool = True
+    demo_speed: float = 60.0
+    coalesce_ms: int = 100
+    heartbeat_s: float = 15.0
+    max_subscriptions: int = 50
+    max_pending_finals: int = 1000
+    max_message_bytes: int = 4096
+    engine_interval_ms: int = 50
+    autostart: bool = True
+    cors_origins: tuple[str, ...] = field(default_factory=tuple)
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        raw = os.environ.get("SOBA_MASTER_SECRET")
+        if raw:
+            secret = bytes.fromhex(raw) if _is_hex(raw) else raw.encode()
+        else:
+            log.warning(
+                "SOBA_MASTER_SECRET not set: using a random secret, prices will differ per process"
+            )
+            secret = secrets.token_bytes(32)
+        if len(secret) < 32:
+            raise ValueError("SOBA_MASTER_SECRET must be at least 32 bytes (64 hex characters)")
+        genesis = os.environ.get("SOBA_GENESIS_MS")
+        origins = os.environ.get("SOBA_CORS_ORIGINS", "")
+        return cls(
+            master_secret=secret,
+            preroll_hours=_float("SOBA_PREROLL_HOURS", 48.0),
+            genesis_ms=int(genesis) if genesis else None,
+            demo_markets=_bool("SOBA_DEMO_MARKETS", True),
+            demo_speed=_float("SOBA_DEMO_SPEED", 60.0),
+            coalesce_ms=_int("SOBA_COALESCE_MS", 100),
+            heartbeat_s=_float("SOBA_HEARTBEAT_S", 15.0),
+            max_subscriptions=_int("SOBA_MAX_SUBSCRIPTIONS", 50),
+            engine_interval_ms=_int("SOBA_ENGINE_INTERVAL_MS", 50),
+            cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+        )
+
+
+def _is_hex(s: str) -> bool:
+    try:
+        bytes.fromhex(s)
+    except ValueError:
+        return False
+    return len(s) % 2 == 0

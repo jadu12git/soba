@@ -1,0 +1,230 @@
+# Soba
+
+Soba is a gamified trading simulator. Every market, price and balance in it is
+**simulated**: prices come from Soba's own seeded market engine, never from a
+real exchange, data vendor or historical replay, and there is no real money.
+
+This repository currently contains **Phase 1**: the synthetic market engine,
+multi-timeframe candle aggregation from a single tick stream, and real-time
+WebSocket streaming, written in Python with FastAPI.
+
+## Getting started (step by step, macOS + VS Code)
+
+You need **Python 3.12 or newer** (3.15 is fine), **Git** and **VS Code** with
+the **Python** extension (by Microsoft). Check Python in the Terminal app:
+
+```bash
+python3.15 --version
+```
+
+If that prints `Python 3.15.x`, you're good. Always use `python3.15` (not plain
+`python3`) when creating the virtual environment below: on a Mac, plain
+`python3` can point at an older Apple-provided Python that is too old.
+
+### 1. Clone the repository in VS Code
+
+1. Open VS Code. Press `Cmd+Shift+P`, type **Git: Clone**, press Enter.
+2. Paste `https://github.com/jadu12git/soba.git` and press Enter.
+3. Pick a folder (for example `~/code`), then click **Open** when VS Code asks.
+
+You now have the whole project in the left sidebar (the Explorer).
+
+### 2. Open a terminal inside VS Code
+
+Menu **Terminal > New Terminal** (or `` Ctrl+` ``). It opens in the project
+folder. Every command below is typed there.
+
+### 3. Create a virtual environment and install
+
+A *virtual environment* (venv) is a private folder of Python packages just for
+this project, so nothing gets installed into your system Python.
+
+```bash
+cd backend
+python3.15 -m venv .venv          # create the venv (only once)
+source .venv/bin/activate         # turn it on; your prompt now starts with (.venv)
+python -m pip install --upgrade pip
+pip install -e ".[dev]"           # install Soba + its tools (takes a minute)
+```
+
+`-e` means "editable": when you change a file in `src/`, the change is used
+right away without reinstalling. `[dev]` adds the testing and linting tools.
+
+Then tell VS Code to use this venv: `Cmd+Shift+P` > **Python: Select
+Interpreter** > choose the one that shows `backend/.venv`. (The repo's
+`.vscode/settings.json` already points there, so it may be picked for you.)
+
+> **`uvicorn: command not found`?** The venv isn't active in this terminal.
+> Run `source .venv/bin/activate` from the `backend` folder. You need to do
+> this in every new terminal window.
+
+### 4. Set the master secret
+
+Every simulated price is derived from a secret key. Create one for your
+machine:
+
+```bash
+export SOBA_MASTER_SECRET=$(python -c "import secrets; print(secrets.token_hex(32))")
+```
+
+`export` only lasts for this terminal window. If you skip it, the server still
+starts but warns you and the prices change on every restart.
+
+### 5. Run the server
+
+```bash
+uvicorn --factory soba.main:app_factory --port 8000
+```
+
+Wait for `Application startup complete` (it first generates 48 simulated hours
+of price history, about 5 seconds). Then open in your browser:
+
+* http://localhost:8000/demo : a live candlestick chart. Switch the market to
+  "Practice demo at 60x" to watch a simulated hour pass every minute.
+* http://localhost:8000/docs : the interactive REST API docs.
+
+Stop the server with `Ctrl+C`.
+
+### 6. Run the tests
+
+Open a second terminal (the `+` button in the terminal panel), then:
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest                 # 146 tests, about 45 s; includes statistical realism checks
+pytest -m "not slow"   # quicker: skips the statistical and benchmark tests
+```
+
+You can also use the **Testing** panel (the flask icon in VS Code's left bar)
+to run and debug single tests with a click.
+
+Code style and type checks (CI runs these on every push and pull request):
+
+```bash
+ruff check src tests && ruff format --check src tests
+mypy                   # strict type checking
+```
+
+### Your daily loop
+
+```bash
+git pull                          # get the latest merged work
+cd backend && source .venv/bin/activate
+pip install -e ".[dev]"           # only if pyproject.toml changed
+pytest -m "not slow"
+```
+
+### With Docker (optional)
+
+```bash
+export SOBA_MASTER_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+docker compose up --build
+```
+
+## How the code is organized
+
+```
+soba/
+  README.md               this guide
+  docker-compose.yml      run everything in containers (optional)
+  .github/workflows/ci.yml  checks GitHub runs on every push and PR
+  backend/
+    pyproject.toml        package definition, dependencies, tool settings
+    src/soba/
+      main.py             creates the FastAPI app and starts the markets
+      config.py           settings read from SOBA_* environment variables
+      core/prices.py      exact tick <-> decimal string formatting
+      market/             the simulated market
+        instruments.py    fictional instruments: SBX, ARCZEN, KITE, OREX
+        params.py         process parameters (server-only)
+        seeding.py        HMAC seed derivation, commit and reveal
+        engine.py         the price process (the heart of the simulator)
+        candles.py        timeframes (1m ... 1d) and candle aggregation
+        clock.py          simulated clock with speed and pause
+        runtime.py        runs one market and publishes updates
+        registry.py       keeps track of running markets
+      streaming/          real-time data over WebSockets
+        hub.py            pub/sub with coalescing mailboxes
+        protocol.py       message shapes
+        gateway.py        the /v1/stream WebSocket endpoint
+      api/markets.py      REST market-data endpoints
+      api/problems.py     standard JSON error responses
+      static/demo.html    live demo chart (TradingView Lightweight Charts)
+    tests/                pytest tests, one file per module
+```
+
+A good reading order for learning: `core/prices.py` > `market/candles.py` >
+`market/clock.py` > `market/engine.py` > `market/runtime.py` >
+`streaming/hub.py` > `main.py`. Each has a matching test file in `tests/`
+that shows how it's used.
+
+## How we work
+
+New work arrives as small **pull requests** (PRs). Each PR explains what
+changed, why, and has a "What you'll learn" section. Review it on GitHub, pull
+the branch to try it locally if you like (`git fetch && git checkout
+<branch>`), ask questions in the PR comments, then merge. `main` always
+passes CI.
+
+## Configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SOBA_MASTER_SECRET` | random per process (warning) | 32+ bytes (hex) from which every market seed is derived. Keep secret. |
+| `SOBA_PREROLL_HOURS` | 48 | Simulated history generated at startup |
+| `SOBA_GENESIS_MS` | start of UTC day before pre-roll | Fixed genesis for the shared market, for reproducible restarts |
+| `SOBA_DEMO_MARKETS` | true | Also run the `practice-demo` market |
+| `SOBA_DEMO_SPEED` | 60 | Speed of the demo market (max 600) |
+| `SOBA_COALESCE_MS` | 100 | Minimum interval between streamed updates per subscription |
+| `SOBA_HEARTBEAT_S` | 15 | Server heartbeat interval on idle WebSocket connections |
+| `SOBA_MAX_SUBSCRIPTIONS` | 50 | Per WebSocket connection |
+| `SOBA_ENGINE_INTERVAL_MS` | 50 | How often each market catches up to its clock |
+| `SOBA_CORS_ORIGINS` | none | Comma-separated origins allowed to call the REST API |
+
+## How the engine works
+
+`backend/src/soba/market/engine.py` advances each instrument in 1-second
+simulated steps on the log of the mid price:
+
+* **Regimes**: a hidden Markov chain over range, trend up, trend down and
+  turbulent states. Ranges pull price towards their centre; trends move an
+  anchor line that price follows with noise, which produces pullbacks.
+* **False breakouts**: when a young trend ends, there is a chance the market
+  returns to the range it broke out of.
+* **Volatility clustering**: a slow log-volatility factor (hours) times a fast
+  standardised GARCH(1,1) component (minutes), with Student-t innovations.
+* **Shocks**: Poisson news events release a decaying price impulse, boost
+  volatility, drain liquidity and often switch the market to turbulent.
+* **Liquidity**: a mean-reverting factor plus an intraday activity curve sets
+  spreads and volume.
+
+Output is quantised to integer ticks; bid and ask sit symmetrically around the
+mid. Random numbers are drawn in fixed blocks in a fixed per-step layout, so
+the same seed and start time always produce the same ticks however the engine
+is stepped, paused or restored from a snapshot. Golden hashes in
+`tests/test_engine.py` pin the output; if they change, bump
+`soba.ENGINE_VERSION`.
+
+All seven timeframes (1m, 5m, 15m, 30m, 1h, 4h, 1d) are folded from the same
+tick stream in `market/candles.py`, aligned to UTC in simulated time.
+
+Seeds are derived as HMAC-SHA256(master secret, market id), then per
+instrument. Markets publish SHA-256 of their seed (`seed_commitment`) so a
+competition can reveal the seed afterwards and anyone can verify the prices.
+
+## Streaming protocol (summary)
+
+Connect to `/v1/stream` and send JSON:
+
+```json
+{"op": "subscribe", "channel": "candles", "id": "c1", "market": "global", "symbol": "SBX", "tf": "5m", "history": 300}
+{"op": "subscribe", "channel": "quotes", "id": "q1", "market": "global", "symbol": "SBX"}
+{"op": "unsubscribe", "id": "c1"}
+{"op": "ping"}
+```
+
+Each subscription gets `subscribed`, then a `snapshot` with `seq` 0, then
+updates with `seq` rising by exactly 1. Forming candles and quotes are
+coalesced (at most one per 100 ms); closed candles arrive exactly once with
+`final: true`. Slow consumers are closed with code 4008 and should reconnect.

@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from soba.config import Settings
+from soba.main import create_app
+from tests.conftest import SECRET, FakeWall
+
+
+def make_settings(**kw: object) -> Settings:
+    base: dict[str, object] = {
+        "master_secret": SECRET,
+        "preroll_hours": 6.0,
+        # Fake wall starts at 2026-12-13 10:00 UTC; keep pre-roll short for fast tests.
+        "genesis_ms": 1_797_156_000_000 - 6 * 3_600_000,
+        "autostart": False,
+        "coalesce_ms": 5,
+        "heartbeat_s": 30.0,
+    }
+    base.update(kw)
+    return Settings(**base)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def client(fake_wall: FakeWall) -> Iterator[TestClient]:
+    app = create_app(make_settings(), wall=fake_wall)
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health(client: TestClient) -> None:
+    body = client.get("/v1/health").json()
+    assert body["status"] == "ok"
+    assert body["engine_version"]
+
+
+def test_markets(client: TestClient, fake_wall: FakeWall) -> None:
+    body = client.get("/v1/markets").json()
+    assert body["simulated"] is True
+    ids = {m["id"] for m in body["markets"]}
+    assert ids == {"global", "practice-demo"}
+    for m in body["markets"]:
+        assert m["sim_now"] <= fake_wall.ms
+        assert "seed" not in m and len(m["seed_commitment"]) == 64
+
+
+def test_instruments_have_no_engine_params(client: TestClient) -> None:
+    body = client.get("/v1/markets/global/instruments").json()
+    symbols = [i["symbol"] for i in body["instruments"]]
+    assert symbols == ["SBX", "ARCZEN", "KITE", "OREX"]
+    for inst in body["instruments"]:
+        assert set(inst) == {"symbol", "name", "asset_class", "tick_size", "precision", "simulated"}
+        assert "simulated" in inst["name"]
+
+
+def test_candles_and_paging(client: TestClient, fake_wall: FakeWall) -> None:
+    body = client.get("/v1/markets/global/instruments/SBX/candles?tf=1h&limit=3").json()
+    assert body["tf"] == "1h"
+    assert len(body["candles"]) == 3
+    assert body["forming"]["t"] <= fake_wall.ms
+    c = body["candles"][0]
+    assert set(c) == {"t", "o", "h", "l", "c", "v", "n"}
+    assert c["o"].count(".") == 1 and len(c["o"].split(".")[1]) == 1  # 0.1 tick -> 1 decimal
+    older = client.get(
+        f"/v1/markets/global/instruments/SBX/candles?tf=1h&limit=2&before={body['candles'][0]['t']}"
+    ).json()
+    assert older["forming"] is None
+    assert [x["t"] for x in older["candles"]] == [
+        body["candles"][0]["t"] - 2 * 3_600_000,
+        body["candles"][0]["t"] - 3_600_000,
+    ]
+
+
+def test_quote(client: TestClient, fake_wall: FakeWall) -> None:
+    q = client.get("/v1/markets/global/instruments/ARCZEN/quote").json()["quote"]
+    assert q["t"] == fake_wall.ms
+    assert float(q["bid"]) < float(q["mid"]) < float(q["ask"])
+    assert len(q["bid"].split(".")[1]) == 5
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "code"),
+    [
+        ("/v1/markets/nope/instruments", 404, "unknown_market"),
+        ("/v1/markets/global/instruments/NOPE/quote", 404, "unknown_symbol"),
+        ("/v1/markets/global/instruments/SBX/candles?tf=2m", 422, "unknown_timeframe"),
+        ("/v1/markets/global/instruments/SBX/candles?limit=0", 422, "invalid_request"),
+        ("/v1/markets/global/instruments/SBX/candles?limit=5000", 422, "invalid_request"),
+    ],
+)
+def test_errors_are_problem_json(client: TestClient, path: str, status: int, code: str) -> None:
+    r = client.get(path)
+    assert r.status_code == status
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert r.json()["code"] == code
+
+
+def test_demo_page(client: TestClient) -> None:
+    r = client.get("/demo")
+    assert r.status_code == 200
+    assert "SIMULATED" in r.text

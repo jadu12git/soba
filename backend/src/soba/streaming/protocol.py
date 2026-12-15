@@ -1,0 +1,98 @@
+"""WebSocket and REST wire formats.
+
+Prices are decimal strings formatted to the instrument's precision; times are
+simulated milliseconds since the Unix epoch. Nothing here serialises seeds,
+engine parameters or generator state.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from soba.core.prices import PriceFormat
+from soba.market.candles import Candle
+from soba.market.engine import Tick
+
+ID_PATTERN = r"^[A-Za-z0-9_\-]{1,32}$"
+
+
+class _Msg(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SubscribeCandles(_Msg):
+    op: Literal["subscribe"]
+    channel: Literal["candles"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    market: Annotated[str, Field(max_length=64)]
+    symbol: Annotated[str, Field(max_length=12)]
+    tf: Annotated[str, Field(max_length=4)]
+    history: Annotated[int, Field(ge=0, le=1000)] = 300
+
+
+class SubscribeQuotes(_Msg):
+    op: Literal["subscribe"]
+    channel: Literal["quotes"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    market: Annotated[str, Field(max_length=64)]
+    symbol: Annotated[str, Field(max_length=12)]
+
+
+class Unsubscribe(_Msg):
+    op: Literal["unsubscribe"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+
+
+class Ping(_Msg):
+    op: Literal["ping"]
+
+
+ClientMessage = SubscribeCandles | SubscribeQuotes | Unsubscribe | Ping
+
+
+def parse_client_message(data: object) -> ClientMessage:
+    """Validate a decoded JSON client message. Raises ``ValueError`` with a short reason."""
+    if not isinstance(data, dict):
+        raise ValueError("message must be a JSON object")
+    op = data.get("op")
+    model: type[_Msg]
+    if op == "subscribe":
+        channel = data.get("channel")
+        if channel == "candles":
+            model = SubscribeCandles
+        elif channel == "quotes":
+            model = SubscribeQuotes
+        else:
+            raise ValueError("channel must be 'candles' or 'quotes'")
+    elif op == "unsubscribe":
+        model = Unsubscribe
+    elif op == "ping":
+        model = Ping
+    else:
+        raise ValueError("op must be 'subscribe', 'unsubscribe' or 'ping'")
+    try:
+        msg = model.model_validate(data)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        loc = ".".join(str(p) for p in first["loc"]) or "message"
+        raise ValueError(f"{loc}: {first['msg']}") from None
+    assert isinstance(msg, SubscribeCandles | SubscribeQuotes | Unsubscribe | Ping)
+    return msg
+
+
+def candle_json(c: Candle, fmt: PriceFormat) -> dict[str, object]:
+    f = fmt.format
+    return {"t": c.t, "o": f(c.o), "h": f(c.h), "l": f(c.l), "c": f(c.c), "v": c.v, "n": c.n}
+
+
+def quote_json(tick: Tick, fmt: PriceFormat) -> dict[str, object]:
+    f = fmt.format
+    return {
+        "t": tick.t,
+        "bid": f(tick.bid),
+        "ask": f(tick.ask),
+        "mid": f(tick.mid),
+        "spread": f(tick.ask - tick.bid),
+    }

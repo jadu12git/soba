@@ -1,0 +1,251 @@
+"""WebSocket gateway: one connection multiplexes many subscriptions.
+
+A single sender task owns all writes to the socket, so per-subscription
+ordering (``subscribed`` -> ``snapshot`` seq 0 -> updates seq 1, 2, ...) is
+guaranteed. Updates are coalesced: the sender wakes when any mailbox changes,
+flushes, then sleeps for the coalescing interval.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from collections import deque
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
+
+from soba.config import Settings
+from soba.core.prices import PriceFormat
+from soba.market.candles import Timeframe
+from soba.market.clock import wall_ms
+from soba.market.registry import MarketRegistry
+from soba.market.runtime import CandleUpdate, QuoteUpdate, candle_topic, quote_topic
+from soba.streaming.hub import Hub, Mailbox, Topic
+from soba.streaming.protocol import (
+    Ping,
+    SubscribeCandles,
+    SubscribeQuotes,
+    Unsubscribe,
+    candle_json,
+    parse_client_message,
+    quote_json,
+)
+
+log = logging.getLogger(__name__)
+
+CLOSE_SLOW_CONSUMER = 4008
+
+
+@dataclass(slots=True)
+class _Subscription:
+    id: str
+    market: str
+    topic: Topic
+    mailbox: Mailbox
+    fmt: PriceFormat
+    seq: int = 0
+
+
+def _dumps(obj: dict[str, Any]) -> str:
+    return json.dumps(obj, separators=(",", ":"))
+
+
+class StreamConnection:
+    def __init__(
+        self, ws: WebSocket, registry: MarketRegistry, hub: Hub, settings: Settings
+    ) -> None:
+        self.ws = ws
+        self.registry = registry
+        self.hub = hub
+        self.settings = settings
+        self.subs: dict[str, _Subscription] = {}
+        self.control: deque[dict[str, Any]] = deque()
+        self.wake = asyncio.Event()
+
+    async def serve(self) -> None:
+        await self.ws.accept()
+        sender = asyncio.create_task(self._sender())
+        receiver = asyncio.create_task(self._receiver())
+        try:
+            done, _ = await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                exc = task.exception()
+                if exc is not None and not isinstance(exc, WebSocketDisconnect):
+                    log.warning("stream connection ended with error: %r", exc)
+        finally:
+            for task in (sender, receiver):
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+            self._unsubscribe_all()
+            if self.ws.application_state == WebSocketState.CONNECTED:
+                with contextlib.suppress(Exception):
+                    await self.ws.close()
+
+    # -------------------------------------------------------------- inbound
+    async def _receiver(self) -> None:
+        while True:
+            message = await self.ws.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            text = message.get("text")
+            if text is None:
+                self._error(None, "bad_request", "binary frames are not supported")
+                continue
+            if len(text.encode()) > self.settings.max_message_bytes:
+                self._error(None, "too_large", "message exceeds size limit")
+                continue
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError:
+                self._error(None, "bad_request", "message is not valid JSON")
+                continue
+            try:
+                msg = parse_client_message(data)
+            except ValueError as exc:
+                req_id = data.get("id") if isinstance(data, dict) else None
+                self._error(req_id if isinstance(req_id, str) else None, "bad_request", str(exc))
+                continue
+            self._handle(msg)
+
+    def _handle(self, msg: SubscribeCandles | SubscribeQuotes | Unsubscribe | Ping) -> None:
+        if isinstance(msg, Ping):
+            self._send_control({"type": "pong", "server_time": wall_ms()})
+        elif isinstance(msg, Unsubscribe):
+            sub = self.subs.pop(msg.id, None)
+            if sub is None:
+                self._error(msg.id, "unknown_subscription", "no subscription with this id")
+                return
+            self._hub_unsubscribe(sub)
+            self._send_control({"type": "unsubscribed", "id": msg.id})
+        else:
+            self._subscribe(msg)
+
+    def _subscribe(self, msg: SubscribeCandles | SubscribeQuotes) -> None:
+        if msg.id in self.subs:
+            self._error(msg.id, "duplicate_id", "subscription id already in use")
+            return
+        if len(self.subs) >= self.settings.max_subscriptions:
+            self._error(msg.id, "too_many_subscriptions", "subscription limit reached")
+            return
+        runtime = self.registry.get(msg.market)
+        if runtime is None:
+            self._error(msg.id, "unknown_market", f"no market {msg.market}")
+            return
+        spec = runtime.specs.get(msg.symbol)
+        if spec is None:
+            self._error(msg.id, "unknown_symbol", f"no instrument {msg.symbol} in {msg.market}")
+            return
+        fmt = spec.price_format
+        mailbox = Mailbox(self.wake.set, self.settings.max_pending_finals)
+
+        # Registration and snapshot happen with no await in between, so no update
+        # can fall between the snapshot and the first live message.
+        snapshot: dict[str, Any]
+        if isinstance(msg, SubscribeCandles):
+            try:
+                tf = Timeframe.parse(msg.tf)
+            except ValueError:
+                self._error(msg.id, "unknown_timeframe", f"no timeframe {msg.tf}")
+                return
+            topic = candle_topic(runtime.market_id, msg.symbol, tf)
+            self.hub.subscribe(topic, mailbox)
+            forming = runtime.forming_candle(msg.symbol, tf)
+            snapshot = {
+                "type": "snapshot",
+                "id": msg.id,
+                "seq": 0,
+                "channel": "candles",
+                "market": runtime.market_id,
+                "symbol": msg.symbol,
+                "tf": tf.code,
+                "candles": [
+                    candle_json(c, fmt) for c in runtime.closed_candles(msg.symbol, tf, msg.history)
+                ],
+                "forming": candle_json(forming, fmt) if forming is not None else None,
+            }
+        else:
+            topic = quote_topic(runtime.market_id, msg.symbol)
+            self.hub.subscribe(topic, mailbox)
+            tick = runtime.last_tick(msg.symbol)
+            snapshot = {
+                "type": "snapshot",
+                "id": msg.id,
+                "seq": 0,
+                "channel": "quotes",
+                "market": runtime.market_id,
+                "symbol": msg.symbol,
+                "quote": quote_json(tick, fmt) if tick is not None else None,
+            }
+        sub = _Subscription(msg.id, runtime.market_id, topic, mailbox, fmt)
+        self.subs[msg.id] = sub
+        self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
+        self._send_control(snapshot)
+
+    # ------------------------------------------------------------- outbound
+    def _send_control(self, payload: dict[str, Any]) -> None:
+        self.control.append(payload)
+        self.wake.set()
+
+    def _error(self, req_id: str | None, code: str, message: str) -> None:
+        self._send_control({"type": "error", "id": req_id, "code": code, "message": message})
+
+    async def _sender(self) -> None:
+        loop = asyncio.get_running_loop()
+        hb = self.settings.heartbeat_s
+        coalesce = self.settings.coalesce_ms / 1000.0
+        last_hb = loop.time()
+        send = self.ws.send_text
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.wake.wait(), timeout=hb)
+            self.wake.clear()
+            now = loop.time()
+            if now - last_hb >= hb:
+                await send(_dumps({"type": "heartbeat", "server_time": wall_ms()}))
+                last_hb = now
+            while self.control:
+                await send(_dumps(self.control.popleft()))
+            for sub in list(self.subs.values()):
+                if sub.mailbox.overflowed:
+                    await self.ws.close(code=CLOSE_SLOW_CONSUMER, reason="slow consumer")
+                    return
+                for item in sub.mailbox.drain():
+                    if self.subs.get(sub.id) is not sub:
+                        break
+                    sub.seq += 1
+                    await send(_dumps(self._format(sub, item)))
+            await asyncio.sleep(coalesce)
+
+    @staticmethod
+    def _format(sub: _Subscription, item: Any) -> dict[str, Any]:
+        if isinstance(item, CandleUpdate):
+            return {
+                "type": "candle",
+                "id": sub.id,
+                "seq": sub.seq,
+                "final": item.final,
+                "candle": candle_json(item.candle, sub.fmt),
+            }
+        if isinstance(item, QuoteUpdate):
+            return {
+                "type": "quote",
+                "id": sub.id,
+                "seq": sub.seq,
+                "quote": quote_json(item.tick, sub.fmt),
+            }
+        raise TypeError(f"unexpected hub item {type(item).__name__}")
+
+    # ------------------------------------------------------------- cleanup
+    def _hub_unsubscribe(self, sub: _Subscription) -> None:
+        self.hub.unsubscribe(sub.topic, sub.mailbox)
+
+    def _unsubscribe_all(self) -> None:
+        for sub in self.subs.values():
+            self._hub_unsubscribe(sub)
+        self.subs.clear()

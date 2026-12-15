@@ -1,0 +1,12 @@
+# Phase 1: API + market engine in one service. PostgreSQL and Redis join in Phase 2.
+services:
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      # 64 hex characters. Generate with: python -c "import secrets; print(secrets.token_hex(32))"
+      SOBA_MASTER_SECRET: ${SOBA_MASTER_SECRET:?set SOBA_MASTER_SECRET}
+      SOBA_PREROLL_HOURS: ${SOBA_PREROLL_HOURS:-48}
+      SOBA_DEMO_MARKETS: ${SOBA_DEMO_MARKETS:-true}
+      SOBA_DEMO_SPEED: ${SOBA_DEMO_SPEED:-60}
