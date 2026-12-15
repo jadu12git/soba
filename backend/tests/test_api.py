@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from soba import main
 from soba.config import Settings
-from soba.main import create_app
+from soba.main import create_app, static_version
 from tests.conftest import SECRET, FakeWall
 
 
@@ -106,7 +108,7 @@ def test_demo_page(client: TestClient) -> None:
 
 def test_demo_page_loads_chart_view_controls(client: TestClient) -> None:
     html = client.get("/demo").text
-    assert 'from "/static/chart-view-controls.js"' in html
+    assert f'from "/static/v/{static_version()}/chart-view-controls.js"' in html
     assert "addChartViewControls(chart" in html
 
 
@@ -120,8 +122,8 @@ def test_chart_view_controls_script_is_served(client: TestClient) -> None:
 
 def test_demo_page_loads_chart_type_picker(client: TestClient) -> None:
     html = client.get("/demo").text
-    assert 'from "/static/chart-type-picker.js"' in html
-    assert 'from "/static/chart-series.js"' in html
+    assert f'from "/static/v/{static_version()}/chart-type-picker.js"' in html
+    assert f'from "/static/v/{static_version()}/chart-series.js"' in html
     assert 'id="ct-picker"' in html
 
 
@@ -150,3 +152,31 @@ def test_frontend_files_are_rechecked_on_every_load(client: TestClient) -> None:
         assert r.status_code == 200, path
         assert r.headers["cache-control"] == "no-cache", path
     assert "cache-control" not in client.get("/v1/health").headers
+
+
+def test_demo_loads_scripts_from_a_versioned_folder(client: TestClient) -> None:
+    # A new version of any static file gives new script URLs, so browsers can't reuse old copies.
+    html = client.get("/demo").text
+    v = static_version()
+    assert '"/static/chart' not in html  # every script goes through the versioned folder
+    for name in ("chart-types.js", "order-flow.js", "chart-series.js"):
+        r = client.get(f"/static/v/{v}/{name}")
+        assert r.status_code == 200, name
+        assert r.text == client.get(f"/static/{name}").text
+    assert client.get("/static/v/000000000000/chart-types.js").status_code == 404
+
+
+def test_static_version_changes_when_a_file_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.js").write_text("one")
+    monkeypatch.setattr(main, "STATIC", tmp_path)
+    first = main.static_version()
+    assert main.static_version() == first
+    (tmp_path / "a.js").write_text("two")
+    assert main.static_version() != first
+
+
+def test_root_redirects_to_demo(client: TestClient) -> None:
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "/demo"
