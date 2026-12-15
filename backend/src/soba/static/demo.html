@@ -20,19 +20,33 @@
   /* The chart and its floating controls share one box, so the controls can sit on top of the chart. */
   .chart-wrap { position:relative; flex:1; min-height:300px; }
   #chart { position:absolute; inset:0; }
-  .chart-controls { position:absolute; left:50%; bottom:44px; transform:translateX(-50%); z-index:5; display:flex; gap:8px;
+  /* Dock: one frosted-glass pill that holds all the view controls as small, colored app-style tiles. */
+  .chart-controls { position:absolute; left:50%; bottom:44px; transform:translateX(-50%); z-index:5;
+    display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:14px;
+    background:rgba(23,26,33,.62); border:1px solid rgba(255,255,255,.08);
+    -webkit-backdrop-filter:blur(14px) saturate(160%); backdrop-filter:blur(14px) saturate(160%);
+    box-shadow:0 8px 24px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
     opacity:0; transition:opacity .15s; }
   .chart-wrap:hover .chart-controls, .chart-controls:focus-within { opacity:1; }
   @media (hover:none) { .chart-controls { opacity:1; } }  /* phones/tablets have no hover, so always show */
-  .chart-controls .gap { width:12px; }
-  .chart-controls button { position:relative; width:36px; height:36px; padding:0; border:none; border-radius:8px;
-    background:rgba(34,39,51,.92); color:var(--text); font-size:18px; line-height:36px; }
-  .chart-controls button:hover { background:#2e3442; }
-  .chart-controls button:focus-visible { outline:2px solid #2f6fed; outline-offset:2px; }
+  .chart-controls .gap { width:1px; height:18px; margin:0 2px; background:rgba(255,255,255,.12); }
+  .chart-controls button { position:relative; display:grid; place-items:center; width:28px; height:28px; padding:0;
+    border:none; border-radius:8px; color:#fff; background:var(--tile);
+    box-shadow:0 2px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    transition:transform .18s cubic-bezier(.34,1.56,.64,1), filter .15s; }
+  .chart-controls button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2;
+    stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
+  .chart-controls button:hover { transform:translateY(-3px) scale(1.12); filter:brightness(1.1); }
+  .chart-controls button:active { transform:scale(.94); transition-duration:.06s; }
+  .chart-controls button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .chart-controls .t-zoom   { --tile:linear-gradient(160deg,#6ea8ff,#2f6fed); }
+  .chart-controls .t-scroll { --tile:linear-gradient(160deg,#3fe0b0,#10a37f); }
+  .chart-controls .t-reset  { --tile:linear-gradient(160deg,#ffc35a,#f2711c); }
   /* Tooltip: shows the button's data-tip text (and data-keys shortcut) above it on hover or keyboard focus. */
   .chart-controls button[data-tip]:hover::after, .chart-controls button[data-tip]:focus-visible::after {
-    content:attr(data-tip) attr(data-keys); position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
-    white-space:pre; background:#1d2029; color:var(--text); font-size:12px; line-height:1; padding:7px 10px; border-radius:6px; pointer-events:none; }
+    content:attr(data-tip) attr(data-keys); position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%);
+    white-space:pre; background:rgba(29,32,41,.95); border:1px solid rgba(255,255,255,.08); color:var(--text);
+    font-size:11px; line-height:1; padding:6px 9px; border-radius:6px; pointer-events:none; }
   footer { padding:6px 14px; color:var(--muted); font-size:12px; background:var(--panel); display:flex; gap:18px; flex-wrap:wrap; }
 </style>
 </head>
@@ -51,13 +65,18 @@
 <div class="chart-wrap">
   <div id="chart"></div>
   <div class="chart-controls" role="toolbar" aria-label="Chart view">
-    <button id="zoom-out" data-tip="Zoom out" aria-label="Zoom out">&minus;</button>
-    <button id="zoom-in" data-tip="Zoom in" aria-label="Zoom in">+</button>
-    <span class="gap"></span>
-    <button id="scroll-left" data-tip="Scroll to the left" aria-label="Scroll to the left">&lsaquo;</button>
-    <button id="scroll-right" data-tip="Scroll to the right" aria-label="Scroll to the right">&rsaquo;</button>
-    <span class="gap"></span>
-    <button id="reset-view" data-tip="Reset chart view" data-keys="   Alt/&#8997; + R" aria-label="Reset chart view" aria-keyshortcuts="Alt+R">&#8635;</button>
+    <button id="zoom-out" class="t-zoom" data-tip="Zoom out" aria-label="Zoom out">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M20 20l-4.2-4.2"/></svg></button>
+    <button id="zoom-in" class="t-zoom" data-tip="Zoom in" aria-label="Zoom in">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M11 8v6M20 20l-4.2-4.2"/></svg></button>
+    <span class="gap" aria-hidden="true"></span>
+    <button id="scroll-left" class="t-scroll" data-tip="Scroll to the left" aria-label="Scroll to the left">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+    <button id="scroll-right" class="t-scroll" data-tip="Scroll to the right" aria-label="Scroll to the right">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+    <span class="gap" aria-hidden="true"></span>
+    <button id="reset-view" class="t-reset" data-tip="Reset chart view" data-keys="   Alt/&#8997; + R" aria-label="Reset chart view" aria-keyshortcuts="Alt+R">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
   </div>
 </div>
 <footer>
