@@ -104,7 +104,15 @@ def test_demo_page(client: TestClient) -> None:
     assert "SIMULATED" in r.text
 
 
-def test_demo_page_has_chart_view_controls(client: TestClient) -> None:
+def test_demo_page_loads_chart_view_controls(client: TestClient) -> None:
     html = client.get("/demo").text
+    assert 'from "/static/chart-view-controls.js"' in html
+    assert "addChartViewControls(chart" in html
+
+
+def test_chart_view_controls_script_is_served(client: TestClient) -> None:
+    r = client.get("/static/chart-view-controls.js")
+    assert r.status_code == 200
+    assert "javascript" in r.headers["content-type"]
     for control in ("zoom-in", "zoom-out", "scroll-left", "scroll-right", "reset-view"):
-        assert f'id="{control}"' in html
+        assert f'id="{control}"' in r.text

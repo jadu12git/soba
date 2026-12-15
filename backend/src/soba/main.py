@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from soba import __version__
 from soba.api import markets, problems
@@ -106,6 +107,9 @@ def create_app(
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:
         await StreamConnection(ws, registry, hub, settings).serve()
+
+    # Serve files in soba/static/ (like chart-view-controls.js) at /static/<name>.
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/demo", include_in_schema=False)
     def demo() -> FileResponse:
