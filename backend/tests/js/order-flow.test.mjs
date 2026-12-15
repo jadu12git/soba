@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeFootprint, footprintStats, imbalance, mergeRows, valueArea, groupBySession,
-  sessionVolumeProfile, tpoProfile, tpoLetter, compactVolume, createFootprintStore, tfMs, largerTf,
+  sessionVolumeProfile, tpoProfile, tpoLetter, compactVolume, createFootprintStore, tfMs, largerTf, autoTpoSession, autoTpoPeriod,
 } from "../../src/soba/static/order-flow.js";
 
 // A footprint like the server sends: rows are [price, buy, sell, seconds].
@@ -117,4 +117,9 @@ test("timeframe helpers and compact volume labels", () => {
   assert.equal(tfMs("30m"), 1_800_000); assert.equal(tfMs("nope"), 0);
   assert.equal(largerTf("1h", "4h"), "4h"); assert.equal(largerTf("1d", "5m"), "1d");
   assert.deepEqual([0, 950, 1200, 1000, 34567, 1_500_000, -2500].map(compactVolume), ["0", "950", "1.2K", "1K", "35K", "1.5M", "-2.5K"]);
+});
+
+test("automatic TPO sessions fit the chart, with about a dozen letters each", () => {
+  assert.deepEqual(["1m", "5m", "15m", "1h", "1d"].map(autoTpoSession), ["1h", "4h", "1d", "1d", "1d"]);
+  assert.deepEqual(["1h", "4h", "1d"].map(autoTpoPeriod), ["5m", "15m", "1h"]);
 });

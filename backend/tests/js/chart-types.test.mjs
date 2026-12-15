@@ -38,8 +38,11 @@ test("saved preferences: unknown or unavailable types fall back to candles, bad 
   assert.equal(loadPreference("{not json").type, "candles");
   assert.equal(loadPreference({ type: "nope" }).type, "candles");
   assert.equal(loadPreference({ type: "footprint" }).type, "footprint");
-  const tpo = loadPreference({ type: "tpo", options: { tpo: { session: "2d", period: "15m", valueArea: 40 } } });
-  assert.deepEqual(tpo.options.tpo, { session: "1d", period: "15m", rowTicks: 0, valueArea: 70 });
+  const tpo = loadPreference({ type: "tpo", options: { tpo: { sessionLength: "2d", letterPeriod: "15m", valueArea: 40 } } });
+  assert.deepEqual(tpo.options.tpo, { sessionLength: "auto", letterPeriod: "15m", rowTicks: 0, valueArea: 70 });
+  // Settings saved before "auto" existed (old key names) are dropped, so TPO starts on auto.
+  const old = loadPreference({ type: "tpo", options: { tpo: { session: "1d", period: "30m" } } });
+  assert.deepEqual([old.options.tpo.sessionLength, old.options.tpo.letterPeriod], ["auto", "auto"]);
   const p = loadPreference(JSON.stringify({ type: "renko", options: { renko: { brickMethod: "weird", atrLength: 9999, brickSize: -1, extra: 1 } } }));
   assert.equal(p.type, "renko");
   assert.deepEqual(p.options.renko, { brickMethod: "atr", atrLength: 14, brickSize: null });

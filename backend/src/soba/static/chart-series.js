@@ -27,7 +27,7 @@ import {
   heikinAshiPoint, renkoBrickSize, createRenko, createLineBreak, bricksToPoints, decimalsOf, defaultOptions,
 } from "./chart-types.js";
 import { OrderFlowView } from "./order-flow-series.js";
-import { createFootprintStore, tfMs, largerTf, SESSION_CHOICES, PERIOD_CHOICES } from "./order-flow.js";
+import { createFootprintStore, tfMs, largerTf, autoTpoSession, autoTpoPeriod, SESSION_CHOICES, PERIOD_CHOICES } from "./order-flow.js";
 
 const ORANGE = "#ff7a1a";
 const MAX_CANDLES = 6000;   // keep at most this many closed candles in memory, then trim to KEEP_CANDLES
@@ -263,11 +263,12 @@ export function createChartSeries(chart, LC, init = {}) {
     shownBase = committed.length; shownSuffix = t;
   }
 
-  const showVolume = () => type.kind === "time" && type.id !== "footprint";
+  const showVolume = () => type.kind === "time" && type.id !== "footprint" && type.id !== "tpo";
   function vbar(c) { return { time: c.time, value: c.volume, color: c.close >= c.open ? "#1f4d49" : "#5a2a2a" }; }
   function drawVolume() {
     // Volume bars sit on the real time axis, so they only make sense for time-based types.
-    // The footprint already shows each candle's volume row by row, so it hides them.
+    // The footprint already shows each candle's volume row by row, and TPO is about time, not
+    // volume, so both hide them.
     volume.setData(showVolume() ? closed.concat(forming ? [forming] : []).map(vbar) : []);
   }
 
@@ -324,23 +325,34 @@ export function createChartSeries(chart, LC, init = {}) {
     if (!ORDER_FLOW_TYPES.has(type.id)) return null;
     const span = 1000 * tfMs(chartTf);                         // time covered by the candle history
     if (type.id === "footprint") return { tf: chartTf, row: options.rowTicks ?? 0, rows: 12, history: 1000 };
-    const session = largerTf(options.session, chartTf);
+    const session = currentSession();
     if (type.id === "sessionVolumeProfile") {
       return { tf: session, row: 0, rows: options.rows, history: Math.min(1000, Math.ceil(span / tfMs(session)) + 1) };
     }
-    const period = tfMs(options.period) > tfMs(session) ? session : options.period;
+    const period = tpoPeriod(session);
     const sessions = Math.ceil(span / tfMs(session)) + 1;
-    return { tf: period, row: options.rowTicks ?? 0, rows: 3, history: Math.min(1000, sessions * (tfMs(session) / tfMs(period))) };
+    // About 4 price rows per letter period: fine-grained, yet tall enough to fit a letter.
+    return { tf: period, row: options.rowTicks ?? 0, rows: 4, history: Math.min(1000, sessions * (tfMs(session) / tfMs(period))) };
   }
 
-  function sessionMs() { return tfMs(largerTf(options.session ?? "1d", chartTf)); }
+  // The session in use: the chosen one (or TPO's automatic one), never shorter than a candle.
+  function currentSession() {
+    const chosen = type.id === "tpo" ? options.sessionLength : options.session;
+    return largerTf(!chosen || chosen === "auto" ? autoTpoSession(chartTf) : chosen, chartTf);
+  }
+  function tpoPeriod(session) {
+    const p = !options.letterPeriod || options.letterPeriod === "auto" ? autoTpoPeriod(session) : options.letterPeriod;
+    return tfMs(p) > tfMs(session) ? session : p;
+  }
+
+  function sessionMs() { return tfMs(currentSession()); }
   const orderFlowState = () => ({ store: flow.store, rowSize: flow.rowSize, options, sessionMs: sessionMs() });
 
   function orderFlowInfo() {
     if (!ORDER_FLOW_TYPES.has(type.id)) return "";
     const rows = flow.rowSize ? `Rows of ${flow.rowSize.toFixed(precision)}. ` : "Loading order flow… ";
     if (type.id === "footprint") return `${rows}Sell | buy volume per row (simulated). Zoom in to see the numbers.`;
-    const sess = `Sessions of ${choiceLabel(SESSION_CHOICES, largerTf(options.session, chartTf))} of simulated UTC time`;
+    const sess = `Sessions of ${choiceLabel(SESSION_CHOICES, currentSession())} of simulated UTC time`;
     if (type.id === "tpo") return `${rows}${sess}, a letter every ${choiceLabel(PERIOD_CHOICES, orderFlowRequest().tf)}.`;
     return `${rows}${sess}, value area ${options.valueArea}% (simulated volume).`;
   }

@@ -68,7 +68,7 @@ test("switching chart type swaps only the price series and reuses the same candl
     view.setType(id);
     assert.equal(chart.series.length, 2, id);
     assert.equal(priceSeries(chart).data.length, 21, id);           // 20 closed + forming
-    assert.equal(volumeSeries(chart).data.length, id === "footprint" ? 0 : 21, id);  // footprint shows volume in its rows
+    assert.equal(volumeSeries(chart).data.length, ["footprint", "tpo"].includes(id) ? 0 : 21, id);  // footprint and TPO hide volume bars
   }
   assert.equal(view.type, "candles");
 });
@@ -179,8 +179,10 @@ test("order-flow types say what to subscribe to; other types ask for nothing", (
   assert.deepEqual(view.orderFlowRequest, { tf: "5m", row: 4, rows: 12, history: 1000 });
   view.setType("sessionVolumeProfile", { session: "4h", rows: 30, valueArea: 70 });
   assert.deepEqual(view.orderFlowRequest, { tf: "4h", row: 0, rows: 30, history: 22 });  // 1000 x 5m = 83h -> 21 sessions + 1
-  view.setType("tpo", { session: "1d", period: "30m", rowTicks: 0, valueArea: 70 });
-  assert.deepEqual(view.orderFlowRequest, { tf: "30m", row: 0, rows: 3, history: 240 });  // 5 days of 30m letters
+  view.setType("tpo", { sessionLength: "1d", letterPeriod: "30m", rowTicks: 0, valueArea: 70 });
+  assert.deepEqual(view.orderFlowRequest, { tf: "30m", row: 0, rows: 4, history: 240 });  // 5 days of 30m letters
+  view.setType("tpo", {});                                // auto: 5m chart -> 4h sessions, 15m letters
+  assert.deepEqual(view.orderFlowRequest, { tf: "15m", row: 0, rows: 4, history: 352 });  // 22 sessions x 16
   view.setTimeframe("1d");                     // a session can't be shorter than a candle
   view.setType("sessionVolumeProfile", { session: "1h", rows: 40, valueArea: 70 });
   assert.equal(view.orderFlowRequest.tf, "1d");
@@ -223,4 +225,21 @@ test("session volume profile draws POC and value area lines only for complete se
   assert.deepEqual(labels.sort(), ["POC", "VAH", "VAL"]);
   view.setOrderFlow({ row_size: "1", footprints: [{ ...flowRaw(0, [[100, 10, 10]]), complete: false }], forming: null });
   assert.equal(paint(chart).filter((c) => c[0] === "fillText").length, 0);
+});
+
+test("TPO: one profile per session on its own time span, no candles underneath", () => {
+  const chart = fakeChart();
+  const view = createChartSeries(chart, LC, { type: "tpo", tf: "1m", options: {} });   // auto: 1h sessions, 5m letters
+  view.setSnapshot(Array.from({ length: 130 }, (_, i) => raw(i, 100, 101, 99, 100.5)), null);
+  // Two sessions (0:00 and 1:00), each with two 5-minute letter periods.
+  const p = (min, rows) => ({ t: min * 60000, complete: true, rows: rows.map((r) => [String(r), 1, 1, 30]) });
+  view.setOrderFlow({ row_size: "0.5", footprints: [p(0, [100, 100.5]), p(5, [100]), p(60, [99.5, 100]), p(65, [100])], forming: null });
+  const calls = paint(chart);
+  assert.equal(calls.filter((c) => c[0] === "clip").length, 2);                   // each session clipped to itself
+  const letters = calls.filter((c) => c[0] === "fillText" && /^[A-Za-z]$/.test(c[1]));
+  assert.equal(letters.map((c) => c[1]).sort().join(""), "AAAABB");                 // A, A, B per session
+  // Session 2's letters start at its own first candle (index 60), not at the left of the screen.
+  const xs = letters.map((c) => c[2]);
+  assert.ok(Math.min(...xs) < 80 && Math.max(...xs) > 60 * 80 - 40, xs.join(","));
+  assert.equal(calls.filter((c) => c[0] === "fillText" && c[1] === "POC").length, 2);
 });
