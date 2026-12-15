@@ -164,6 +164,7 @@ soba/
       api/markets.py      REST market-data endpoints
       api/problems.py     standard JSON error responses
       static/demo.html    live demo chart (TradingView Lightweight Charts)
+      static/chart-view-controls.js  zoom / scroll / reset buttons for the chart
     tests/                pytest tests, one file per module
 ```
 
