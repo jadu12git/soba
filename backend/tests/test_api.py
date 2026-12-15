@@ -102,3 +102,9 @@ def test_demo_page(client: TestClient) -> None:
     r = client.get("/demo")
     assert r.status_code == 200
     assert "SIMULATED" in r.text
+
+
+def test_demo_page_has_chart_view_controls(client: TestClient) -> None:
+    html = client.get("/demo").text
+    for control in ("zoom-in", "zoom-out", "scroll-left", "scroll-right", "reset-view"):
+        assert f'id="{control}"' in html
