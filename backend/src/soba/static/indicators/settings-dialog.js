@@ -1,0 +1,220 @@
+// Settings dialog for one applied indicator: Inputs (how it's calculated), Style (colors, line
+// width and style, which lines show) and Visibility (on which timeframes it shows).
+//
+// Changes show on the chart right away when they are valid (only that indicator is recalculated;
+// the market and the chart stay as they are). Cancel or Escape puts back the settings you had when
+// the dialog opened. "Reset to defaults" restores the indicator's standard settings.
+
+import { getIndicator, defaultParams, defaultStyle, validateParams, LINE_STYLES } from "./registry.js";
+import { SOURCES } from "./math.js";
+import { TIMEFRAMES } from "./state.js";
+
+const CSS = `
+  .indset-backdrop { position:fixed; inset:0; z-index:55; background:rgba(8,10,14,.45); display:grid; place-items:center; padding:16px; }
+  .indset { width:min(440px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; background:#fff; color:#1d1f24;
+    border-radius:14px; border-top:4px solid #ff7a1a; box-shadow:0 24px 60px rgba(0,0,0,.5); overflow:hidden;
+    font:13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  .indset header { display:flex; align-items:center; padding:14px 16px 6px; background:#fff; border:none; }
+  .indset h2 { margin:0; font-size:15px; font-weight:650; flex:1; }
+  .indset .x { width:30px; height:30px; border:none; background:transparent; border-radius:8px; cursor:pointer; color:#5b6270; font-size:20px; }
+  .indset .x:hover { background:#fff1e6; color:#e5620a; }
+  .indset [role=tablist] { display:flex; gap:4px; padding:0 12px; border-bottom:1px solid #eceef2; }
+  .indset [role=tab] { padding:8px 12px; border:none; background:transparent; font:inherit; font-weight:600; color:#5b6270; cursor:pointer;
+    border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .indset [role=tab][aria-selected=true] { color:#e5620a; border-bottom-color:#ff7a1a; }
+  .indset [role=tab]:focus-visible { outline:2px solid #ff7a1a; outline-offset:-2px; border-radius:6px; }
+  .indset [role=tabpanel] { padding:12px 16px; overflow-y:auto; flex:1; }
+  .indset .f { display:grid; grid-template-columns:1fr 150px; align-items:center; gap:4px 12px; margin:8px 0; }
+  .indset .f input[type=number], .indset .f select { width:100%; padding:5px 8px; border-radius:7px; border:1px solid #d9dce2; background:#fafafa; font:inherit; color:#1d1f24; }
+  .indset .f input:focus, .indset .f select:focus { outline:none; border-color:#ff7a1a; box-shadow:0 0 0 3px #fff1e6; }
+  .indset .f [aria-invalid=true] { border-color:#d93025; }
+  .indset .err { grid-column:1 / -1; color:#d93025; font-size:12px; }
+  .indset .out { border:1px solid #eceef2; border-radius:10px; padding:4px 10px; margin:8px 0; }
+  .indset .out legend { font-weight:600; padding:0 4px; }
+  .indset .out .row { display:flex; align-items:center; gap:8px; margin:6px 0; flex-wrap:wrap; }
+  .indset .out select { padding:4px 6px; border-radius:7px; border:1px solid #d9dce2; background:#fafafa; font:inherit; }
+  .indset input[type=color] { width:34px; height:26px; padding:0; border:1px solid #d9dce2; border-radius:6px; background:none; cursor:pointer; }
+  .indset input[type=checkbox] { accent-color:#ff7a1a; width:16px; height:16px; }
+  .indset .tfs { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:8px; }
+  .indset .tfs label, .indset label.chk { display:flex; align-items:center; gap:6px; }
+  .indset .note { color:#8a8f99; font-size:12px; margin:4px 0 8px; }
+  .indset footer { background:#fff; display:flex; gap:8px; padding:10px 16px; border-top:1px solid #eceef2; }
+  .indset footer .sp { flex:1; }
+  .indset .b { padding:7px 14px; border-radius:8px; border:1px solid #d9dce2; background:#fff; font:inherit; font-weight:600; cursor:pointer; color:#1d1f24; }
+  .indset .b.primary { background:#ff7a1a; border-color:#ff7a1a; color:#fff; }
+  .indset .b:disabled { opacity:.5; cursor:not-allowed; }
+  .indset .b:focus-visible { outline:2px solid #1d1f24; outline-offset:1px; }
+`;
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+function addStylesOnce() {
+  if (document.getElementById("indicators-settings-css")) return;
+  const el = document.createElement("style");
+  el.id = "indicators-settings-css"; el.textContent = CSS;
+  document.head.appendChild(el);
+}
+
+export function createSettingsDialog(state) {
+  addStylesOnce();
+  let root = null, lastFocus = null;
+
+  function open(uid) {
+    close();
+    const inst = state.instance(uid);
+    if (!inst) return;
+    const def = getIndicator(inst.id);
+    const original = { params: clone(inst.params), style: clone(inst.style), timeframes: inst.timeframes ? [...inst.timeframes] : null };
+    let draft = clone(original), errors = {}, tab = "inputs";
+    lastFocus = document.activeElement;
+
+    root = document.createElement("div");
+    root.className = "indset-backdrop";
+    root.innerHTML = `<div class="indset" role="dialog" aria-modal="true" aria-labelledby="indset-title">
+      <header><h2 id="indset-title"></h2><button class="x" aria-label="Close">×</button></header>
+      <div role="tablist" aria-label="Settings sections">
+        <button role="tab" id="indset-tab-inputs" data-tab="inputs">Inputs</button>
+        <button role="tab" id="indset-tab-style" data-tab="style">Style</button>
+        <button role="tab" id="indset-tab-visibility" data-tab="visibility">Visibility</button></div>
+      <div role="tabpanel"></div>
+      <footer><button class="b" data-act="reset">Reset to defaults</button><span class="sp"></span>
+        <button class="b" data-act="cancel">Cancel</button><button class="b primary" data-act="ok">OK</button></footer></div>`;
+    document.body.appendChild(root);
+    const panel = root.querySelector("[role=tabpanel]");
+
+    function render() {
+      root.querySelector("#indset-title").textContent = `${def.label(draft.params)} settings`;
+      for (const t of root.querySelectorAll("[role=tab]")) {
+        const on = t.dataset.tab === tab;
+        t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+      }
+      panel.setAttribute("aria-labelledby", `indset-tab-${tab}`);
+      panel.innerHTML = tab === "inputs" ? inputsHtml() : tab === "style" ? styleHtml() : visibilityHtml();
+      root.querySelector("[data-act=ok]").disabled = Object.keys(errors).length > 0;
+    }
+
+    function inputsHtml() {
+      const rows = def.inputs.map((i) => {
+        const id = `indset-${i.key}`, v = draft.params[i.key], err = errors[i.key];
+        let field;
+        if (i.type === "int" || i.type === "float") {
+          field = `<input type="number" id="${id}" data-param="${i.key}" value="${esc(v)}" ${i.min !== undefined ? `min="${i.min}"` : ""} ${i.max !== undefined ? `max="${i.max}"` : ""} step="${i.step ?? (i.type === "int" ? 1 : "any")}" aria-invalid="${!!err}" ${err ? `aria-describedby="${id}-err"` : ""}>`;
+        } else if (i.type === "bool") {
+          field = `<input type="checkbox" id="${id}" data-param="${i.key}" ${v ? "checked" : ""}>`;
+        } else {
+          const choices = i.type === "source" ? SOURCES : i.choices;
+          field = `<select id="${id}" data-param="${i.key}">${choices.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+        }
+        return `<div class="f"><label for="${id}">${esc(i.label)}</label>${field}${err ? `<div class="err" id="${id}-err">${esc(err)}</div>` : ""}</div>`;
+      }).join("");
+      return rows + (errors._ ? `<div class="err" role="alert">${esc(errors._)}</div>` : "") +
+        `<p class="note">Calculated from the simulated market's candles (open, high, low, close), whatever chart type is showing.</p>`;
+    }
+
+    function styleHtml() {
+      return def.outputs.filter((o) => !o.when || o.when(draft.params)).map((o) => {
+        const st = draft.style[o.key];
+        const color = (k, label) => `<label class="chk">${label} <input type="color" data-style="${o.key}" data-k="${k}" value="${esc(st[k].slice(0, 7))}" aria-label="${esc(o.title)} ${label.toLowerCase()}"></label>`;
+        const line = o.type === "line" ? `
+          <select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} thickness">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>${w}px</option>`).join("")}</select>
+          <select data-style="${o.key}" data-k="lineStyle" aria-label="${esc(o.title)} line style">${LINE_STYLES.map(([v, l]) => `<option value="${v}" ${v === st.lineStyle ? "selected" : ""}>${l}</option>`).join("")}</select>` : "";
+        return `<fieldset class="out"><legend>${esc(o.title)}</legend><div class="row">
+          <label class="chk"><input type="checkbox" data-style="${o.key}" data-k="visible" ${st.visible ? "checked" : ""}> Show</label>
+          ${o.type === "histogram" ? color("color", "Rising") + color("negColor", "Falling") : color("color", "Color")}${line}</div></fieldset>`;
+      }).join("");
+    }
+
+    function visibilityHtml() {
+      const on = (tf) => !draft.timeframes || draft.timeframes.includes(tf);
+      return `<p class="note">Show this indicator on these chart timeframes. Hidden ones keep their settings.</p>
+        <label class="chk"><input type="checkbox" data-tf="all" ${!draft.timeframes ? "checked" : ""}> All timeframes</label>
+        <div class="tfs">${TIMEFRAMES.map((tf) => `<label><input type="checkbox" data-tf="${tf}" ${on(tf) ? "checked" : ""}> ${tf}</label>`).join("")}</div>`;
+    }
+
+    // Push valid edits to the chart right away (preview); invalid ones only show their error.
+    function preview() {
+      const r = validateParams(def, draft.params);
+      errors = r.errors;
+      if (!Object.keys(errors).length) state.update(uid, { params: r.params, style: draft.style, timeframes: draft.timeframes });
+    }
+
+    panel.addEventListener("input", (e) => {
+      const el = e.target;
+      if (el.dataset.param) {
+        const i = def.inputs.find((x) => x.key === el.dataset.param);
+        draft.params[i.key] = i.type === "bool" ? el.checked : i.type === "int" || i.type === "float" ? (el.value === "" ? "" : Number(el.value)) : el.value;
+        preview();
+        // Re-render only what changes, so the field being typed in keeps focus.
+        const ok = root.querySelector("[data-act=ok]");
+        ok.disabled = Object.keys(errors).length > 0;
+        for (const inp of def.inputs) {
+          const field = panel.querySelector(`[data-param="${inp.key}"]`);
+          field?.setAttribute("aria-invalid", !!errors[inp.key]);
+          const box = field?.parentElement; box?.querySelector(".err")?.remove();
+          if (errors[inp.key]) box.insertAdjacentHTML("beforeend", `<div class="err" id="indset-${inp.key}-err">${esc(errors[inp.key])}</div>`);
+        }
+        panel.querySelector(":scope > .err")?.remove();
+        if (errors._) panel.insertAdjacentHTML("beforeend", `<div class="err" role="alert">${esc(errors._)}</div>`);
+        root.querySelector("#indset-title").textContent = `${def.label(validateParams(def, draft.params).params)} settings`;
+      } else if (el.dataset.style) {
+        const st = draft.style[el.dataset.style], k = el.dataset.k;
+        st[k] = k === "visible" ? el.checked : k === "lineWidth" || k === "lineStyle" ? Number(el.value) : el.value;
+        preview();
+      } else if (el.dataset.tf) {
+        if (el.dataset.tf === "all") draft.timeframes = el.checked ? null : [];
+        else {
+          const set = new Set(draft.timeframes ?? TIMEFRAMES);
+          if (el.checked) set.add(el.dataset.tf); else set.delete(el.dataset.tf);
+          draft.timeframes = set.size === TIMEFRAMES.length ? null : TIMEFRAMES.filter((t) => set.has(t));
+        }
+        if (draft.timeframes && !draft.timeframes.length) { render(); return; }   // nothing ticked: wait for a choice
+        preview(); render();
+      }
+    });
+
+    function finish(keep) {
+      if (!keep) state.update(uid, original);
+      close();
+    }
+
+    root.addEventListener("click", (e) => {
+      const t = e.target;
+      if (t === root || t.closest(".x") || t.closest("[data-act=cancel]")) return finish(false);
+      if (t.closest("[data-act=ok]")) return finish(true);
+      if (t.closest("[data-act=reset]")) {
+        draft = { params: defaultParams(def), style: defaultStyle(def), timeframes: null };
+        preview(); render(); return;
+      }
+      const tb = t.closest("[role=tab]");
+      if (tb) { tab = tb.dataset.tab; render(); tb.focus(); }
+    });
+
+    root.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); finish(false); return; }
+      if (e.target.getAttribute("role") === "tab" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        const tabs = ["inputs", "style", "visibility"];
+        tab = tabs[(tabs.indexOf(tab) + (e.key === "ArrowRight" ? 1 : 2)) % 3];
+        render(); root.querySelector(`[data-tab=${tab}]`).focus(); return;
+      }
+      if (e.key === "Enter" && e.target.matches("input[type=number]") && !Object.keys(errors).length) { finish(true); return; }
+      if (e.key === "Tab") {
+        const f = [...root.querySelectorAll("button:not([disabled]), input, select")].filter((x) => x.offsetParent !== null && x.tabIndex !== -1);
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+
+    render();
+    root.querySelector("[role=tabpanel] input, [role=tabpanel] select")?.focus();
+  }
+
+  function close() {
+    if (!root) return;
+    root.remove(); root = null;
+    lastFocus?.focus?.();
+  }
+
+  return { open, close };
+}
