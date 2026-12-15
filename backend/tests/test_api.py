@@ -141,3 +141,12 @@ def test_orderflow(client: TestClient) -> None:
         assert sum(r[1] + r[2] for r in f["rows"]) == c["v"]
     bad = client.get("/v1/markets/global/instruments/KITE/orderflow?tf=7m")
     assert bad.status_code == 422
+
+
+def test_frontend_files_are_rechecked_on_every_load(client: TestClient) -> None:
+    # So a `git pull` + restart always shows the new chart code, never a cached old copy.
+    for path in ("/demo", "/static/chart-types.js", "/static/order-flow.js"):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        assert r.headers["cache-control"] == "no-cache", path
+    assert "cache-control" not in client.get("/v1/health").headers

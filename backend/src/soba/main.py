@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -110,6 +110,20 @@ def create_app(
 
     # Serve files in soba/static/ (like chart-view-controls.js) at /static/<name>.
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    # Tell the browser to re-check the page and its JavaScript on every load. Without this,
+    # browsers (Safari especially) can keep running old copies of the chart files for a while
+    # after you `git pull`, so a merged change seems to be missing. Re-checking is cheap: when
+    # nothing changed, the server answers "304 Not Modified" and the browser uses its copy.
+    @app.middleware("http")
+    async def no_stale_frontend(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/demo" or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/demo", include_in_schema=False)
     def demo() -> FileResponse:

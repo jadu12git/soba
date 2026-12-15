@@ -120,6 +120,17 @@ mypy                   # strict type checking
 
 ### Your daily loop
 
+After a pull request is merged, one command gets it running:
+
+```bash
+cd backend && ./update.sh         # pull main, install packages, restart the server
+```
+
+Then refresh the demo page. (The server tells the browser to re-check the chart files on
+every load, so you won't see an old cached version.)
+
+Or step by step:
+
 ```bash
 git pull                          # get the latest merged work
 cd backend && source .venv/bin/activate
