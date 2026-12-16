@@ -6,7 +6,7 @@
 // only asks again (debounced) whenever you change a field.
 
 import { preTradeChecks, preTradeHtml } from "./coach.js";
-import { fmtMoney, newKey, defaultBracket } from "./model.js";
+import { fmtMoney, newKey, defaultBracket, keepSide, wrongSide, fmtPrice } from "./model.js";
 
 const TYPES = [["market", "Market"], ["limit", "Limit"], ["stop", "Stop"], ["stop_limit", "Stop limit"]];
 const TIFS = [["gtc", "Good till cancelled"], ["gtd", "Good till (simulated) time"], ["ioc", "Immediate or cancel"], ["fok", "Fill or kill"]];
@@ -58,9 +58,11 @@ export function createTicket(wrap, ctx) {
 
   function show(sel, on) { const n = $(sel); if (n) n.hidden = !on; }
   function setSide(s) {
+    const changed = s !== side;
     side = s;
     for (const b of el.querySelectorAll(".side")) b.setAttribute("aria-pressed", String(b.dataset.side === s));
     $(".go").className = `go ${s}`;
+    if (changed) fixBracket();   // a buy's target is above, a sell's below: flip them over
     schedule();
   }
   function layout() {
@@ -187,7 +189,10 @@ export function createTicket(wrap, ctx) {
   }
 
   f.addEventListener("input", schedule);
-  f.addEventListener("change", schedule);
+  f.addEventListener("change", (e) => {
+    if (["type", "limit_price", "stop_price"].includes(e.target.name)) fixBracket();
+    schedule();
+  });
   f.addEventListener("submit", submit);
   for (const b of el.querySelectorAll(".side")) b.onclick = () => setSide(b.dataset.side);
   $(".x").onclick = () => close();
@@ -195,7 +200,11 @@ export function createTicket(wrap, ctx) {
 
   function open(pre = {}) {
     const inst = ctx.instrument();
+    const fresh = el.hidden;
     el.hidden = false;
+    // A new ticket starts clean: an old stop or target from an earlier order (maybe at another
+    // price, or for the other side) would be misleading.
+    if (fresh) for (const k of ["stop_loss", "take_profit"]) if (pre[k] === undefined) f[k].value = "";
     $(".sym").textContent = `${ctx.symbol()} · simulated`;
     $(".unit").textContent = inst?.quantity_unit ? `(${inst.quantity_unit}s, step ${inst.quantity_step})` : "";
     if (pre.side) setSide(pre.side);
@@ -231,13 +240,21 @@ export function createTicket(wrap, ctx) {
   function setOnChart(force = false) {
     const inst = ctx.instrument(), q = ctx.quote?.();
     if (!inst || (!force && (f.stop_loss.value || f.take_profit.value))) return;
-    const br = defaultBracket(side, entryPrice(), { tick: inst.tick_size, precision: inst.precision, spread: q ? +q.ask - +q.bid : 0 });
+    const br = defaultBracket(side, entryPrice(), { tick: inst.tick_size, precision: inst.precision, spread: q ? +q.ask - +q.bid : 0, range: ctx.range?.() });
     if (!br) return;
     if (!f.stop_loss.value || force) f.stop_loss.value = br.stop_loss;
     if (!f.take_profit.value || force) f.take_profit.value = br.take_profit;
     schedule();
   }
   $(".onchart").onclick = () => setOnChart(true);
+  /** After a side or entry change: if the stop or target is now on the wrong side, start them again. */
+  function fixBracket() {
+    const e = entryPrice();
+    if (e === null || e === undefined || e === "") return;
+    const sl = f.stop_loss.value.trim(), tp = f.take_profit.value.trim();
+    if (!sl && !tp) return;
+    if (wrongSide("stop_loss", side, e, sl) || wrongSide("take_profit", side, e, tp)) setOnChart(true);
+  }
 
   return {
     el, open, close,
@@ -249,12 +266,20 @@ export function createTicket(wrap, ctx) {
       if (el.hidden) return null;
       const fld = entryField();
       return { side, type: f.type.value, quantity: f.sizing.value === "qty" ? f.quantity.value.trim() : null, entryField: fld,
-        entry: fld ? f[fld].value.trim() : "", stop_loss: f.stop_loss.value.trim(), take_profit: f.take_profit.value.trim() };
+        entry: fld ? f[fld].value.trim() : "", marketPrice: fld ? null : entryPrice(),
+        stop_loss: f.stop_loss.value.trim(), take_profit: f.take_profit.value.trim() };
     },
     get preview() { return lastPreview; },
+    /** Where the stop / target may go: the entry price the clamp uses, and the side. */
+    bounds() { return el.hidden ? null : { side, entry: entryPrice() }; },
     /** A draft line was dragged on the chart: put the price in the ticket and re-check it. */
     setField(name, value) {
       if (el.hidden || !f[name]) return;
+      const inst = ctx.instrument(), e = entryPrice();
+      if ((name === "stop_loss" || name === "take_profit") && value !== "" && inst && e !== null && e !== "") {
+        // A buy's stop stays below the entry and its target above (a sell: the other way round).
+        value = fmtPrice(keepSide(name, side, e, value, inst.tick_size), inst.precision);
+      }
       f[name].value = value;
       if (name === "stop_loss" && f.trail_mode.value) { /* a dragged stop is a fixed stop */ f.trail_mode.value = ""; }
       schedule();

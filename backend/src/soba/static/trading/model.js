@@ -57,6 +57,7 @@ export function fmtDuration(ms) {
 }
 
 const TYPE_NAMES = { market: "market", limit: "limit", stop: "stop", stop_limit: "stop-limit" };
+const TYPE_LABELS = { market: "Market", limit: "Limit", stop: "Stop", stop_limit: "Stop limit" };
 
 /** "Buy 2 SBX limit @ 4795.0" (plain words for notifications, tables and screen readers). */
 export function describeOrder(o) {
@@ -112,7 +113,8 @@ export function tradingLines(state, symbol) {
   for (const p of state.positions) {
     if (p.symbol !== symbol) continue;
     const dir = p.direction === "long" ? "Long" : "Short";
-    out.push({ key: `pos:${p.id}`, kind: "position", price: +p.avg_entry_price, label: `${dir} ${p.quantity} · ${fmtSigned(p.unrealized_pnl)}`, draggable: false, ref: p, tone: pnlTone(p.unrealized_pnl) });
+    out.push({ key: `pos:${p.id}`, kind: "position", price: +p.avg_entry_price, label: `${dir} ${p.quantity} · ${fmtSigned(p.unrealized_pnl)}`, draggable: false, ref: p, tone: pnlTone(p.unrealized_pnl),
+      pill: { badge: dir, badgeTone: p.direction === "long" ? "buy" : "sell", qty: p.quantity, money: fmtSigned(p.unrealized_pnl), moneyTone: pnlTone(p.unrealized_pnl), cancel: "Close this position" } });
   }
   for (const o of state.orders) {
     if (o.symbol !== symbol) continue;
@@ -120,13 +122,16 @@ export function tradingLines(state, symbol) {
     // The server's estimate of closing the whole position at this level, after the exit commission.
     const at = (v) => (v === null || v === undefined ? "" : ` · ${fmtSigned(v)}`);
     if (o.role === "stop_loss") {
-      out.push({ key: `ord:${o.id}`, kind: "stop_loss", price: +o.stop_price, label: `${o.trailing ? "Trailing stop" : "Stop loss"} ${o.quantity}${at(pos?.pnl_at_stop_loss)}`, draggable: !o.trailing, ref: o });
+      out.push({ key: `ord:${o.id}`, kind: "stop_loss", price: +o.stop_price, label: `${o.trailing ? "Trailing stop" : "Stop loss"} ${o.quantity}${at(pos?.pnl_at_stop_loss)}`, draggable: !o.trailing, ref: o,
+        pill: { tag: o.trailing ? "TS" : "SL", qty: o.quantity, money: pos?.pnl_at_stop_loss == null ? "" : fmtSigned(pos.pnl_at_stop_loss), moneyTone: pnlTone(pos?.pnl_at_stop_loss), cancel: "Remove the stop loss" } });
     } else if (o.role === "take_profit") {
-      out.push({ key: `ord:${o.id}`, kind: "take_profit", price: +o.limit_price, label: `Take profit ${o.quantity}${at(pos?.pnl_at_take_profit)}`, draggable: true, ref: o });
+      out.push({ key: `ord:${o.id}`, kind: "take_profit", price: +o.limit_price, label: `Take profit ${o.quantity}${at(pos?.pnl_at_take_profit)}`, draggable: true, ref: o,
+        pill: { tag: "TP", qty: o.quantity, money: pos?.pnl_at_take_profit == null ? "" : fmtSigned(pos.pnl_at_take_profit), moneyTone: pnlTone(pos?.pnl_at_take_profit), cancel: "Remove the take profit" } });
     } else if (o.role === "entry" && o.type !== "market") {
       const priceField = o.type === "stop" ? "stop_price" : o.type === "stop_limit" && o.status !== "triggered" ? "stop_price" : "limit_price";
       const side = o.side === "buy" ? "Buy" : "Sell";
-      out.push({ key: `ord:${o.id}`, kind: "pending", price: +o[priceField], label: `${side} ${TYPE_NAMES[o.type]} ${o.remaining_quantity}`, draggable: true, ref: o, field: priceField });
+      out.push({ key: `ord:${o.id}`, kind: "pending", price: +o[priceField], label: `${side} ${TYPE_NAMES[o.type]} ${o.remaining_quantity}`, draggable: true, ref: o, field: priceField,
+        pill: { badge: side, badgeTone: o.side, qty: o.remaining_quantity, text: TYPE_LABELS[o.type], cancel: "Cancel this order" } });
     }
   }
   return out;
@@ -156,36 +161,78 @@ export function draftLines(draft, p) {
   const out = [];
   const ok = p?.valid ? p : null;
   const side = draft.side === "buy" ? "Buy" : "Sell";
-  if (draft.entryField && Number.isFinite(+draft.entry) && draft.entry !== "") {
+  const qty = ok?.quantity ?? draft.quantity ?? "";
+  const has = (v) => v !== "" && v !== null && v !== undefined && Number.isFinite(+v);
+  const entryPill = { badge: side, badgeTone: draft.side, qty, text: TYPE_LABELS[draft.type] ?? draft.type, cancel: "Close the ticket (nothing was sent)" };
+  if (draft.entryField && has(draft.entry)) {
     out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.entry, field: draft.entryField, draggable: true,
-      label: `${side} ${TYPE_NAMES[draft.type] ?? draft.type} ${ok?.quantity ?? draft.quantity ?? ""} (not sent)`.replace(/\s+/g, " ") });
+      label: `${side} ${TYPE_NAMES[draft.type] ?? draft.type} ${qty} (not sent)`.replace(/\s+/g, " "), pill: entryPill });
+  } else if (!draft.entryField && has(draft.marketPrice)) {
+    // A market order enters at the current ask (buy) or bid (sell): shown there, not draggable.
+    out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.marketPrice, field: null, draggable: false,
+      label: `${side} market ${qty} (not sent)`.replace(/\s+/g, " "), pill: entryPill });
   }
-  if (draft.stop_loss !== "" && Number.isFinite(+draft.stop_loss) && draft.stop_loss !== null && draft.stop_loss !== undefined) {
+  if (has(draft.stop_loss)) {
     const money = ok?.loss_at_stop ? fmtSigned(-ok.loss_at_stop) : "…";
     const pct = ok?.risk_pct_of_equity ? ` · ${ok.risk_pct_of_equity}%` : "";
-    out.push({ key: "draft:sl", kind: "draft_sl", price: +draft.stop_loss, field: "stop_loss", draggable: true, label: `SL ${money}${pct}` });
+    out.push({ key: "draft:sl", kind: "draft_sl", price: +draft.stop_loss, field: "stop_loss", draggable: true, label: `SL ${money}${pct}`,
+      pill: { tag: "SL", qty, money, moneyTone: "loss", extra: ok?.risk_pct_of_equity ? `${ok.risk_pct_of_equity}% of equity` : "", cancel: "Remove the stop loss" } });
   }
-  if (draft.take_profit !== "" && Number.isFinite(+draft.take_profit) && draft.take_profit !== null && draft.take_profit !== undefined) {
+  if (has(draft.take_profit)) {
     const money = ok?.reward_at_target ? fmtSigned(ok.reward_at_target) : "…";
     const rr = ok?.risk_reward ? ` · ${ok.risk_reward}R` : "";
-    out.push({ key: "draft:tp", kind: "draft_tp", price: +draft.take_profit, field: "take_profit", draggable: true, label: `TP ${money}${rr}` });
+    out.push({ key: "draft:tp", kind: "draft_tp", price: +draft.take_profit, field: "take_profit", draggable: true, label: `TP ${money}${rr}`,
+      pill: { tag: "TP", qty, money, moneyTone: "profit", extra: ok?.risk_reward ? `${ok.risk_reward}R` : "", cancel: "Remove the take profit" } });
   }
   return out;
 }
 
 /**
- * A starting stop loss and take profit for a chart order, so there is something to drag:
- * the stop at max(20 spreads, 0.3% of the price) from the entry, the target at twice that.
+ * A starting stop loss and take profit for a chart order, so there is something to drag.
+ * A buy gets its target ABOVE the entry and its stop BELOW; a sell the other way round.
+ * Distance: 1.5x the typical bar range of the chart you're looking at (`range`), and never less
+ * than 3 spreads or 5 ticks, so it's visible on the chart and clear of the bid/ask. Without bars,
+ * max(20 spreads, 0.3% of the price). The target is twice as far as the stop (2R).
  * Returns strings snapped to the tick, or null without a usable price.
  */
-export function defaultBracket(side, entry, { tick, precision, spread = 0 }) {
+export function defaultBracket(side, entry, { tick, precision, spread = 0, range = null }) {
   const e = +entry;
   if (!Number.isFinite(e) || e <= 0 || !(+tick > 0)) return null;
-  const dist = Math.max(20 * +spread, e * 0.003, 2 * +tick);
+  const dist = +range > 0
+    ? Math.max(1.5 * +range, 3 * +spread, 5 * +tick)
+    : Math.max(20 * +spread, e * 0.003, 2 * +tick);
   const dir = side === "buy" ? 1 : -1;
   const sl = snapPrice(e - dir * dist, +tick, precision);
   const tp = snapPrice(e + dir * 2 * dist, +tick, precision);
   return sl && tp && +sl > 0 && +tp > 0 ? { stop_loss: sl, take_profit: tp } : null;
+}
+
+/** The average high-low range of the last `n` bars (bars without a high/low are skipped), or null. */
+export function barRange(bars, n = 14) {
+  const ok = (bars ?? []).filter((b) => Number.isFinite(b?.high) && Number.isFinite(b?.low));
+  const last = ok.slice(-n);
+  if (!last.length) return null;
+  const avg = last.reduce((a, b) => a + (b.high - b.low), 0) / last.length;
+  return avg > 0 ? avg : null;
+}
+
+/**
+ * Keep a dragged stop loss / take profit on the right side of the entry: for a buy the stop stays
+ * at least one tick below and the target one tick above; for a sell the other way round.
+ * Returns the (possibly moved) price as a number.
+ */
+export function keepSide(field, side, entry, price, tick) {
+  const e = +entry, t = +tick, p = +price;
+  if (!Number.isFinite(e) || !Number.isFinite(p) || !(t > 0)) return p;
+  const below = (field === "stop_loss") === (side === "buy");   // buy SL / sell TP sit below
+  return below ? Math.min(p, e - t) : Math.max(p, e + t);
+}
+
+/** Is this SL / TP on the wrong side of the entry (or missing a usable number)? */
+export function wrongSide(field, side, entry, price) {
+  if (price === "" || price === null || price === undefined || !Number.isFinite(+entry)) return false;
+  const below = (field === "stop_loss") === (side === "buy");
+  return below ? +price >= +entry : +price <= +entry;
 }
 
 export function dragRequest(line, price) {

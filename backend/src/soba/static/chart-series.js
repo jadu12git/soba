@@ -173,7 +173,7 @@ export function createChartSeries(chart, LC, init = {}) {
   let options = { ...defaultOptions(type), ...(init.options ?? {}) };
   let precision = init.precision ?? 2, tickSize = init.tickSize ?? 0.01;
   let series = null;
-  let quote = null, bidLine = null, askLine = null;
+  let quote = null;
 
   // Cache of converted closed candles for the current type (rebuilt on type/option/snapshot change).
   let committed = [];      // points for closed candles (time types) or bricks so far (price types)
@@ -306,13 +306,6 @@ export function createChartSeries(chart, LC, init = {}) {
     });
   }
 
-  function attachQuoteLines() {
-    bidLine = askLine = null;
-    if (!quote || !series) return;
-    bidLine = series.createPriceLine({ price: quote.bid, color: DOWN, lineWidth: 1, lineStyle: LC.LineStyle.Dotted, axisLabelVisible: true, title: "bid" });
-    askLine = series.createPriceLine({ price: quote.ask, color: UP, lineWidth: 1, lineStyle: LC.LineStyle.Dotted, axisLabelVisible: true, title: "ask" });
-  }
-
   function priceFormat() { return { priceFormat: { type: "price", precision, minMove: tickSize } }; }
 
   // ---- order flow ---------------------------------------------------------------------------
@@ -385,7 +378,6 @@ export function createChartSeries(chart, LC, init = {}) {
     drawAll();
     drawVolume();
     if (old && keepView) chart.removeSeries(old);
-    attachQuoteLines();
     if (range) ts.setVisibleLogicalRange(range);
     else if (type.kind === "price" && committed.length < 150) ts.fitContent(); // few bricks: show them all
     else ts.scrollToRealTime();
@@ -464,15 +456,14 @@ export function createChartSeries(chart, LC, init = {}) {
       precision = p; tickSize = tick;
       flow.store.reset(); flow.rowSize = 0; flow.key = "";
       series.applyOptions(priceFormat());
-      if (bidLine) { series.removePriceLine(bidLine); series.removePriceLine(askLine); }
-      bidLine = askLine = null; quote = null;
+      quote = null;
     },
 
-    /** Latest bid/ask (numbers). Drawn as dotted lines on whichever series is showing. */
+    /** Latest bid/ask (numbers). Kept for callers but not drawn: the chart shows the mid price
+     *  only, and the bid/ask are in the header and the order ticket (less clutter on the axis). */
     setQuote(bid, ask) {
       quote = { bid, ask };
-      if (!bidLine) attachQuoteLines();
-      else { bidLine.applyOptions({ price: bid }); askLine.applyOptions({ price: ask }); }
     },
+    get quote() { return quote; },
   };
 }

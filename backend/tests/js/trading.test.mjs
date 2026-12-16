@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fmtMoney, fmtSigned, pnlTone, snapPrice, fmtDuration, describeOrder, emptyAccount, applySnapshot, noteEvent,
-  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath, draftLines, defaultBracket,
+  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath, draftLines, defaultBracket, barRange, keepSide, wrongSide,
 } from "../../src/soba/static/trading/model.js";
 import { ladderModel } from "../../src/soba/static/trading/depth.js";
 import { performanceHtml, orderDetailHtml } from "../../src/soba/static/trading/history.js";
@@ -279,4 +279,52 @@ test("client asks the market's depth endpoint", async () => {
   const c = createClient({ fetchImpl, storage });
   await c.depth("global", "SBX");
   assert.deepEqual(calls.at(-1), ["GET", "/v1/markets/global/instruments/SBX/depth"]);
+});
+
+test("default bracket: buy = target above and stop below, sell = the other way, sized to the chart's bars", () => {
+  // typical bar 2.0 points: stop 1.5 bars away (3.0), target twice that (6.0)
+  assert.deepEqual(defaultBracket("buy", "4761.1", { tick: "0.1", precision: 1, spread: "0.4", range: 2 }), { stop_loss: "4758.1", take_profit: "4767.1" });
+  assert.deepEqual(defaultBracket("sell", "4760.7", { tick: "0.1", precision: 1, spread: "0.4", range: 2 }), { stop_loss: "4763.7", take_profit: "4754.7" });
+  // very quiet bars: never closer than 3 spreads (1.2) or 5 ticks
+  assert.deepEqual(defaultBracket("buy", "4761.1", { tick: "0.1", precision: 1, spread: "0.4", range: 0.1 }), { stop_loss: "4759.9", take_profit: "4763.5" });
+  for (const side of ["buy", "sell"]) {
+    const b = defaultBracket(side, "100.00", { tick: "0.01", precision: 2, spread: "0.02", range: 0.5 });
+    assert.equal(wrongSide("stop_loss", side, "100.00", b.stop_loss), false);
+    assert.equal(wrongSide("take_profit", side, "100.00", b.take_profit), false);
+  }
+});
+
+test("bar range averages the last bars' high-low and skips line data", () => {
+  const bars = [{ high: 10, low: 8 }, { high: 12, low: 11 }, { value: 5 }, { high: 13, low: 10 }];
+  assert.equal(barRange(bars, 2), 2);         // (1 + 3) / 2
+  assert.equal(barRange(bars), 2);            // (2 + 1 + 3) / 3
+  assert.equal(barRange([{ value: 1 }]), null);
+  assert.equal(barRange([]), null);
+});
+
+test("a dragged stop or target can't cross to the wrong side of the entry", () => {
+  // buy at 100: stop stays below (max 99.99), target above (min 100.01)
+  assert.equal(keepSide("stop_loss", "buy", "100", 100.5, "0.01"), 99.99);
+  assert.equal(keepSide("stop_loss", "buy", "100", 98, "0.01"), 98);
+  assert.equal(keepSide("take_profit", "buy", "100", 99, "0.01"), 100.01);
+  // sell: the other way round
+  assert.equal(keepSide("stop_loss", "sell", "100", 99, "0.01"), 100.01);
+  assert.equal(keepSide("take_profit", "sell", "100", 101, "0.01"), 99.99);
+  assert.equal(wrongSide("take_profit", "buy", "100", "99"), true);
+  assert.equal(wrongSide("take_profit", "sell", "100", "99"), false);
+  assert.equal(wrongSide("stop_loss", "buy", "100", ""), false);
+});
+
+test("chart pills: market entry at the current price, $ and qty on SL / TP, cancel on everything", () => {
+  const draft = { side: "sell", type: "market", quantity: "1", entryField: null, entry: "", marketPrice: "4760.7", stop_loss: "4763.7", take_profit: "4754.7" };
+  const p = { valid: true, quantity: "1", loss_at_stop: "32.00", risk_pct_of_equity: "0.32", reward_at_target: "58.00", risk_reward: "1.81" };
+  const [entry, sl, tp] = draftLines(draft, p);
+  assert.deepEqual([entry.kind, entry.price, entry.draggable], ["draft_entry", 4760.7, false]);
+  assert.deepEqual([entry.pill.badge, entry.pill.badgeTone, entry.pill.qty, entry.pill.text], ["Sell", "sell", "1", "Market"]);
+  assert.deepEqual([sl.pill.tag, sl.pill.qty, sl.pill.money, sl.pill.moneyTone], ["SL", "1", "-$32.00", "loss"]);
+  assert.deepEqual([tp.pill.tag, tp.pill.money, tp.pill.extra], ["TP", "+$58.00", "1.81R"]);
+  for (const l of [entry, sl, tp]) assert.ok(l.pill.cancel);
+  const live = tradingLines({ ...STATE, positions: [{ ...STATE.positions[0], pnl_at_stop_loss: "-208.00", pnl_at_take_profit: "592.00" }] }, "SBX");
+  for (const l of live) assert.ok(l.pill?.cancel, l.kind);
+  assert.equal(live.find((l) => l.kind === "stop_loss").pill.money, "-$208.00");
 });

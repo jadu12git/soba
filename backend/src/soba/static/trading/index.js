@@ -27,9 +27,10 @@
 // tells you the important ones ("While you were away: stop loss filled ...").
 
 import { createClient } from "./client.js";
-import { emptyAccount, applySnapshot, noteEvent, eventMessage, describeOrder, fmtMoney, catchUp } from "./model.js";
+import { emptyAccount, applySnapshot, noteEvent, eventMessage, describeOrder, fmtMoney, catchUp, barRange } from "./model.js";
 import { createTicket, esc } from "./ticket.js";
 import { createDepthLadder } from "./depth.js";
+import { PILL_CSS } from "./order-pills.js";
 import { createChartLayer } from "./chart-layer.js";
 import { createPanel } from "./panel.js";
 import { orderDetailHtml } from "./history.js";
@@ -104,6 +105,8 @@ export function addTrading(chart, LC, opts) {
     guide: (t) => GUIDES[t] ?? "",
     simNow: () => quote?.t ?? null,
     quote: () => quote,
+    // How far prices typically move per bar on the chart you're looking at (for default SL/TP).
+    range: () => { try { return barRange(opts.getSeries()?.data?.() ?? []); } catch { return null; } },
     onChange: () => {
       layer?.render();
       const d = ticket?.draft(), p = ticket?.preview;
@@ -120,6 +123,9 @@ export function addTrading(chart, LC, opts) {
     draft: () => ticket.draft(),
     draftPreview: () => ticket.preview,
     onDraftDrag: (field, price) => ticket.setField(field, price),
+    draftBounds: () => ticket.bounds(),
+    pillObstacles: () => [...opts.wrap.querySelectorAll(".trd-quick")],
+    onPillCancel: (line) => pillCancel(line).catch((err) => say(`Not done: ${err.message}`, "warn")),
     onDragRequest: async (req) => {
       const aid = accountId();
       if (!req || !aid) throw new Error("not connected");
@@ -128,6 +134,28 @@ export function addTrading(chart, LC, opts) {
       await resync();
     },
   });
+  /** The (–) button on a chart pill: remove a draft stop/target, cancel an order, close a position. */
+  async function pillCancel(line) {
+    if (line.kind === "draft_entry") { ticket.close(); return; }
+    if (line.kind === "draft_sl" || line.kind === "draft_tp") { ticket.setField(line.field, ""); return; }
+    const aid = accountId();
+    if (!aid) throw new Error("not connected");
+    if (line.kind === "stop_loss" || line.kind === "take_profit") {
+      await client.protect(aid, line.ref.position_id, { [line.kind]: null });
+      say(line.kind === "stop_loss" ? "Stop loss removed." : "Take profit removed.");
+    } else if (line.kind === "pending") {
+      await client.cancel(aid, line.ref.id);
+      say("Order cancelled.");
+    } else if (line.kind === "position") {
+      const p = line.ref;
+      confirmBox(`Close your ${p.direction} ${p.quantity} ${p.symbol} at the market price now?`, "Close position", async () => {
+        try { await client.close(aid, p.id); say(`Close order sent for ${p.symbol}.`); await resync(); }
+        catch (err) { say(`Not closed: ${err.message}`, "warn"); }
+      });
+      return;
+    }
+    await resync();
+  }
   const panel = createPanel(opts.panelHost, {
     client, accountId, state: () => st,
     onResize: () => opts.onResize?.(),
@@ -397,7 +425,10 @@ export function addTrading(chart, LC, opts) {
       quick.querySelector(".ask").textContent = q.ask;
       quick.querySelector(".spr").textContent = q.spread;
       ticket.setQuote(q);
-      if (!ticket.el.hidden) book.onQuote(q);
+      if (!ticket.el.hidden) {
+        book.onQuote(q);
+        if (!ticket.draft()?.entryField) layer.render();   // a market order's entry follows the price
+      }
     },
     refresh() {
       book.clear();
@@ -558,6 +589,6 @@ function injectCss() {
   if (document.getElementById("trading-css")) return;
   const s = document.createElement("style");
   s.id = "trading-css";
-  s.textContent = CSS;
+  s.textContent = CSS + PILL_CSS;
   document.head.appendChild(s);
 }
