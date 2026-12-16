@@ -64,7 +64,8 @@ def test_candles_and_paging(client: TestClient, fake_wall: FakeWall) -> None:
     assert len(body["candles"]) == 3
     assert body["forming"]["t"] <= fake_wall.ms
     c = body["candles"][0]
-    assert set(c) == {"t", "o", "h", "l", "c", "v", "n"}
+    assert set(c) == {"t", "o", "h", "l", "c", "v", "n", "bv"}
+    assert 0 <= c["bv"] <= c["v"]  # simulated buy volume is part of the total
     assert c["o"].count(".") == 1 and len(c["o"].split(".")[1]) == 1  # 0.1 tick -> 1 decimal
     older = client.get(
         f"/v1/markets/global/instruments/SBX/candles?tf=1h&limit=2&before={body['candles'][0]['t']}"

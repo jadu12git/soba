@@ -105,7 +105,18 @@ def parse_client_message(data: object) -> ClientMessage:
 
 def candle_json(c: Candle, fmt: PriceFormat) -> dict[str, object]:
     f = fmt.format
-    return {"t": c.t, "o": f(c.o), "h": f(c.h), "l": f(c.l), "c": f(c.c), "v": c.v, "n": c.n}
+    # "bv" (simulated buy volume) was added after the first release; clients that don't know it
+    # simply ignore it.
+    return {
+        "t": c.t,
+        "o": f(c.o),
+        "h": f(c.h),
+        "l": f(c.l),
+        "c": f(c.c),
+        "v": c.v,
+        "n": c.n,
+        "bv": c.bv,
+    }
 
 
 def quote_json(tick: Tick, fmt: PriceFormat) -> dict[str, object]:

@@ -179,8 +179,9 @@ soba/
       static/indicators/  the Indicators button, library, legends and indicator panes
         math.js           streaming SMA / EMA / RMA / WMA / stdev (push = candle closed, peek = forming)
         registry.js       what an indicator definition contains, settings checks, search
-        trend.js, momentum.js, volatility.js   the indicator definitions
+        trend.js, momentum.js, volatility.js, volume.js   the indicator definitions (49 so far)
         engine.js         candles in, indicator values out (shares the chart's candle messages)
+        mtf.js            multi-timeframe: line up higher-timeframe values with no look-ahead
         state.js          applied indicators, panes, favorites, templates (saved in the browser)
         renderer.js, library-panel.js, settings-dialog.js, index.js   drawing and dialogs
       static/drawings/    the drawing toolbar on the left of the chart and everything you draw

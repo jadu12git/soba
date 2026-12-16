@@ -45,7 +45,12 @@ ALL_TIMEFRAMES: tuple[Timeframe, ...] = tuple(Timeframe)
 
 @dataclass(slots=True)
 class Candle:
-    """OHLC in integer ticks. ``t`` is the bucket open time (simulated ms)."""
+    """OHLC in integer ticks. ``t`` is the bucket open time (simulated ms).
+
+    ``v`` is the simulated traded volume and ``bv`` its buyer-initiated part (the sum
+    of the ticks' ``buy_volume``), so ``v - bv`` was seller-initiated. ``bv`` was added
+    later with a default, so code that builds candles without it keeps working.
+    """
 
     t: int
     o: int
@@ -54,16 +59,17 @@ class Candle:
     c: int
     v: int
     n: int
+    bv: int = 0
 
     def copy(self) -> Candle:
-        return Candle(self.t, self.o, self.h, self.l, self.c, self.v, self.n)
+        return Candle(self.t, self.o, self.h, self.l, self.c, self.v, self.n, self.bv)
 
 
 def fold(candles: Iterable[Candle], t: int) -> Candle:
     """Combine consecutive candles into one candle opening at ``t``."""
     it = iter(candles)
     first = next(it)
-    out = Candle(t, first.o, first.h, first.l, first.c, first.v, first.n)
+    out = Candle(t, first.o, first.h, first.l, first.c, first.v, first.n, first.bv)
     for c in it:
         if c.h > out.h:
             out.h = c.h
@@ -72,6 +78,7 @@ def fold(candles: Iterable[Candle], t: int) -> Candle:
         out.c = c.c
         out.v += c.v
         out.n += c.n
+        out.bv += c.bv
     return out
 
 
@@ -101,7 +108,7 @@ class CandleAggregator:
         if last is not None and tick.t <= last.t:
             raise ValueError("ticks must be strictly increasing in time")
         self.last_tick = tick
-        price, t, vol = tick.mid, tick.t, tick.volume
+        price, t, vol, bvol = tick.mid, tick.t, tick.volume, tick.buy_volume
         closed: list[tuple[Timeframe, Candle]] | None = None
         forming = self._forming
         for i, ms in enumerate(self._ms):
@@ -113,7 +120,7 @@ class CandleAggregator:
                     if closed is None:
                         closed = []
                     closed.append((self.timeframes[i], c.copy()))
-                forming[i] = Candle(bucket, price, price, price, price, vol, 1)
+                forming[i] = Candle(bucket, price, price, price, price, vol, 1, bvol)
             else:
                 if price > c.h:
                     c.h = price
@@ -122,6 +129,7 @@ class CandleAggregator:
                 c.c = price
                 c.v += vol
                 c.n += 1
+                c.bv += bvol
         return closed if closed is not None else []
 
     def forming(self, tf: Timeframe) -> Candle | None:

@@ -13,6 +13,7 @@
 //     wrap: document.querySelector(".chart-wrap"),
 //     getTimeframe: () => "1m",
 //     getChartKind: () => "time",      // "price" for Renko / Line Break (indicators hide there)
+//     subscribeCandles: (tf, { snapshot, candle }) => unsubscribe,   // for multi-timeframe indicators
 //   });
 //   indicators.setSnapshot(candles, forming);   // pass along the SAME messages the chart gets
 //   indicators.onCandle(candle, isFinal);
@@ -38,6 +39,8 @@ const CSS = `
 `;
 const ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15c3-1 4-9 8-9s4 6 8 4"/><path d="M2 11c3 0 4-4 7-4" opacity=".5"/><path d="M12.5 3.5h-2.2c-1 0-1.5.6-1.7 1.6L7 16.2"/><path d="M6.6 9.2h4.2"/></svg>';
 
+const TF_SECONDS = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 };
+
 function safeStorage() {
   try { return window.localStorage; } catch { return null; }
 }
@@ -52,8 +55,36 @@ export function addIndicators(chart, LC, opts) {
   const state = createIndicatorState(safeStorage());
   const settings = createSettingsDialog(state);
   const library = createLibraryPanel(state, { onSettings: (uid) => settings.open(uid) });
-  const renderer = createIndicatorRenderer(chart, LC, {
-    engine, state, wrap: opts.wrap,
+  // Higher-timeframe candle feeds for multi-timeframe indicators: one subscription per timeframe,
+  // shared by every instance that uses it, on the page's existing WebSocket (opts.subscribeCandles).
+  const feeds = new Map();
+  const feedApi = {
+    acquire(tf) {
+      let f = feeds.get(tf);
+      if (!f) {
+        const e = createIndicatorEngine();
+        f = { engine: e, refs: 0, stop: null };
+        e.subscribe(() => renderer?.higherChanged());
+        f.stop = opts.subscribeCandles?.(tf, {
+          snapshot: (candles, forming) => e.setSnapshot(candles, forming, { barSeconds: TF_SECONDS[tf] }),
+          candle: (candle, final) => e.onCandle(candle, final),
+        });
+        feeds.set(tf, f);
+      }
+      f.refs++;
+      return f;
+    },
+    release(tf) {
+      const f = feeds.get(tf);
+      if (!f || --f.refs > 0) return;
+      // Redrawing releases and re-acquires everything in one go: only unsubscribe if nobody
+      // picked the feed up again by the end of this task.
+      queueMicrotask(() => { if (f.refs <= 0 && feeds.get(tf) === f) { f.stop?.(); feeds.delete(tf); } });
+    },
+  };
+  let renderer = null;
+  renderer = createIndicatorRenderer(chart, LC, {
+    engine, state, wrap: opts.wrap, feeds: feedApi,
     getTimeframe: opts.getTimeframe, getChartKind: opts.getChartKind,
     onSettings: (uid) => settings.open(uid),
     onDocs: (id) => library.open("all", id),
@@ -79,11 +110,13 @@ export function addIndicators(chart, LC, opts) {
   });
 
   return {
-    setSnapshot: (candles, forming) => engine.setSnapshot(candles, forming),
+    setSnapshot: (candles, forming) => engine.setSnapshot(candles, forming, { barSeconds: TF_SECONDS[opts.getTimeframe()] ?? null }),
     onCandle: (candle, final) => engine.onCandle(candle, final),
     refresh: () => renderer.refresh(),
     setPrecision: (p) => renderer.setPrecision(p),
     openLibrary: () => library.open(),
     state, engine,
+    /** Higher-timeframe feeds currently subscribed (for checks and tests). */
+    get feedTimeframes() { return [...feeds.keys()]; },
   };
 }

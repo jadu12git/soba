@@ -10,21 +10,32 @@
 //   description one sentence for the library list
 //   doc         how it is calculated, in plain words (shown by the (i) button)
 //   plot        "overlay" (drawn on the price chart) or "pane" (its own panel under the chart)
-//   needs       market data it reads: "ohlc", "volume" (on every candle), "buyVolume" (not on
-//               candles yet; an indicator needing it shows as unavailable with the reason)
+//   needs       market data it reads: "ohlc", "volume", "buyVolume" (all on every candle). A
+//               need not in DATA_AVAILABLE makes the indicator show as unavailable with the reason
+//   mtf         false if it can't be calculated on another timeframe (session or drawing-based ones)
 //   inputs      calculation settings: [{ key, label, type, default, min, max, step, choices }]
 //               type is "int", "float", "source" (open/high/low/close/hl2/hlc3/ohlc4),
 //               "select" (choices: [[value, label]...]) or "bool"
-//   outputs     what it draws: [{ key, title, type: "line" | "histogram", color, negColor?, lineWidth?, when? }]
+//   outputs     what it draws: [{ key, title, type: "line" | "histogram" | "dots", color, negColor?, lineWidth?, when?,
+//               colorBy?, shift? }]
+//               colorBy (histograms): "sign" (default: color when >= 0, negColor below), "change"
+//               (color when higher than the previous bar), "candle" (color when the candle closed up)
+//               gaps: true if the line switches off and on (it is drawn with breaks instead of
+//               being joined across the missing candles)
+//               shift(p): draw each value this many candles later (+) or earlier (-), like
+//               Ichimoku's cloud. Only the DRAWING moves; the value still belongs to its own candle.
 //               when(p), optional: false if this output is switched off by the settings (e.g. RSI's MA)
+//   fills       (optional) shaded areas between two outputs: [{ between: [keyA, keyB], color, negColor?,
+//               opacity (0..100), title }]; negColor is used where A is below B
 //   levels      (pane only, optional) fixed horizontal lines, e.g. RSI 70 / 30: [{ value, label }]
 //   range       (pane only, optional) fixed scale { min, max }, e.g. RSI 0..100
 //   warmup(p)   how many closed candles it needs before the first value
 //   repaint     "none": a closed candle's value never changes after it closes. Only the forming
 //               candle's value moves (and it is drawn as provisional).
 //   label(p)    the legend text for these settings, e.g. "EMA 20 close"
-//   create(p)   returns a calculator { push(bar), peek(bar) } (see math.js) whose results are
-//               { [output key]: number | null }
+//   create(p, ctx) returns a calculator { push(bar), peek(bar) } (see math.js) whose results are
+//               { [output key]: number | null }. ctx = { barSeconds } (the candle length, for
+//               indicators that annualise, like Historical Volatility)
 //   check(p)    (optional) extra rule across inputs; returns an error message or null
 
 import { SOURCES } from "./math.js";
@@ -46,15 +57,15 @@ export const CATEGORIES = [
 ];
 
 // What the page can feed indicators today. Candles carry OHLC and total volume.
-export const DATA_AVAILABLE = new Set(["ohlc", "volume"]);
-export const DATA_BLOCKERS = {
-  buyVolume: "Needs the simulated buy/sell split on every candle. The engine already simulates it per tick; adding it to candles is planned for the next stage.",
-};
+// "buyVolume" is the simulated buyer-initiated volume ("bv") the server adds to every candle.
+export const DATA_AVAILABLE = new Set(["ohlc", "volume", "buyVolume"]);
+export const DATA_BLOCKERS = {};
 
 export const LINE_STYLES = [[0, "Solid"], [1, "Dotted"], [2, "Dashed"]];
 
 const INPUT_TYPES = new Set(["int", "float", "source", "select", "bool"]);
-const OUTPUT_TYPES = new Set(["line", "histogram"]);
+const OUTPUT_TYPES = new Set(["line", "histogram", "dots"]);
+const COLOR_BY = new Set(["sign", "change", "candle"]);
 
 const registry = new Map();
 
@@ -80,7 +91,14 @@ export function checkDefinition(def) {
     if (i.type === "select" && !i.choices?.some(([v]) => v === i.default)) p.push(`input ${i.key} default not in choices`);
   }
   if (!Array.isArray(def?.outputs) || !def.outputs.length) p.push("outputs is required");
-  else for (const o of def.outputs) if (!o.key || !o.title || !OUTPUT_TYPES.has(o.type) || !o.color) p.push(`bad output ${o.key}`);
+  else for (const o of def.outputs) {
+    if (!o.key || !o.title || !OUTPUT_TYPES.has(o.type) || !o.color) p.push(`bad output ${o.key}`);
+    if (o.colorBy && !COLOR_BY.has(o.colorBy)) p.push(`bad colorBy on ${o.key}`);
+    if (o.shift && typeof o.shift !== "function") p.push(`shift on ${o.key} must be a function`);
+  }
+  for (const f of def?.fills ?? []) {
+    if (!f.between?.every((k) => def.outputs?.some((o) => o.key === k)) || !HEX.test(f.color)) p.push("bad fill");
+  }
   for (const f of ["warmup", "label", "create"]) if (typeof def?.[f] !== "function") p.push(`${f} must be a function`);
   if (def?.repaint !== "none") p.push('repaint must be described ("none" for now)');
   return p;
@@ -98,9 +116,11 @@ export function blocker(def) {
 export const defaultParams = (def) => Object.fromEntries(def.inputs.map((i) => [i.key, i.default]));
 
 export function defaultStyle(def) {
-  return Object.fromEntries(def.outputs.map((o) => [o.key, {
+  const st = Object.fromEntries(def.outputs.map((o) => [o.key, {
     color: o.color, negColor: o.negColor ?? o.color, lineWidth: o.lineWidth ?? 2, lineStyle: o.lineStyle ?? 0, visible: true,
   }]));
+  if (def.fills?.length) st.fills = def.fills.map((f) => ({ color: f.color, negColor: f.negColor ?? f.color, opacity: f.opacity ?? 10, visible: true }));
+  return st;
 }
 
 /**
@@ -153,6 +173,17 @@ export function sanitizeStyle(def, raw) {
       lineStyle: [0, 1, 2].includes(r.lineStyle) ? r.lineStyle : d.lineStyle,
       visible: typeof r.visible === "boolean" ? r.visible : d.visible,
     };
+  }
+  if (base.fills) {
+    out.fills = base.fills.map((d, i) => {
+      const r = raw?.fills?.[i] ?? {};
+      return {
+        color: HEX.test(r.color) ? r.color : d.color,
+        negColor: HEX.test(r.negColor) ? r.negColor : d.negColor,
+        opacity: Number.isInteger(r.opacity) && r.opacity >= 0 && r.opacity <= 100 ? r.opacity : d.opacity,
+        visible: typeof r.visible === "boolean" ? r.visible : d.visible,
+      };
+    });
   }
   return out;
 }

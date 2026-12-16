@@ -8,10 +8,11 @@
 import { getIndicator, defaultParams, defaultStyle, validateParams, LINE_STYLES } from "./registry.js";
 import { SOURCES } from "./math.js";
 import { TIMEFRAMES } from "./state.js";
+import { TIMEFRAME_ORDER } from "./mtf.js";
 
 const CSS = `
   .indset-backdrop { position:fixed; inset:0; z-index:55; background:rgba(8,10,14,.45); display:grid; place-items:center; padding:16px; }
-  .indset { width:min(440px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; background:#fff; color:#1d1f24;
+  .indset { color-scheme:light; width:min(440px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; background:#fff; color:#1d1f24;
     border-radius:14px; border-top:4px solid #ff7a1a; box-shadow:0 24px 60px rgba(0,0,0,.5); overflow:hidden;
     font:13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   .indset header { display:flex; align-items:center; padding:14px 16px 6px; background:#fff; border:none; }
@@ -65,7 +66,10 @@ export function createSettingsDialog(state) {
     const inst = state.instance(uid);
     if (!inst) return;
     const def = getIndicator(inst.id);
-    const original = { params: clone(inst.params), style: clone(inst.style), timeframes: inst.timeframes ? [...inst.timeframes] : null };
+    const original = {
+      params: clone(inst.params), style: clone(inst.style), timeframes: inst.timeframes ? [...inst.timeframes] : null,
+      calcTf: inst.calcTf, mtfProvisional: inst.mtfProvisional,
+    };
     let draft = clone(original), errors = {}, tab = "inputs";
     lastFocus = document.activeElement;
 
@@ -108,7 +112,14 @@ export function createSettingsDialog(state) {
         }
         return `<div class="f"><label for="${id}">${esc(i.label)}</label>${field}${err ? `<div class="err" id="${id}-err">${esc(err)}</div>` : ""}</div>`;
       }).join("");
-      return rows + (errors._ ? `<div class="err" role="alert">${esc(errors._)}</div>` : "") +
+      const mtf = def.mtf === false ? "" : `
+        <div class="f"><label for="indset-calcTf">Timeframe</label><select id="indset-calcTf" data-mtf="calcTf">
+          <option value="" ${!draft.calcTf ? "selected" : ""}>Same as chart</option>
+          ${TIMEFRAME_ORDER.slice(1).map((tf) => `<option value="${tf}" ${draft.calcTf === tf ? "selected" : ""}>${tf}</option>`).join("")}</select></div>
+        <label class="chk"><input type="checkbox" data-mtf="mtfProvisional" ${draft.mtfProvisional ? "checked" : ""} ${draft.calcTf ? "" : "disabled"}>
+          Show the forming ${esc(draft.calcTf ?? "higher-timeframe")} value on the newest candle (provisional)</label>
+        <p class="note">A higher timeframe is used only when it is above the chart's. Each chart candle shows the value of the last ${esc(draft.calcTf ?? "higher-timeframe")} candle that had already CLOSED, so history never shows information that didn't exist yet.</p>`;
+      return rows + (errors._ ? `<div class="err" role="alert">${esc(errors._)}</div>` : "") + mtf +
         `<p class="note">Calculated from the simulated market's candles (open, high, low, close), whatever chart type is showing.</p>`;
     }
 
@@ -118,10 +129,18 @@ export function createSettingsDialog(state) {
         const color = (k, label) => `<label class="chk">${label} <input type="color" data-style="${o.key}" data-k="${k}" value="${esc(st[k].slice(0, 7))}" aria-label="${esc(o.title)} ${label.toLowerCase()}"></label>`;
         const line = o.type === "line" ? `
           <select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} thickness">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>${w}px</option>`).join("")}</select>
-          <select data-style="${o.key}" data-k="lineStyle" aria-label="${esc(o.title)} line style">${LINE_STYLES.map(([v, l]) => `<option value="${v}" ${v === st.lineStyle ? "selected" : ""}>${l}</option>`).join("")}</select>` : "";
+          <select data-style="${o.key}" data-k="lineStyle" aria-label="${esc(o.title)} line style">${LINE_STYLES.map(([v, l]) => `<option value="${v}" ${v === st.lineStyle ? "selected" : ""}>${l}</option>`).join("")}</select>`
+          : o.type === "dots" ? `<select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} dot size">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>Dot ${w}</option>`).join("")}</select>` : "";
         return `<fieldset class="out"><legend>${esc(o.title)}</legend><div class="row">
           <label class="chk"><input type="checkbox" data-style="${o.key}" data-k="visible" ${st.visible ? "checked" : ""}> Show</label>
           ${o.type === "histogram" ? color("color", "Rising") + color("negColor", "Falling") : color("color", "Color")}${line}</div></fieldset>`;
+      }).join("") + (def.fills ?? []).map((f, k) => {
+        const st = draft.style.fills[k];
+        const color = (key, label) => `<label class="chk">${label} <input type="color" data-fill="${k}" data-k="${key}" value="${esc(st[key].slice(0, 7))}" aria-label="${esc(f.title)} ${label.toLowerCase()}"></label>`;
+        return `<fieldset class="out"><legend>${esc(f.title)} (fill)</legend><div class="row">
+          <label class="chk"><input type="checkbox" data-fill="${k}" data-k="visible" ${st.visible ? "checked" : ""}> Show</label>
+          ${f.negColor ? color("color", "Above") + color("negColor", "Below") : color("color", "Color")}
+          <label class="chk">Opacity <input type="number" min="0" max="100" step="5" style="width:64px" data-fill="${k}" data-k="opacity" value="${st.opacity}" aria-label="${esc(f.title)} opacity percent">%</label></div></fieldset>`;
       }).join("");
     }
 
@@ -136,7 +155,9 @@ export function createSettingsDialog(state) {
     function preview() {
       const r = validateParams(def, draft.params);
       errors = r.errors;
-      if (!Object.keys(errors).length) state.update(uid, { params: r.params, style: draft.style, timeframes: draft.timeframes });
+      if (!Object.keys(errors).length) {
+        state.update(uid, { params: r.params, style: draft.style, timeframes: draft.timeframes, calcTf: draft.calcTf, mtfProvisional: draft.mtfProvisional });
+      }
     }
 
     panel.addEventListener("input", (e) => {
@@ -161,6 +182,16 @@ export function createSettingsDialog(state) {
         const st = draft.style[el.dataset.style], k = el.dataset.k;
         st[k] = k === "visible" ? el.checked : k === "lineWidth" || k === "lineStyle" ? Number(el.value) : el.value;
         preview();
+      } else if (el.dataset.mtf) {
+        if (el.dataset.mtf === "calcTf") draft.calcTf = el.value || null;
+        else draft.mtfProvisional = el.checked;
+        preview(); render(); root.querySelector(`[data-mtf="${el.dataset.mtf}"]`)?.focus();
+      } else if (el.dataset.fill) {
+        const st = draft.style.fills[Number(el.dataset.fill)], k = el.dataset.k;
+        if (k === "visible") st.visible = el.checked;
+        else if (k === "opacity") { const n = Math.round(Number(el.value)); if (Number.isFinite(n)) st.opacity = Math.min(100, Math.max(0, n)); }
+        else st[k] = el.value;
+        preview();
       } else if (el.dataset.tf) {
         if (el.dataset.tf === "all") draft.timeframes = el.checked ? null : [];
         else {
@@ -183,7 +214,7 @@ export function createSettingsDialog(state) {
       if (t === root || t.closest(".x") || t.closest("[data-act=cancel]")) return finish(false);
       if (t.closest("[data-act=ok]")) return finish(true);
       if (t.closest("[data-act=reset]")) {
-        draft = { params: defaultParams(def), style: defaultStyle(def), timeframes: null };
+        draft = { params: defaultParams(def), style: defaultStyle(def), timeframes: null, calcTf: null, mtfProvisional: false };
         preview(); render(); return;
       }
       const tb = t.closest("[role=tab]");
