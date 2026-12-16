@@ -16,8 +16,11 @@
 //   inputs      calculation settings: [{ key, label, type, default, min, max, step, choices }]
 //               type is "int", "float", "source" (open/high/low/close/hl2/hlc3/ohlc4),
 //               "select" (choices: [[value, label]...]) or "bool"
-//   outputs     what it draws: [{ key, title, type: "line" | "histogram" | "dots", color, negColor?, lineWidth?, when?,
-//               colorBy?, shift? }]
+//   outputs     what it draws: [{ key, title, type: "line" | "histogram" | "dots" | "object", color, negColor?,
+//               lineWidth?, when?, colorBy?, shift?, opacity? }]
+//               type "object" is not a series: it is a style slot (colour, width, opacity, show) for the
+//               shapes an indicator draws with objects() (boxes, levels, labels; see objects-layer.js).
+//               opacity (0..100) on an object output means its boxes are filled with that opacity
 //               colorBy (histograms): "sign" (default: color when >= 0, negColor below), "change"
 //               (color when higher than the previous bar), "candle" (color when the candle closed up)
 //               gaps: true if the line switches off and on (it is drawn with breaks instead of
@@ -32,10 +35,20 @@
 //   warmup(p)   how many closed candles it needs before the first value
 //   repaint     "none": a closed candle's value never changes after it closes. Only the forming
 //               candle's value moves (and it is drawn as provisional).
+//               "delayed": nothing is ever changed, but some shapes are only KNOWN some candles after
+//               the candle they are drawn on (a swing high is confirmed `right` candles later).
+//               "redraws": the drawing is rebuilt from the latest information (auto Fibonacci moves
+//               to the newest swing). Values on past candles still use no future data.
+//               Anything but "none" needs repaintNote: one sentence saying exactly what happens.
 //   label(p)    the legend text for these settings, e.g. "EMA 20 close"
 //   create(p, ctx) returns a calculator { push(bar), peek(bar) } (see math.js) whose results are
 //               { [output key]: number | null }. ctx = { barSeconds } (the candle length, for
 //               indicators that annualise, like Historical Volatility)
+//               A calculator may also have:
+//                 objects(forming, env) the shapes to draw now (see objects-layer.js). forming is the
+//                   forming candle or null; anything that depends on it must say provisional: true.
+//                   env.flow is the order-flow store for indicators that need "volumeAtPrice".
+//                 summary(forming) a short text for the legend, e.g. "Trend up"
 //   check(p)    (optional) extra rule across inputs; returns an error message or null
 
 import { SOURCES } from "./math.js";
@@ -58,13 +71,16 @@ export const CATEGORIES = [
 
 // What the page can feed indicators today. Candles carry OHLC and total volume.
 // "buyVolume" is the simulated buyer-initiated volume ("bv") the server adds to every candle.
-export const DATA_AVAILABLE = new Set(["ohlc", "volume", "buyVolume"]);
+// "volumeAtPrice" is the simulated volume traded at each price (the server's order-flow channel);
+// the page passes it in through a separate subscription, only for indicators that need it.
+export const DATA_AVAILABLE = new Set(["ohlc", "volume", "buyVolume", "volumeAtPrice"]);
 export const DATA_BLOCKERS = {};
 
 export const LINE_STYLES = [[0, "Solid"], [1, "Dotted"], [2, "Dashed"]];
 
 const INPUT_TYPES = new Set(["int", "float", "source", "select", "bool"]);
-const OUTPUT_TYPES = new Set(["line", "histogram", "dots"]);
+const OUTPUT_TYPES = new Set(["line", "histogram", "dots", "object"]);
+const REPAINT = new Set(["none", "delayed", "redraws"]);
 const COLOR_BY = new Set(["sign", "change", "candle"]);
 
 const registry = new Map();
@@ -100,7 +116,10 @@ export function checkDefinition(def) {
     if (!f.between?.every((k) => def.outputs?.some((o) => o.key === k)) || !HEX.test(f.color)) p.push("bad fill");
   }
   for (const f of ["warmup", "label", "create"]) if (typeof def?.[f] !== "function") p.push(`${f} must be a function`);
-  if (def?.repaint !== "none") p.push('repaint must be described ("none" for now)');
+  if (!REPAINT.has(def?.repaint)) p.push('repaint must be "none", "delayed" or "redraws"');
+  else if (def.repaint !== "none" && !def.repaintNote) p.push("repaintNote is required when repaint isn't none");
+  if (def?.outputs?.some((o) => o.type === "object") && def.plot !== "overlay") p.push("object outputs are only drawn on the price chart");
+  if (def?.outputs?.some((o) => o.type === "object") && def.mtf !== false) p.push("indicators that draw objects must set mtf: false");
   return p;
 }
 
@@ -118,6 +137,7 @@ export const defaultParams = (def) => Object.fromEntries(def.inputs.map((i) => [
 export function defaultStyle(def) {
   const st = Object.fromEntries(def.outputs.map((o) => [o.key, {
     color: o.color, negColor: o.negColor ?? o.color, lineWidth: o.lineWidth ?? 2, lineStyle: o.lineStyle ?? 0, visible: true,
+    ...(o.opacity !== undefined ? { opacity: o.opacity } : {}),
   }]));
   if (def.fills?.length) st.fills = def.fills.map((f) => ({ color: f.color, negColor: f.negColor ?? f.color, opacity: f.opacity ?? 10, visible: true }));
   return st;
@@ -173,6 +193,7 @@ export function sanitizeStyle(def, raw) {
       lineStyle: [0, 1, 2].includes(r.lineStyle) ? r.lineStyle : d.lineStyle,
       visible: typeof r.visible === "boolean" ? r.visible : d.visible,
     };
+    if (d.opacity !== undefined) out[o.key].opacity = Number.isInteger(r.opacity) && r.opacity >= 0 && r.opacity <= 100 ? r.opacity : d.opacity;
   }
   if (base.fills) {
     out.fills = base.fills.map((d, i) => {

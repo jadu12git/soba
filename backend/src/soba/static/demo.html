@@ -87,12 +87,17 @@ view = createChartSeries(chart, LC, { type: typePicker.value, options: typePicke
 // Indicators (the "Indicators" button, the library, legends and indicator panes) live in
 // static/indicators/. They read the SAME candle messages as the chart (passed along below), so
 // they never open their own subscription and can't change the simulated market.
+// Extra subscriptions that indicators ask for (see subscribeCandles / subscribeOrderflow below).
+// Declared before addIndicators, which can ask for them straight away for saved indicators.
+const extraCandles = new Map();   // tf -> { id, h: { snapshot, candle } }
+const extraFlows = new Map();     // tf -> { id, h: { snapshot, footprint } }
 const indicators = addIndicators(chart, LC, {
   button: $("ind-button"),
   wrap: document.querySelector(".chart-wrap"),
   getTimeframe: () => state.tf,
   getChartKind: () => getChartType(view.type)?.kind ?? "time",
   subscribeCandles,
+  subscribeOrderflow,
 });
 
 // Drawing tools (the toolbar on the left, and everything you draw) live in static/drawings/.
@@ -121,7 +126,6 @@ async function getJSON(path) {
 
 // Extra candle subscriptions on the SAME WebSocket, one per higher timeframe that a
 // multi-timeframe indicator needs (e.g. a 1h EMA on a 5m chart). indicators/index.js asks for them.
-const extraCandles = new Map();   // tf -> { id, h: { snapshot, candle } }
 function subscribeCandles(tf, h) {
   const e = { id: null, h };
   extraCandles.set(tf, e);
@@ -133,6 +137,21 @@ function sendExtra(tf, e) {
   if (e.id) send({ op:"unsubscribe", id: e.id });
   e.id = "x" + (++state.subId);
   send({ op:"subscribe", channel:"candles", id: e.id, market: state.market, symbol: state.symbol, tf, history: 1000 });
+}
+
+// Extra order-flow subscriptions (simulated volume at each price), one per timeframe, for
+// indicators that draw it (the volume profile). Also on the SAME WebSocket.
+function subscribeOrderflow(tf, h) {
+  const e = { id: null, h };
+  extraFlows.set(tf, e);
+  sendFlow(tf, e);
+  return () => { if (e.id) send({ op:"unsubscribe", id: e.id }); extraFlows.delete(tf); };
+}
+function sendFlow(tf, e) {
+  if (!state.market || !state.symbol) return;
+  if (e.id) send({ op:"unsubscribe", id: e.id });
+  e.id = "v" + (++state.subId);
+  send({ op:"subscribe", channel:"orderflow", id: e.id, market: state.market, symbol: state.symbol, tf, history: 1000, rows: 4 });
 }
 
 function send(obj) { if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj)); }
@@ -147,7 +166,12 @@ function subscribe() {
   drawings.refresh();
   view.setTimeframe(state.tf);
   indicators.refresh();
-  for (const [tf, e] of extraCandles) sendExtra(tf, e);
+  // After indicators.refresh() has let go of the feeds it no longer needs (that happens in a
+  // microtask), re-subscribe the ones still in use for the new market or instrument.
+  queueMicrotask(() => {
+    for (const [tf, e] of extraCandles) sendExtra(tf, e);
+    for (const [tf, e] of extraFlows) sendFlow(tf, e);
+  });
   syncOrderFlow(true);
 }
 
@@ -182,6 +206,10 @@ function onMessage(ev) {
     view.onOrderFlow(m.footprint);
   } else if (m.channel === "candles" && m.type === "snapshot" && [...extraCandles.values()].some((e) => e.id === m.id)) {
     [...extraCandles.values()].find((e) => e.id === m.id).h.snapshot(m.candles, m.forming);
+  } else if (m.type === "snapshot" && m.channel === "orderflow" && [...extraFlows.values()].some((e) => e.id === m.id)) {
+    [...extraFlows.values()].find((e) => e.id === m.id).h.snapshot(m);
+  } else if (m.type === "orderflow" && [...extraFlows.values()].some((e) => e.id === m.id)) {
+    [...extraFlows.values()].find((e) => e.id === m.id).h.footprint(m.footprint, m.final);
   } else if (m.type === "candle" && [...extraCandles.values()].some((e) => e.id === m.id)) {
     [...extraCandles.values()].find((e) => e.id === m.id).h.candle(m.candle, m.final);
   } else if (m.type === "candle" && m.id === state.candleSub) {
@@ -204,7 +232,7 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
   // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; subscribe(); };
+  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; subscribe(); };
   ws.onmessage = onMessage;
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; setTimeout(connect, 1500); };
 }

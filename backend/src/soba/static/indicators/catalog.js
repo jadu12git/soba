@@ -4,5 +4,9 @@ import "./trend.js";
 import "./momentum.js";
 import "./volatility.js";
 import "./volume.js";
+import "./structure.js";
+import "./levels.js";
+import "./patterns.js";
+import "./profile.js";
 
 export * from "./registry.js";

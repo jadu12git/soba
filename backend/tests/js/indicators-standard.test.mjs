@@ -338,7 +338,10 @@ test("the library now covers every stage 2 indicator in the right sections", () 
   for (const [cat, ids] of Object.entries(want)) {
     for (const id of ids) assert.equal(getIndicator(id)?.category, cat, id);
   }
-  assert.equal(allIndicators().length, Object.values(want).flat().length);
+  // Stage 3 adds more (see indicators-structure.test.mjs); these are all the stage 2 ones.
+  const stage3 = new Set(["volume_profile"]);
+  const stage2 = allIndicators().filter((d) => Object.keys(want).includes(d.category) && !stage3.has(d.id));
+  assert.equal(stage2.length, Object.values(want).flat().length);
   assert.ok(CATEGORIES.length >= 12);
 });
 

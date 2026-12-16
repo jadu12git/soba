@@ -33,7 +33,7 @@ const CSS = `
   .indset .out { border:1px solid #eceef2; border-radius:10px; padding:4px 10px; margin:8px 0; }
   .indset .out legend { font-weight:600; padding:0 4px; }
   .indset .out .row { display:flex; align-items:center; gap:8px; margin:6px 0; flex-wrap:wrap; }
-  .indset .out select { padding:4px 6px; border-radius:7px; border:1px solid #d9dce2; background:#fafafa; font:inherit; }
+  .indset .out select { padding:4px 6px; border-radius:7px; border:1px solid #d9dce2; background:#fafafa; font:inherit; color:#1d1f24; }
   .indset input[type=color] { width:34px; height:26px; padding:0; border:1px solid #d9dce2; border-radius:6px; background:none; cursor:pointer; }
   .indset input[type=checkbox] { accent-color:#ff7a1a; width:16px; height:16px; }
   .indset .tfs { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:8px; }
@@ -120,20 +120,21 @@ export function createSettingsDialog(state) {
           Show the forming ${esc(draft.calcTf ?? "higher-timeframe")} value on the newest candle (provisional)</label>
         <p class="note">A higher timeframe is used only when it is above the chart's. Each chart candle shows the value of the last ${esc(draft.calcTf ?? "higher-timeframe")} candle that had already CLOSED, so history never shows information that didn't exist yet.</p>`;
       return rows + (errors._ ? `<div class="err" role="alert">${esc(errors._)}</div>` : "") + mtf +
-        `<p class="note">Calculated from the simulated market's candles (open, high, low, close), whatever chart type is showing.</p>`;
+        `<p class="note">Calculated from the simulated market's candles (open, high, low, close)${def.needs.includes("volumeAtPrice") ? " and its simulated order flow (volume traded at each price)" : ""}, whatever chart type is showing.</p>`;
     }
 
     function styleHtml() {
       return def.outputs.filter((o) => !o.when || o.when(draft.params)).map((o) => {
         const st = draft.style[o.key];
         const color = (k, label) => `<label class="chk">${label} <input type="color" data-style="${o.key}" data-k="${k}" value="${esc(st[k].slice(0, 7))}" aria-label="${esc(o.title)} ${label.toLowerCase()}"></label>`;
-        const line = o.type === "line" ? `
+        const line = o.type === "line" || o.type === "object" ? `
           <select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} thickness">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>${w}px</option>`).join("")}</select>
           <select data-style="${o.key}" data-k="lineStyle" aria-label="${esc(o.title)} line style">${LINE_STYLES.map(([v, l]) => `<option value="${v}" ${v === st.lineStyle ? "selected" : ""}>${l}</option>`).join("")}</select>`
           : o.type === "dots" ? `<select data-style="${o.key}" data-k="lineWidth" aria-label="${esc(o.title)} dot size">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${w === st.lineWidth ? "selected" : ""}>Dot ${w}</option>`).join("")}</select>` : "";
         return `<fieldset class="out"><legend>${esc(o.title)}</legend><div class="row">
           <label class="chk"><input type="checkbox" data-style="${o.key}" data-k="visible" ${st.visible ? "checked" : ""}> Show</label>
-          ${o.type === "histogram" ? color("color", "Rising") + color("negColor", "Falling") : color("color", "Color")}${line}</div></fieldset>`;
+          ${o.type === "histogram" ? color("color", "Rising") + color("negColor", "Falling") : color("color", "Color")}${line}
+          ${st.opacity !== undefined ? `<label class="chk">Fill <input type="number" min="0" max="100" step="5" style="width:64px" data-style="${o.key}" data-k="opacity" value="${st.opacity}" aria-label="${esc(o.title)} fill opacity percent">%</label>` : ""}</div></fieldset>`;
       }).join("") + (def.fills ?? []).map((f, k) => {
         const st = draft.style.fills[k];
         const color = (key, label) => `<label class="chk">${label} <input type="color" data-fill="${k}" data-k="${key}" value="${esc(st[key].slice(0, 7))}" aria-label="${esc(f.title)} ${label.toLowerCase()}"></label>`;
@@ -180,7 +181,8 @@ export function createSettingsDialog(state) {
         root.querySelector("#indset-title").textContent = `${def.label(validateParams(def, draft.params).params)} settings`;
       } else if (el.dataset.style) {
         const st = draft.style[el.dataset.style], k = el.dataset.k;
-        st[k] = k === "visible" ? el.checked : k === "lineWidth" || k === "lineStyle" ? Number(el.value) : el.value;
+        if (k === "opacity") { const n = Math.round(Number(el.value)); if (Number.isFinite(n)) st.opacity = Math.min(100, Math.max(0, n)); }
+        else st[k] = k === "visible" ? el.checked : k === "lineWidth" || k === "lineStyle" ? Number(el.value) : el.value;
         preview();
       } else if (el.dataset.mtf) {
         if (el.dataset.mtf === "calcTf") draft.calcTf = el.value || null;

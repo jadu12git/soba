@@ -12,6 +12,7 @@
 import { getIndicator } from "./registry.js";
 import { scaleGroup } from "./state.js";
 import { TIMEFRAME_SECONDS, effectiveTimeframe, createMtfRun } from "./mtf.js";
+import { ObjectLayer } from "./objects-layer.js";
 
 const MAIN_FACTOR = 3;          // the price pane is 3x as tall as a default indicator pane
 const COLLAPSED_PX = 26;        // a collapsed pane keeps just enough room for its legend
@@ -71,7 +72,9 @@ function addStylesOnce() {
  * @param chart  the page's Lightweight Charts chart
  * @param LC     the LightweightCharts module
  * @param opts   { engine, state, wrap, getTimeframe(), getChartKind(), onSettings(uid), onDocs(id),
- *                 feeds }  feeds.acquire(tf) / feeds.release(tf): candle engines for higher timeframes
+ *                 feeds, flows }  feeds.acquire(tf) / feeds.release(tf): candle engines for higher timeframes;
+ *                 flows.acquire(tf) / flows.release(tf): order-flow stores ({ store, rowSize }) for
+ *                 indicators that need volume at each price
  */
 export function createIndicatorRenderer(chart, LC, opts) {
   addStylesOnce();
@@ -99,8 +102,10 @@ export function createIndicatorRenderer(chart, LC, opts) {
     if (out.type === "dots") {
       return { ...common, color: st.color, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: st.lineWidth, crosshairMarkerVisible: false };
     }
-    return { ...common, color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, crosshairMarkerVisible: on };
+    return { ...common, color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, crosshairMarkerVisible: on, lineType: out.step ? 1 : 0 };
   }
+  // Outputs drawn as series (the "object" ones are drawn by the ObjectLayer instead).
+  const seriesOutputs = (def) => def.outputs.filter((o) => o.type !== "object");
 
   // The timeframe this instance is calculated on (the chart's, or a higher one it asked for).
   const calcTfOf = (inst, def) => effectiveTimeframe(def.mtf === false ? null : inst.calcTf, opts.getTimeframe());
@@ -116,15 +121,16 @@ export function createIndicatorRenderer(chart, LC, opts) {
       mtf = { tf, feed, hrun };
       run = createMtfRun(engine, feed.engine, hrun, TIMEFRAME_SECONDS[opts.getTimeframe()], TIMEFRAME_SECONDS[tf], inst.mtfProvisional);
     } else run = engine.acquire(def, inst.params);
-    const m = { inst, def, run, mtf, series: {}, lines: [], fills: [] };
+    const m = { inst, def, run, mtf, series: {}, lines: [], fills: [], carrier: null, layer: null, flow: null, objCache: null };
     const pane = paneIndexOf(inst.pane), on = shown(inst);
-    for (const out of def.outputs) {
+    for (const out of seriesOutputs(def)) {
       const Type = out.type === "histogram" ? LC.HistogramSeries : LC.LineSeries;
       m.series[out.key] = chart.addSeries(Type, seriesOptions(def, out, inst.style[out.key], on, inst.params), pane);
       if (def.range) m.series[out.key].priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.06 } });
     }
-    const first = m.series[def.outputs[0].key];
-    for (const lv of def.levels ?? []) {
+    if (def.outputs.some((o) => o.type === "object")) mountObjects(m);
+    const first = m.series[seriesOutputs(def)[0]?.key];
+    for (const lv of first ? def.levels ?? [] : []) {
       m.lines.push(first.createPriceLine({ price: lv.value, color: LEVEL_COLOR, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: "" }));
     }
     (def.fills ?? []).forEach((fill, k) => {
@@ -136,9 +142,44 @@ export function createIndicatorRenderer(chart, LC, opts) {
     setData(m);
   }
 
+  // Shapes (boxes, levels, labels) are drawn by an ObjectLayer attached to an invisible "carrier"
+  // series on the price pane: it holds each candle's close so the layer can turn prices into
+  // pixels, and it never changes the price scale.
+  function mountObjects(m) {
+    if (m.def.needs.includes("volumeAtPrice") && opts.flows) { m.flowTf = opts.getTimeframe(); m.flow = opts.flows.acquire(m.flowTf); }
+    m.carrier = chart.addSeries(LC.LineSeries, {
+      color: "rgba(0,0,0,0)", lineVisible: false, pointMarkersVisible: false, lastValueVisible: false, priceLineVisible: false,
+      crosshairMarkerVisible: false, autoscaleInfoProvider: () => null, title: "",
+    }, 0);
+    m.layer = new ObjectLayer(chart, {
+      objects: () => objectsOf(m),
+      style: (key) => m.inst.style[key] ?? { visible: false },
+      shown: () => shown(m.inst),
+      precision: () => precision,
+    });
+    m.carrier.attachPrimitive(m.layer);
+  }
+  const envOf = (m) => ({ flow: m.flow?.store ?? null, rowSize: m.flow?.rowSize ?? null, precision });
+  function objectsOf(m) {
+    const key = `${engine.version}|${m.flow?.store.rev ?? ""}|${m.flow?.rowSize ?? ""}`;
+    if (m.objCache?.key !== key) {
+      let objs = [];
+      try { objs = m.run.calc.objects?.(engine.forming, envOf(m)) ?? []; } catch (err) { console.error(`indicator ${m.def.id}:`, err); }
+      m.objCache = { key, objs };
+    }
+    return m.objCache.objs;
+  }
+  function carrierData() {
+    const data = engine.candles.map((c) => ({ time: c.time, value: c.close }));
+    if (engine.forming) data.push({ time: engine.forming.time, value: engine.forming.close });
+    return data;
+  }
+
   function unmountAll() {
     for (const m of mounted.values()) {
       for (const s of Object.values(m.series)) chart.removeSeries(s);
+      if (m.carrier) chart.removeSeries(m.carrier);
+      if (m.flow) opts.flows.release(m.flowTf);
       if (m.mtf) { m.mtf.feed.engine.release(m.mtf.hrun); opts.feeds.release(m.mtf.tf); }
       else engine.release(m.run);
     }
@@ -195,7 +236,9 @@ export function createIndicatorRenderer(chart, LC, opts) {
 
   function setData(m) {
     const on = shown(m.inst);
-    for (const out of m.def.outputs) m.series[out.key].setData(on ? outputData(m, out) : []);
+    for (const out of seriesOutputs(m.def)) m.series[out.key].setData(on ? outputData(m, out) : []);
+    m.carrier?.setData(on ? carrierData() : []);
+    m.layer?.update();
     m.shownClosed = engine.candles.length;
     for (const f of m.fills) f.update();
   }
@@ -203,7 +246,12 @@ export function createIndicatorRenderer(chart, LC, opts) {
   function updateTail(m) {
     if (!shown(m.inst)) return;
     const candles = engine.candles, f = engine.forming;
-    for (const out of m.def.outputs) {
+    if (m.carrier) {
+      for (let i = m.shownClosed; i < candles.length; i++) m.carrier.update({ time: candles[i].time, value: candles[i].close });
+      if (f) m.carrier.update({ time: f.time, value: f.close });
+      m.layer.update();
+    }
+    for (const out of seriesOutputs(m.def)) {
       const s = m.series[out.key];
       // Shifted outputs move points that aren't the last one: redraw them whole (still cheap).
       if (m.mtf || redrawWhole(m, out)) { s.setData(outputData(m, out)); continue; }
@@ -365,7 +413,11 @@ export function createIndicatorRenderer(chart, LC, opts) {
         const m = mounted.get(row.dataset.uid);
         if (!m) continue;
         const digits = m.def.plot === "overlay" ? precision : 2;
-        row.querySelector(".ind-vals").innerHTML = m.def.outputs
+        let summary = "";
+        if (m.run.calc?.summary) {
+          try { summary = m.run.calc.summary(engine.forming, envOf(m)) ?? ""; } catch { summary = ""; }
+        }
+        row.querySelector(".ind-vals").innerHTML = (summary ? `<span class="ind-note" title="Current state (latest candle)">${esc(summary)}</span>` : "") + seriesOutputs(m.def)
           .filter((o) => m.inst.style[o.key].visible && (!o.when || o.when(m.inst.params)))
           .map((o) => {
             const i = base - shiftOf(m, o);
@@ -449,7 +501,7 @@ export function createIndicatorRenderer(chart, LC, opts) {
   function applyVisibility(m) {
     m.inst = state.instance(m.inst.uid) ?? m.inst;
     const on = shown(m.inst);
-    for (const out of m.def.outputs) m.series[out.key].applyOptions(seriesOptions(m.def, out, m.inst.style[out.key], on, m.inst.params));
+    for (const out of seriesOutputs(m.def)) m.series[out.key].applyOptions(seriesOptions(m.def, out, m.inst.style[out.key], on, m.inst.params));
     setData(m);
   }
 
@@ -470,6 +522,12 @@ export function createIndicatorRenderer(chart, LC, opts) {
     refresh() { layout(); },
     /** A higher-timeframe feed changed: redraw the instances that use it (batched). */
     higherChanged() { if ([...mounted.values()].some((m) => m.mtf)) schedule("tail"); },
+    /** New order flow arrived: repaint the indicators that draw it (volume profile). */
+    flowChanged() {
+      let any = false;
+      for (const m of mounted.values()) if (m.flow) { m.layer?.update(); any = true; }
+      if (any) updateValues();
+    },
     setPrecision(p) { precision = p; for (const m of mounted.values()) applyVisibility(m); updateValues(); },
     /** For tests and the page: which pane group each instance is in, and the scale families. */
     describe: () => state.instances.map((i) => ({ uid: i.uid, pane: paneIndexOf(i.pane), group: scaleGroup(getIndicator(i.id)) })),
