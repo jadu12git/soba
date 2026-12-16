@@ -1,0 +1,279 @@
+// Drawings: the one function the page calls. It adds the drawing toolbar on the left of the
+// chart and connects the pieces:
+//
+//   coords.js           time + price <-> screen pixels (drawings never store pixels)
+//   geometry.js         line, channel, measurement and magnet maths
+//   registry.js         the tool list and toolbar groups; tools-*.js define the tools
+//   store.js            the drawing objects (saved in the browser) and undo / redo
+//   prefs.js            magnet, lock, hide, last tool per group... (saved in the browser)
+//   layer.js            paints drawings inside the chart (a Lightweight Charts primitive)
+//   controller.js       clicks and drags -> drawings; selection, moving, reshaping
+//   toolbar.js          the vertical toolbar and its menus
+//   context-toolbar.js  the floating bar above a selected drawing
+//
+//   import { addDrawings } from "/static/drawings/index.js";
+//   const drawings = addDrawings(chart, {
+//     toolbar: document.getElementById("draw-toolbar"),   // where the vertical toolbar goes
+//     wrap: document.querySelector(".chart-wrap"),        // the element around the chart
+//     getSeries: () => view.series,                       // the main price series (changes with chart type)
+//     getScope: () => ({ workspace, market, instance, symbol }),
+//     getTimeframe: () => "1m",
+//     getChartKind: () => "time",                         // "price" (Renko, Line Break): drawings hide
+//     getInstrument: () => ({ tickSize: 0.1, precision: 1 }),
+//   });
+//   drawings.setSnapshot(candles, forming);   // pass along the SAME candle messages the chart gets
+//   drawings.onCandle(candle, isFinal);
+//   drawings.refresh();                       // after a chart type, timeframe or instrument change
+//
+// Drawings only READ candles (to snap to them and to measure). They never open a subscription,
+// never change the market, and can't place orders.
+
+import "./tools-modes.js";
+import "./tools-lines.js";
+import "./tools-annotations.js";
+import { getTool, allTools } from "./registry.js";
+import { createCoords } from "./coords.js";
+import { createDrawingStore, createHistory } from "./store.js";
+import { createPrefs } from "./prefs.js";
+import { createDrawingLayer } from "./layer.js";
+import { createController } from "./controller.js";
+import { createToolbar, MOD } from "./toolbar.js";
+import { createContextToolbar } from "./context-toolbar.js";
+
+export const TF_SECONDS = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 };
+
+const CSS = `
+  .drw-cursor canvas { cursor: var(--draw-cursor) !important; }
+  .drw-ohlc { position:absolute; top:6px; left:50%; transform:translateX(-50%); z-index:4; pointer-events:none; display:flex; gap:10px;
+    font:12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-variant-numeric:tabular-nums; color:#8b93a1;
+    background:rgba(15,17,21,.7); padding:2px 8px; border-radius:6px; white-space:nowrap; }
+  .drw-ohlc:empty { display:none; }
+  .drw-ohlc b { font-weight:500; color:#e6e8eb; }
+  .drw-ohlc .up { color:#26a69a; } .drw-ohlc .down { color:#ef5350; }
+  .drw-note { position:absolute; left:50%; bottom:70px; transform:translateX(-50%); z-index:5; pointer-events:none; max-width:80%;
+    background:rgba(29,32,41,.95); border:1px solid #2e3442; color:#e6e8eb; font-size:12px; padding:6px 10px; border-radius:8px; text-align:center; }
+  .drw-note[hidden] { display:none; }
+  .drw-edit { position:absolute; z-index:7; min-width:80px; min-height:28px; padding:4px; resize:both; border-radius:4px;
+    border:1px solid #ff7a1a; background:#14171d; color:#e6e8eb; font-family:system-ui, -apple-system, Segoe UI, Roboto, sans-serif; outline:none; }
+`;
+
+function safeStorage() { try { return window.localStorage; } catch { return null; } }
+
+export function addDrawings(chart, opts) {
+  if (!document.getElementById("drawings-css")) {
+    const s = document.createElement("style"); s.id = "drawings-css"; s.textContent = CSS; document.head.appendChild(s);
+  }
+  const storage = safeStorage();
+  const store = createDrawingStore(storage);
+  const history = createHistory(store);
+  const prefs = createPrefs(storage, { isTool: (id) => !!getTool(id), groupOf: (id) => getTool(id)?.group });
+
+  // ---- candles (read-only copy of what the chart shows) --------------------------------------
+  let candles = [], times = [], volumes = [];
+  const putCandle = (raw) => {
+    const c = { time: raw.t / 1000, open: +raw.o, high: +raw.h, low: +raw.l, close: +raw.c, volume: +(raw.v ?? 0) };
+    const last = candles[candles.length - 1];
+    if (last && c.time < last.time) return;
+    if (last && c.time === last.time) { candles[candles.length - 1] = c; volumes[volumes.length - 1] = c.volume; return; }
+    candles.push(c); times.push(c.time); volumes.push(c.volume);
+  };
+  const tfSec = () => TF_SECONDS[opts.getTimeframe()] ?? 60;
+  const bars = () => ({ times, tfSec: tfSec(), candles });
+
+  const enabled = () => opts.getChartKind() === "time" && !!opts.getScope() && times.length > 0;
+  const inst = () => opts.getInstrument();
+
+  const coords = createCoords({ chart, series: () => opts.getSeries(), bars });
+  const fmtPrice = (p) => (+p).toFixed(inst().precision);
+  const fmtTime = (t) => { const iso = new Date(t * 1000).toISOString(); return iso.slice(0, 10) + " " + iso.slice(11, 16); };
+  let controller = null;
+  const layer = createDrawingLayer({
+    coords,
+    getModel: () => controller.model(),
+    getApi: () => ({ tick: inst().tickSize, precision: inst().precision, candles: { times, volumes, tfSec: tfSec() }, fmtPrice, fmtTime }),
+  });
+
+  const wrap = opts.wrap;
+  const note = document.createElement("div");
+  note.className = "drw-note"; note.hidden = true; note.setAttribute("role", "status");
+  wrap.appendChild(note);
+  let noteTimer = null;
+  function say(text, ms = 2200) {
+    note.textContent = text; note.hidden = false;
+    clearTimeout(noteTimer);
+    if (ms) noteTimer = setTimeout(() => { note.hidden = true; }, ms);
+  }
+
+  controller = createController({
+    chart, layer, coords, store, history, prefs,
+    getScope: () => opts.getScope(),
+    getBars: bars,
+    getTick: () => inst().tickSize,
+    isEnabled: enabled,
+    onState: (msg) => { if (typeof msg === "string") say(msg); refreshUi(); },
+  });
+
+  // ---- text editor (double-click a text, or "Edit text") -----------------------------------------
+  let editor = null;
+  function editText(id) {
+    const d = store.get(id);
+    if (!d || editor) return;
+    const box = layer.boxes.get(id), p = layer.toPx(d.anchors[0]);
+    if (!p) return;
+    controller.select([id]);
+    editor = document.createElement("textarea");
+    editor.className = "drw-edit";
+    editor.value = d.settings.text ?? "";
+    editor.setAttribute("aria-label", "Drawing text. Enter to save, Shift+Enter for a new line, Esc to cancel");
+    editor.style.left = `${(box?.x ?? p.x)}px`;
+    editor.style.top = `${(box?.y ?? p.y)}px`;
+    editor.style.fontSize = `${d.style.fontSize ?? 13}px`;
+    editor.style.width = `${Math.max(140, (box?.w ?? 0) + 30)}px`;
+    for (const ev of ["pointerdown", "mousedown", "touchstart", "dblclick"]) editor.addEventListener(ev, (e) => e.stopPropagation());
+    wrap.appendChild(editor);
+    editor.focus(); editor.select();
+    let done = false;
+    const close = (save) => {
+      if (done) return;
+      done = true;
+      const text = editor.value.slice(0, 2000);
+      editor.remove(); editor = null;
+      if (!save || text === (d.settings.text ?? "")) return;
+      if (!text.trim() && d.type === "text") { controller.remove([id], "Delete text"); return; }
+      controller.select([id]);
+      controller.updateSelected((x) => ({ ...x, settings: { ...x.settings, text } }), "Edit text");
+    };
+    editor.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); close(false); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); close(true); }
+    });
+    editor.addEventListener("blur", () => close(true));
+  }
+  controller.editText = editText;
+
+  // ---- toolbars ---------------------------------------------------------------------------------
+  const counts = () => {
+    const sc = opts.getScope();
+    return {
+      selected: controller.selected.length,
+      symbol: sc?.symbol ?? "",
+      instrument: sc ? store.inScope(sc).length : 0,
+      workspace: store.all().filter((d) => d.workspace === (sc?.workspace ?? "default")).length,
+    };
+  };
+  function removeWhat(what) {
+    const sc = opts.getScope();
+    if (what === "selected") {
+      if (!controller.selected.length) say("Select a drawing first: click it on the chart.");
+      else controller.removeSelected();
+      return;
+    }
+    const ids = (what === "instrument" ? store.inScope(sc) : store.all().filter((d) => d.workspace === sc.workspace)).map((d) => d.id);
+    const n = controller.remove(ids, what === "instrument" ? `Remove all drawings on ${sc.symbol}` : "Remove all drawings");
+    say(`${n} drawing${n === 1 ? "" : "s"} removed. ${MOD}Z brings ${n === 1 ? "it" : "them"} back.`, 4000);
+  }
+  const toolbar = createToolbar(opts.toolbar, {
+    controller, prefs, counts, onRemove: removeWhat,
+    getSymbolChoice: () => prefs.get().symbol,
+    setSymbolChoice: (id) => prefs.set({ symbol: id }),
+  });
+  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText });
+
+  function refreshUi() {
+    toolbar.refresh();
+    ctxBar.refresh();
+  }
+  prefs.onChange(() => { layer.update(); refreshUi(); });
+  store.onChange(() => { controller.prune(); layer.update(); });
+  history.onChange(refreshUi);
+  chart.timeScale().subscribeVisibleLogicalRangeChange(() => ctxBar.refresh());
+
+  // ---- crosshair readout: time, open, high, low, close of the candle under the pointer ---------
+  const ohlc = document.createElement("div");
+  ohlc.className = "drw-ohlc"; ohlc.setAttribute("aria-live", "off");
+  wrap.appendChild(ohlc);
+  chart.subscribeCrosshairMove((param) => {
+    if (!enabled() || param.logical === undefined || param.point === undefined) { ohlc.innerHTML = ""; return; }
+    const c = candles[Math.round(param.logical)];
+    if (!c) { ohlc.innerHTML = ""; return; }
+    const ch = c.close - c.open, pct = c.open ? (ch / c.open) * 100 : 0, f = fmtPrice;
+    const cls = ch >= 0 ? "up" : "down";
+    ohlc.innerHTML = `<span>${fmtTime(c.time)}</span><span>O <b>${f(c.open)}</b></span><span>H <b>${f(c.high)}</b></span>` +
+      `<span>L <b>${f(c.low)}</b></span><span>C <b>${f(c.close)}</b></span><span class="${cls}">${ch >= 0 ? "+" : "-"}${f(Math.abs(ch))} (${ch >= 0 ? "+" : "-"}${Math.abs(pct).toFixed(2)}%)</span>`;
+  });
+
+  // ---- keyboard -----------------------------------------------------------------------------------
+  const typing = (e) => !!e.target?.closest?.("input, textarea, select, [contenteditable=true], [contenteditable=''], [role=dialog]");
+  const shortcuts = new Map(allTools().filter((t) => t.shortcut).map((t) => [t.shortcut.code, t]));
+  document.addEventListener("keydown", (e) => {
+    if (typing(e)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === "Escape") {
+      if (toolbar.menuOpen) { toolbar.closeMenu(); return; }
+      if (controller.escape()) e.preventDefault();
+      return;
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && !mod && controller.selected.length) {
+      e.preventDefault(); controller.removeSelected(); return;
+    }
+    if (mod && !e.altKey && e.code === "KeyZ") {
+      const can = e.shiftKey ? history.canRedo : history.canUndo;
+      if (!can) return;                                  // nothing of ours to undo: leave it to the browser
+      e.preventDefault();
+      const label = e.shiftKey ? history.redo() : history.undo();
+      if (label) say(`${e.shiftKey ? "Redo" : "Undo"}: ${label}`, 1500);
+      return;
+    }
+    if (e.ctrlKey && !e.metaKey && e.code === "KeyY" && history.canRedo) {
+      e.preventDefault(); const label = history.redo(); if (label) say(`Redo: ${label}`, 1500); return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.code === "KeyD" && controller.selected.length) {
+      e.preventDefault(); controller.duplicateSelected(); return;
+    }
+    // Alt/Option + letter picks a tool. e.code, because Option+T types "†" on a Mac.
+    if (e.altKey && !mod) {
+      const t = shortcuts.get(e.code);
+      if (t && !!t.shortcut.shift === e.shiftKey) {
+        e.preventDefault();
+        controller.setTool(t.id, t.id === "symbol" ? { symbol: prefs.get().symbol } : {});
+        say(`${t.name}${t.kind === "cursor" ? "" : ": click on the chart to place it. Esc cancels."}`, 1800);
+      }
+    }
+  });
+  window.addEventListener("beforeunload", () => store.flush());
+
+  // ---- keeping up with the page ---------------------------------------------------------------------
+  let lastKind = null, lastKey = "";
+  function sync() {
+    layer.attach(opts.getSeries());
+    const kind = opts.getChartKind();
+    if (kind !== lastKind) {
+      lastKind = kind;
+      if (kind !== "time") { controller.cancel(); controller.select([]); say("Drawings are hidden on Renko and Line Break: their axis counts bricks, not time. They're kept and come back on any other chart type.", 6000); }
+    }
+    layer.update();
+    refreshUi();
+  }
+
+  return {
+    store, history, prefs, controller, layer,
+    /** Full candle history after (re)subscribing. */
+    setSnapshot(list, forming) {
+      candles = []; times = []; volumes = [];
+      for (const c of list) putCandle(c);
+      if (forming) putCandle(forming);
+      controller.prune();
+      sync();
+    },
+    onCandle(c) { putCandle(c); if (layer.series !== opts.getSeries()) sync(); },
+    /** After a chart type, timeframe or instrument change. */
+    refresh() {
+      // A new timeframe or instrument: the candles we hold belong to the old one, so drop them
+      // until the new snapshot arrives (drawings hide for that moment instead of jumping around).
+      const key = JSON.stringify([opts.getTimeframe(), opts.getScope()]);
+      if (key !== lastKey) { lastKey = key; candles = []; times = []; volumes = []; }
+      controller.cancel(); controller.prune(); sync();
+    },
+  };
+}
