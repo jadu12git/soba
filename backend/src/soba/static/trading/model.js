@@ -222,3 +222,39 @@ export function eventMessage(ev) {
       return null;
   }
 }
+
+/**
+ * What happened while the page wasn't listening (after a reconnect or a gap): the events between
+ * the last sequence number the page saw and the new snapshot. Returns the few messages worth
+ * showing (most important first, at most `max`) and how many more there were.
+ */
+export function catchUp(events, max = 3) {
+  const msgs = events.map(eventMessage).filter(Boolean);
+  const rank = (m) => (m.level === "warn" ? 0 : 1);
+  const sorted = msgs.map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([m]) => m);
+  const fills = events.filter((e) => e.type === "execution").length;
+  return { messages: sorted.slice(0, max), more: Math.max(0, sorted.length - max), fills, total: events.length };
+}
+
+/** Label for an account period in the period picker. */
+export function periodLabel(p, currentId) {
+  if (p.id === currentId) return `Period ${p.number} (current)`;
+  const why = p.end_reason ? ` · ${String(p.end_reason).replaceAll("_", " ")}` : "";
+  return `Period ${p.number}${why}`;
+}
+
+/**
+ * SVG path for a balance curve [{sim_t, balance}] scaled into w x h (y grows downwards).
+ * Points are spaced by trade number, not time, so a burst of trades stays readable.
+ * Returns { d, min, max, baseY } where baseY is the y of the starting balance.
+ */
+export function curvePath(curve, w, h, pad = 4) {
+  if (!curve?.length) return { d: "", min: 0, max: 0, baseY: h / 2 };
+  const vals = curve.map((c) => +c.balance);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (max === min) { max += 1; min -= 1; }
+  const x = (i) => pad + (curve.length === 1 ? 0 : (i * (w - 2 * pad)) / (curve.length - 1));
+  const y = (v) => pad + ((max - v) * (h - 2 * pad)) / (max - min);
+  const d = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  return { d, min, max, baseY: y(vals[0]) };
+}

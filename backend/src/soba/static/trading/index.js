@@ -5,6 +5,7 @@
 //   ticket.js       the order ticket (estimates come from the server's preview)
 //   chart-layer.js  position / order lines you can drag, and fill markers
 //   panel.js        the trading panel under the chart
+//   history.js      the Performance tab and the order detail view
 //
 //   import { addTrading } from "/static/trading/index.js";
 //   const trading = addTrading(chart, LC, {
@@ -21,12 +22,15 @@
 //
 // All money comes from the server. If the page and the server ever disagree, the server wins:
 // a missing event (gap in the account's sequence numbers) makes the page fetch a fresh snapshot.
+// After a reconnect or a gap the page also asks for the events it missed (/events?after=) and
+// tells you the important ones ("While you were away: stop loss filled ...").
 
 import { createClient } from "./client.js";
-import { emptyAccount, applySnapshot, noteEvent, eventMessage, describeOrder, fmtMoney } from "./model.js";
+import { emptyAccount, applySnapshot, noteEvent, eventMessage, describeOrder, fmtMoney, catchUp } from "./model.js";
 import { createTicket, esc } from "./ticket.js";
 import { createChartLayer } from "./chart-layer.js";
 import { createPanel } from "./panel.js";
+import { orderDetailHtml } from "./history.js";
 
 const GUIDES = {
   market: "Market order: fills at the next available price (buys at the ask, sells at the bid). The fill can differ from the price you see now.",
@@ -79,6 +83,12 @@ export function addTrading(chart, LC, opts) {
     return back;
   }
   const confirmBox = (text, okLabel, fn) => dialog(`<p>${esc(text)}</p>`, fn, okLabel);
+  function infoBox(html) {
+    const back = dialog(html, () => {}, "Close");
+    back.querySelector(".cancel").remove();
+    back.querySelector(".box").classList.add("wide");
+    return back;
+  }
 
   // ---- pieces ------------------------------------------------------------------------------------
   const learning = () => {
@@ -107,18 +117,39 @@ export function addTrading(chart, LC, opts) {
     confirm: confirmBox,
     action: (act, id) => action(act, id),
     closeAll: async () => { await client.closeAll(accountId()); say("Close orders sent for all positions."); },
-    reset: async () => {
-      const snap = await client.reset(accountId(), {});
-      st = applySnapshot(st, snap); layer.setExecutions([]); panel.historyChanged(); renderAll();
-      say("Practice account reset. Your earlier trades are kept in the archived period.");
-    },
-    downloadCsv: async () => {
-      const r = await fetch(`/v1/accounts/${accountId()}/trades.csv?period=${encodeURIComponent(st.account?.period_id ?? "")}`, { headers: { Authorization: `Bearer ${client.token}` } });
+    resetDialog: () => resetDialog(),
+    orderDetail: (id) => orderDetail(id),
+    downloadCsv: async (period) => {
+      const r = await fetch(`/v1/accounts/${accountId()}/trades.csv?period=${encodeURIComponent(period || st.account?.period_id || "")}`, { headers: { Authorization: `Bearer ${client.token}` } });
       const blob = await r.blob();
       const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `soba-trades-${accountId()}.csv` });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
   });
+
+  // ---- reset and order detail ----------------------------------------------------------------
+  const LEVERAGES = [1, 2, 5, 10, 20, 50, 100];   // the server's choices (broker/service.py)
+  function resetDialog() {
+    const a = st.account;
+    if (!a) return;
+    dialog(`<h3>Reset practice account</h3>
+      <p>Open positions close at the latest price, pending orders are cancelled, and you start a new period with fresh virtual money. Your old trades stay in the history (pick the period in the panel).</p>
+      <label>Starting balance (${esc(a.currency ?? "USD")}) <input name="bal" value="${esc(String(+a.initial_balance))}" inputmode="decimal"></label>
+      <label>Leverage <select name="lev">${LEVERAGES.map((l) => `<option value="${l}"${l === +a.leverage ? " selected" : ""}>1:${l}</option>`).join("")}</select></label>
+      <p class="hint">Between 100 and 10,000,000. Higher leverage needs less margin per trade, so losses can grow faster.</p>`, async (box) => {
+      const bal = box.querySelector("[name=bal]").value.trim().replaceAll(",", "");
+      const lev = +box.querySelector("[name=lev]").value;
+      const snap = await client.reset(accountId(), { initial_balance: bal, leverage: lev });
+      st = applySnapshot(st, snap); layer.setExecutions([]); panel.periodsChanged(); renderAll();
+      say("Practice account reset. Your earlier trades are kept in the archived period.");
+    }, "Reset");
+  }
+  async function orderDetail(id) {
+    const aid = accountId();
+    if (!aid) return;
+    try { infoBox(orderDetailHtml(await client.req("GET", `/v1/accounts/${aid}/orders/${encodeURIComponent(id)}`))); }
+    catch (e) { say(e.message, "warn"); }
+  }
 
   // ---- Buy / Sell on the chart ---------------------------------------------------------------
   const quick = document.createElement("div");
@@ -239,7 +270,20 @@ export function addTrading(chart, LC, opts) {
   async function resync() {
     const aid = accountId();
     if (!aid) return;
-    try { st = applySnapshot(st, await client.snapshot(aid)); renderAll(); } catch { /* the next event or reconnect fixes it */ }
+    const before = st.eventSeq;
+    try { st = applySnapshot(st, await client.snapshot(aid)); renderAll(); } catch { return; /* the next event or reconnect fixes it */ }
+    caughtUp(aid, before, st.eventSeq);
+  }
+  // Tell the user what happened between `from` and `to` (events the page never received).
+  async function caughtUp(aid, from, to) {
+    if (!from || to <= from || !client.prefs.notify) return;
+    try {
+      const { events } = await client.list(aid, "events", `?after=${from}&limit=200`);
+      const r = catchUp(events.filter((e) => e.seq <= to));
+      for (const m of r.messages) say(`While you were away: ${m.text}`, m.level);
+      if (r.more) say(`…and ${r.more} more. See Order history and Fills.`);
+      if (r.fills) { loadExecutions(); panel.historyChanged(); }
+    } catch { /* the snapshot is already correct; this is only a notice */ }
   }
   async function loadExecutions() {
     const aid = accountId();
@@ -269,6 +313,14 @@ export function addTrading(chart, LC, opts) {
     if (inst && document.activeElement !== qtyIn) qtyIn.value = client.prefs.quickQty?.[symbol()] ?? inst.min_quantity;
   }
 
+  // ---- other tabs: settings changed there apply here too ---------------------------------------
+  window.addEventListener("storage", (e) => {
+    if (e.key !== "soba.trading.v1") return;
+    client.reload?.();
+    oc.checked = !!client.prefs.oneClick;
+    renderAll();
+  });
+
   // ---- keyboard: Shift+B buy ticket, Shift+S sell ticket ------------------------------------------
   window.addEventListener("keydown", (e) => {
     if (!e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -283,7 +335,11 @@ export function addTrading(chart, LC, opts) {
     /** Returns true if the message belonged to trading. */
     onMessage(m) {
       if (!subId || m.id !== subId) return false;
-      if (m.type === "snapshot") { st = applySnapshot(st, m); renderAll(); }
+      if (m.type === "snapshot") {
+        const before = st.account?.id === m.account?.id ? st.eventSeq : 0;
+        st = applySnapshot(st, m); renderAll();
+        caughtUp(accountId(), before, st.eventSeq);   // after a reconnect: what did we miss?
+      }
       else if (m.type === "account_event") onEvent(m.event);
       else if (m.type === "account") {
         // A live summary: authoritative positions, orders and numbers.
@@ -379,6 +435,27 @@ const CSS = `
 .trd-modal label{display:flex;flex-direction:column;gap:2px}
 .trd-modal .btns{display:flex;justify-content:flex-end;gap:8px}.trd-modal .ok{background:#ff7a1a;color:#1b1b1b;border-color:#ff7a1a;font-weight:600}
 .trd-modal .err{color:#ff8a80}
+.trd-modal select{background:#0f1115;color:#e6e8eb;border:1px solid #2e3442;border-radius:5px;padding:5px 7px;font:inherit}
+.trd-modal .box.wide{max-width:min(620px,94vw);max-height:86vh;overflow:auto}
+.trd-modal h4{margin:6px 0 0;font-size:13px;color:#c9ced6}
+.trd-modal dl.detail{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px;margin:0}
+.trd-modal dl.detail dt{color:#8b93a1;font-size:11px}.trd-modal dl.detail dd{margin:0}
+.trd-modal ol.steps{margin:0;padding-left:18px}.trd-modal ol.steps .t{color:#8b93a1;font-variant-numeric:tabular-nums}
+.trd-modal table{border-collapse:collapse;font-size:12px}.trd-modal th,.trd-modal td{padding:3px 8px;text-align:left;border-bottom:1px solid #252a35}
+.trd-modal .note{color:#8b93a1;font-size:12px}
+.trd-panel button.link{background:none;border:0;padding:0;color:#ffa25c;text-decoration:underline;cursor:pointer;font:inherit}
+.trd-panel .period{background:#0f1115;color:#e6e8eb;border:1px solid #2e3442;border-radius:5px;padding:3px 6px;font:inherit}
+.trd-panel .archived{margin:0 0 6px;padding:5px 8px;border-radius:6px;background:rgba(255,122,26,.12);color:#ffc69c}
+.trd-panel .perf{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-start;padding:8px 12px}
+.trd-panel .perf .curve{margin:0;display:flex;flex-direction:column;gap:2px}
+.trd-panel .perf .curve svg{background:#12151b;border:1px solid #252a35;border-radius:6px;max-width:100%;height:auto}
+.trd-panel .perf .curve path{fill:none;stroke-width:1.6}.trd-panel .perf .curve path.up{stroke:#26a69a}.trd-panel .perf .curve path.down{stroke:#ef5350}
+.trd-panel .perf .curve .base{stroke:#ff7a1a;stroke-dasharray:3 3;stroke-width:1;opacity:.7}
+.trd-panel .perf figcaption{color:#8b93a1;font-size:11px}
+.trd-panel .perf .summary{flex:1 1 420px;margin:0}
+.trd-panel .perf .split{display:flex;gap:18px;flex-wrap:wrap}.trd-panel .perf h4{margin:0 0 4px;font-size:12px;color:#c9ced6}
+.trd-panel .perf ul.exits{margin:0;padding-left:16px}
+.trd-panel .perf .note{flex-basis:100%;margin:0;color:#8b93a1;font-size:11px}
 .trd-panel{--h:240px;height:var(--h);display:flex;flex-direction:column;background:#171a21;border-top:1px solid #2e3442;min-height:0;position:relative}
 .trd-panel.collapsed{height:auto}.trd-panel.collapsed .body{display:none}
 .trd-panel .grip{position:absolute;top:-4px;left:0;right:0;height:8px;cursor:ns-resize;z-index:2}

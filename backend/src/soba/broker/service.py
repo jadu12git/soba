@@ -67,11 +67,13 @@ from soba.broker.models import (
 )
 from soba.broker.quotes import Quote, QuoteService
 from soba.broker.requests import ModifyRequest, OrderRequest, ProtectionRequest, TrailingRequest
+from soba.broker.stats import performance as compute_performance
 from soba.broker.store import Store
 from soba.broker.views import (
     execution_json,
     ledger_json,
     order_json,
+    performance_json,
     position_json,
     trade_json,
 )
@@ -2302,13 +2304,17 @@ class Broker:
         return out
 
     def order_detail(self, user_id: str, account_id: str, order_id: str) -> dict[str, Any]:
+        """One order with its state history and its fills."""
         st = self._owned(user_id, account_id)
-        for o in self.store.orders(account_id, None, 100_000):
-            if o.id == order_id:
-                return order_json(o, self._inst(st, o.symbol)) | {
-                    "history": self.store.order_events(order_id)
-                }
-        raise not_found("order")
+        o = self.store.order(account_id, order_id)
+        if o is None:
+            raise not_found("order")
+        inst = self._inst(st, o.symbol)
+        fills = self.store.executions(account_id, None, 1000, 0, order_id=order_id)
+        return order_json(o, inst) | {
+            "history": self.store.order_events(order_id),
+            "fills": [execution_json(e, inst) for e in reversed(fills)],
+        }
 
     def executions(
         self, user_id: str, account_id: str, period: str | None, limit: int, offset: int
@@ -2345,6 +2351,16 @@ class Broker:
     def periods(self, user_id: str, account_id: str) -> list[dict[str, Any]]:
         self._owned(user_id, account_id)
         return self.store.periods(account_id)
+
+    def performance(self, user_id: str, account_id: str, period: str | None) -> dict[str, Any]:
+        """Performance of one account period (the current one when ``period`` is None)."""
+        st = self._owned(user_id, account_id)
+        pid = period or st.account.period_id
+        row = next((r for r in self.store.periods(account_id) if r["id"] == pid), None)
+        if row is None:
+            raise not_found("period")
+        trades = self.store.trades(account_id, pid, 1_000_000)
+        return performance_json(compute_performance(trades, money.dec(row["initial_balance"])), row)
 
     def reconcile(self, user_id: str, account_id: str) -> dict[str, Any]:
         """Rebuild the balance from the ledger and compare with the live account."""

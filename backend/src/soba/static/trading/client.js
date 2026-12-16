@@ -91,6 +91,8 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     get token() { return saved.token; },
     get prefs() { return saved.prefs; },
     setPrefs(p) { Object.assign(saved.prefs, p); save(); },
+    /** Read storage again (another tab changed it). */
+    reload() { Object.assign(saved, loadSaved(storage)); },
     accountFor: (market) => saved.accounts[market] ?? null,
     ensureToken, ensureAccount, req,
     preview: (aid, body) => req("POST", `/v1/accounts/${aid}/orders/preview`, body),
