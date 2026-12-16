@@ -281,6 +281,7 @@ The page only shows what the server says. It never computes fills, balances or P
 | `model.js` | pure helpers: formatting, account state from snapshot + events (gap detection), chart lines, fill markers, table sort/filter, notification text |
 | `client.js` | REST client: guest token (renewed on 401), one account per market, idempotency keys, saved prefs (`soba.trading.v1`) |
 | `ticket.js` | order ticket: side, type, quantity or risk-based size, limit/stop, SL/TP, trailing, time in force; the estimates come from `/orders/preview` |
+| `order-pills.js` | the labels on the trading lines: qty, $ result, drag handle and a (–) button to remove / cancel / close |
 | `chart-layer.js` | price lines for the position, SL, TP and pending orders; fill markers; drag a line to ask the server to move it (a rejected move snaps back with the reason) |
 | `panel.js` | bottom panel: account, positions, orders, trades, history, fills, ledger; resize, collapse, search, sort, CSV, close/half/break-even/protect/modify/cancel, close all, reset |
 | `history.js` | the Performance tab (statistics + balance curve) and the order detail view (every state, every fill) |
@@ -288,15 +289,29 @@ The page only shows what the server says. It never computes fills, balances or P
 | `coach.js` | Learning Assist: pre-trade review, post-trade review, trade journal, practice risk rules form |
 | `index.js` | wires it into the page: quick Buy/Sell bar, opt-in one-click trading (with a warning), toasts, account WebSocket channel, resync on a sequence gap, Shift+B / Shift+S |
 
-**Chart orders.** While the order ticket is open, its entry (for limit and stop orders), stop
-loss and take profit are drawn as dotted lines on the chart. Drag them to set the prices; nothing
-is sent until you press the ticket's button. The SL line shows the money you'd lose (and the % of
-equity), the TP line the money you'd make (and the reward:risk), both from the server's preview of
-that exact order, after commissions. Buy/Sell on the chart opens the ticket with a starting SL and
-TP to drag (stop at max(20 spreads, 0.3%), target at twice that; pref `chartBrackets`), and "Set
-SL/TP on chart" in the ticket does the same. Once you hold a position, its SL/TP lines show
-`pnl_at_stop_loss` / `pnl_at_take_profit` from the server: the result of closing the whole
-position there, after the exit commission.
+**Chart orders.** While the order ticket is open, its entry, stop loss and take profit are drawn
+as dotted lines on the chart, each with a **pill** on it (`order-pills.js`), TradingView style:
+
+* Entry: `(–) [Buy] [1 | Market]`. A market order's entry sits at the current ask (buy) or bid
+  (sell) and follows it; a limit or stop entry sits at its price and can be dragged.
+* Stop loss: `(–) [⋮⋮ SL 1 | -$43.00 0.43% of equity]`. Take profit:
+  `(–) [⋮⋮ TP 1 | +$73.00 1.70R]`. The money is the server's preview of that exact order, after
+  commissions. Drag the ⋮⋮ part (or the line) to move it; nothing is sent until you press the
+  ticket's button. (–) removes it (on the entry pill: closes the ticket).
+* **Sides**: a buy's target is above the entry and its stop below; a sell is the other way round.
+  A drag can't cross the entry (it stops one tick before it), and switching Buy/Sell or changing
+  the entry flips a bracket that ended up on the wrong side.
+* **Starting distance**: Buy/Sell on the chart opens the ticket with a stop 1.5x the typical bar
+  range of the chart you're looking at (never less than 3 spreads or 5 ticks) and a target twice
+  as far (pref `chartBrackets`). A new ticket starts with no old SL/TP left over.
+* Open positions, their SL/TP and pending orders get pills too: `(–)` closes the position (after a
+  confirm), removes the SL or TP, or cancels the order. Their SL/TP money is
+  `pnl_at_stop_loss` / `pnl_at_take_profit` from the server: the result of closing the whole
+  position there, after the exit commission.
+* Pills never cover the Buy/Sell bar: one at the same height moves left of it, and so do pills
+  that would overlap each other.
+* The chart no longer draws bid and ask lines: candles are the mid price, and the bid/ask are in
+  the header, the Buy/Sell bar and the ticket.
 
 History tabs show the current account period by default. After a reset, the period box lets you
 open an earlier one (read only). Clicking an order number opens its detail. Reset asks for a new

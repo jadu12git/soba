@@ -132,7 +132,7 @@ test("Renko bricks use evenly spaced positions, and provisional bricks can disap
   assert.deepEqual(s.data.map((p) => [p.time, p.open, p.close]), [[1, 100, 101], [2, 101, 102], [3, 102, 103]]);
 });
 
-test("bid/ask lines move to the new series when the chart type changes", () => {
+test("no bid/ask lines on the chart (the price axis stays clean), but the quote is kept", () => {
   const chart = fakeChart();
   const view = createChartSeries(chart, LC, { type: "candles" });
   view.setSnapshot(history(5), null);
@@ -140,7 +140,8 @@ test("bid/ask lines move to the new series when the chart type changes", () => {
   view.setType("line");
   view.setQuote(104.5, 105.5);
   const lines = priceSeries(chart).lines;
-  assert.deepEqual(lines.map((l) => [l.title, l.price]), [["bid", 104.5], ["ask", 105.5]]);
+  assert.deepEqual(lines, []);
+  assert.deepEqual(view.quote, { bid: 104.5, ask: 105.5 });
 });
 
 test("empty and single-candle data", () => {
