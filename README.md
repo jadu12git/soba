@@ -183,12 +183,21 @@ soba/
         engine.js         candles in, indicator values out (shares the chart's candle messages)
         state.js          applied indicators, panes, favorites, templates (saved in the browser)
         renderer.js, library-panel.js, settings-dialog.js, index.js   drawing and dialogs
+      static/drawings/    the drawing toolbar on the left of the chart and everything you draw
+        coords.js         time + price <-> screen pixels (drawings never store pixels)
+        geometry.js       line, channel, measurement and magnet maths
+        registry.js       the tool list and toolbar groups; tools-*.js define the tools
+        store.js, prefs.js  drawings, undo / redo and preferences (saved in the browser)
+        layer.js          paints drawings inside the chart (a Lightweight Charts primitive)
+        controller.js     clicks and drags -> drawings; selecting, moving, reshaping
+        toolbar.js, context-toolbar.js, index.js   the toolbars and wiring
     tests/js/             JavaScript tests for static/ (run with node --test)
     tests/                pytest tests, one file per module
 ```
 
 The indicator roadmap (what is built in each stage and what is blocked) is in
-[`docs/indicators/PLAN.md`](docs/indicators/PLAN.md).
+[`docs/indicators/PLAN.md`](docs/indicators/PLAN.md). The drawing tools roadmap is in
+[`docs/drawings/PLAN.md`](docs/drawings/PLAN.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >

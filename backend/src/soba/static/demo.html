@@ -17,7 +17,9 @@
   .quote span { color:var(--muted); font-size:11px; text-transform:uppercase; }
   /* The chart and its floating controls share one box (position:relative), so the controls can sit
      on top of the chart. The controls themselves live in chart-view-controls.js. */
-  .chart-wrap { position:relative; flex:1; min-height:300px; }
+  .workspace { flex:1; display:flex; min-height:300px; }   /* drawing toolbar on the left, chart on the right */
+  #draw-toolbar { display:flex; }
+  .chart-wrap { position:relative; flex:1; min-width:0; }
   #chart { position:absolute; inset:0; }
   footer { padding:6px 14px; color:var(--muted); font-size:12px; background:var(--panel); display:flex; gap:18px; flex-wrap:wrap; }
 </style>
@@ -36,8 +38,11 @@
     <div><span>Spread</span><b id="spread">-</b></div>
   </div>
 </header>
-<div class="chart-wrap">
-  <div id="chart"></div>
+<div class="workspace">
+  <div id="draw-toolbar"></div>
+  <div class="chart-wrap">
+    <div id="chart"></div>
+  </div>
 </div>
 <footer>
   <div id="status">Connecting…</div>
@@ -53,9 +58,10 @@ import { addChartTypePicker } from "/static/chart-type-picker.js";
 import { createChartSeries } from "/static/chart-series.js";
 import { getChartType } from "/static/chart-types.js";
 import { addIndicators } from "/static/indicators/index.js";
+import { addDrawings } from "/static/drawings/index.js";
 
 const LC = LightweightCharts;
-const state = { market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, quoteSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{} };
+const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, quoteSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{} };
 const $ = (id) => document.getElementById(id);
 
 const chart = LC.createChart($("chart"), {
@@ -72,7 +78,7 @@ const chart = LC.createChart($("chart"), {
 const tickSize = () => +(state.instruments[state.symbol]?.tick_size ?? 0.01);
 let view = null;
 const typePicker = addChartTypePicker($("ct-picker"), {
-  onChange: (type, options) => { view.setType(type, options); syncOrderFlow(); indicators.refresh(); },
+  onChange: (type, options) => { view.setType(type, options); syncOrderFlow(); indicators.refresh(); drawings.refresh(); },
   getInfo: () => view?.info ?? "",
   tickSize,
 });
@@ -86,6 +92,20 @@ const indicators = addIndicators(chart, LC, {
   wrap: document.querySelector(".chart-wrap"),
   getTimeframe: () => state.tf,
   getChartKind: () => getChartType(view.type)?.kind ?? "time",
+});
+
+// Drawing tools (the toolbar on the left, and everything you draw) live in static/drawings/.
+// Like indicators, they only read the candle messages passed along below. Drawings are saved per
+// market, per market instance (its seed commitment) and per instrument, so they never show up on
+// another instrument or on a regenerated market's different price history.
+const drawings = addDrawings(chart, {
+  toolbar: $("draw-toolbar"),
+  wrap: document.querySelector(".chart-wrap"),
+  getSeries: () => view.series,
+  getScope: () => (state.market && state.symbol ? { workspace: "default", market: state.market, instance: state.markets[state.market]?.seed_commitment ?? "", symbol: state.symbol } : null),
+  getTimeframe: () => state.tf,
+  getChartKind: () => getChartType(view.type)?.kind ?? "time",
+  getInstrument: () => { const i = state.instruments[state.symbol]; return { tickSize: +(i?.tick_size ?? 0.01), precision: i?.precision ?? 2 }; },
 });
 
 async function getJSON(path) {
@@ -109,6 +129,7 @@ function subscribe() {
   send({ op:"subscribe", channel:"quotes", id: state.quoteSub, market: state.market, symbol: state.symbol });
   view.setTimeframe(state.tf);
   indicators.refresh();
+  drawings.refresh();
   syncOrderFlow(true);
 }
 
@@ -136,6 +157,7 @@ function onMessage(ev) {
   if (m.type === "snapshot" && m.channel === "candles" && m.id === state.candleSub) {
     view.setSnapshot(m.candles, m.forming);
     indicators.setSnapshot(m.candles, m.forming);
+    drawings.setSnapshot(m.candles, m.forming);
   } else if (m.type === "snapshot" && m.channel === "orderflow" && m.id === state.flowSub) {
     view.setOrderFlow(m);
   } else if (m.type === "orderflow" && m.id === state.flowSub) {
@@ -143,6 +165,7 @@ function onMessage(ev) {
   } else if (m.type === "candle" && m.id === state.candleSub) {
     view.onCandle(m.candle, m.final);
     indicators.onCandle(m.candle, m.final);
+    drawings.onCandle(m.candle, m.final);
     $("simtime").textContent = "Simulated time " + new Date(m.candle.t).toISOString().replace("T"," ").slice(0,16) + " UTC";
     $("seqinfo").textContent = "seq " + m.seq + (m.final ? " (candle closed)" : "");
   } else if ((m.type === "quote" || (m.type === "snapshot" && m.channel === "quotes")) && m.id === state.quoteSub && m.quote) {
@@ -190,7 +213,7 @@ async function init() {
   addTimeframePicker($("tf-picker"), { value: state.tf, onChange: (tf) => { state.tf = tf; subscribe(); } });
   const markets = (await getJSON("/v1/markets")).markets;
   const msel = $("market");
-  for (const m of markets) msel.add(new Option(`${m.name}`, m.id));
+  for (const m of markets) { state.markets[m.id] = m; msel.add(new Option(`${m.name}`, m.id)); }
   state.market = markets[0].id;
   await loadInstruments();
   msel.onchange = async () => { state.market = msel.value; await loadInstruments(); subscribe(); };
