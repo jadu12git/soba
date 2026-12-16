@@ -14,11 +14,14 @@ import json
 import logging
 from collections import deque
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
+from soba.broker.auth import Identity
+from soba.broker.service import AccountEvent, AccountSnapshot, Broker, account_topic
 from soba.config import Settings
 from soba.core.prices import PriceFormat
 from soba.market.candles import Timeframe
@@ -34,6 +37,7 @@ from soba.market.runtime import (
 from soba.streaming.hub import Hub, Mailbox, Topic
 from soba.streaming.protocol import (
     Ping,
+    SubscribeAccount,
     SubscribeCandles,
     SubscribeOrderFlow,
     SubscribeQuotes,
@@ -69,9 +73,17 @@ def _dumps(obj: dict[str, Any]) -> str:
 
 class StreamConnection:
     def __init__(
-        self, ws: WebSocket, registry: MarketRegistry, hub: Hub, settings: Settings
+        self,
+        ws: WebSocket,
+        registry: MarketRegistry,
+        hub: Hub,
+        settings: Settings,
+        broker: Broker | None = None,
+        identity: Identity | None = None,
     ) -> None:
         self.ws = ws
+        self.broker = broker
+        self.identity = identity
         self.registry = registry
         self.hub = hub
         self.settings = settings
@@ -126,7 +138,13 @@ class StreamConnection:
             self._handle(msg)
 
     def _handle(
-        self, msg: SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow | Unsubscribe | Ping
+        self,
+        msg: SubscribeCandles
+        | SubscribeQuotes
+        | SubscribeOrderFlow
+        | SubscribeAccount
+        | Unsubscribe
+        | Ping,
     ) -> None:
         if isinstance(msg, Ping):
             self._send_control({"type": "pong", "server_time": wall_ms()})
@@ -137,8 +155,48 @@ class StreamConnection:
                 return
             self._hub_unsubscribe(sub)
             self._send_control({"type": "unsubscribed", "id": msg.id})
+        elif isinstance(msg, SubscribeAccount):
+            self._subscribe_account(msg)
         else:
             self._subscribe(msg)
+
+    def _subscribe_account(self, msg: SubscribeAccount) -> None:
+        """Account channel: a full authoritative snapshot, then live events and summaries.
+
+        Every trading event carries the account's own gap-free ``event_seq``. After a
+        reconnect, subscribe again: the new snapshot is the truth, and REST
+        /v1/accounts/{id}/events?after=<last seq> fills in what happened while away.
+        """
+        if msg.id in self.subs:
+            self._error(msg.id, "duplicate_id", "subscription id already in use")
+            return
+        if len(self.subs) >= self.settings.max_subscriptions:
+            self._error(msg.id, "too_many_subscriptions", "subscription limit reached")
+            return
+        if self.broker is None or self.identity is None:
+            self._error(msg.id, "unavailable", "trading is not available on this server")
+            return
+        user = self.identity.user_for(msg.token)
+        if user is None:
+            self._error(msg.id, "unauthorized", "invalid token")
+            return
+        st = self.broker.accounts.get(msg.account)
+        if st is None or st.account.user_id != user:
+            self._error(msg.id, "not_found", "account not found")
+            return
+        mailbox = Mailbox(self.wake.set, self.settings.max_pending_finals)
+        topic = account_topic(msg.account)
+        with self.broker.lock:  # no event can slip between the snapshot and the subscription
+            self.hub.subscribe(topic, mailbox)
+            snap = self.broker.snapshot_state(st)
+        sub = _Subscription(
+            msg.id, st.account.market_id, topic, mailbox, PriceFormat(Decimal("1"), 1, 0)
+        )
+        self.subs[msg.id] = sub
+        self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
+        self._send_control(
+            {"type": "snapshot", "id": msg.id, "seq": 0, "channel": "account", **snap}
+        )
 
     def _subscribe(self, msg: SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow) -> None:
         if msg.id in self.subs:
@@ -297,6 +355,10 @@ class StreamConnection:
                 "final": item.final,
                 "candle": candle_json(item.candle, sub.fmt),
             }
+        if isinstance(item, AccountEvent):
+            return {"type": "account_event", "id": sub.id, "seq": sub.seq + 1, "event": item.event}
+        if isinstance(item, AccountSnapshot):
+            return {"type": "account", "id": sub.id, "seq": sub.seq + 1, **item.data}
         if isinstance(item, QuoteUpdate):
             return {
                 "type": "quote",

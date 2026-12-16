@@ -14,7 +14,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from soba import __version__
+from soba.api import broker as broker_api
 from soba.api import markets, problems
+from soba.broker.auth import Identity, RateLimiter
+from soba.broker.market_adapter import RuntimeMarket
+from soba.broker.service import Broker
+from soba.broker.store import Store
 from soba.config import Settings
 from soba.market.candles import Timeframe
 from soba.market.clock import SimClock, wall_ms
@@ -76,6 +81,10 @@ def create_app(
     settings = settings or Settings.from_env()
     hub = Hub()
     registry = build_registry(settings, hub, wall)
+    store = Store(settings.broker_db)
+    broker = Broker(store, [RuntimeMarket(rt) for rt in registry], hub, wall)
+    for rt in registry:
+        rt.add_tick_listener(broker.on_ticks)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -85,6 +94,7 @@ def create_app(
         yield
         for rt in registry:
             await rt.stop()
+        broker.save_marks()
 
     app = FastAPI(
         title="Soba API (simulated markets)",
@@ -95,19 +105,23 @@ def create_app(
     app.state.settings = settings
     app.state.registry = registry
     app.state.hub = hub
+    app.state.broker = broker
+    app.state.identity = Identity(store, wall)
+    app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(settings.cors_origins),
-            allow_methods=["GET"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["*"],
         )
     app.include_router(markets.router)
+    app.include_router(broker_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:
-        await StreamConnection(ws, registry, hub, settings).serve()
+        await StreamConnection(ws, registry, hub, settings, broker, app.state.identity).serve()
 
     # Serve files in soba/static/ (like chart-view-controls.js) at /static/<name>.
     #

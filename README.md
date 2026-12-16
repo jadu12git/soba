@@ -172,6 +172,16 @@ soba/
         hub.py            pub/sub with coalescing mailboxes
         protocol.py       message shapes
         gateway.py        the /v1/stream WebSocket endpoint
+      broker/             the simulated brokerage (virtual money only)
+        money.py          rounding rules for money and quantities (Decimal, never float)
+        instruments.py    trading specs: units, tick value, margin, currency
+        quotes.py         latest bid / ask per instrument from the market's ticks
+        models.py         orders, fills, positions, trades, ledger entries; the order state machine
+        calc.py           P&L, commission, margin and risk-sizing formulas (pure, tested by hand)
+        service.py        accounts, orders, execution, positions, margin calls, liquidation, ledger
+        store.py          SQLite tables and constraints (one transaction per operation)
+        auth.py           guest sign-in tokens and rate limiting
+      api/broker.py       REST brokerage endpoints (/v1/accounts/...)
       api/markets.py      REST market-data endpoints
       api/problems.py     standard JSON error responses
       static/demo.html    live demo chart (TradingView Lightweight Charts)
@@ -212,7 +222,9 @@ The indicator roadmap (what is built in each stage and what is blocked) is in
 [`docs/indicators/PLAN.md`](docs/indicators/PLAN.md), and the exact rules of the market structure
 indicators (swings, BOS/CHoCH, fair value gaps, order blocks...) are in
 [`docs/indicators/STRUCTURE.md`](docs/indicators/STRUCTURE.md). The drawing tools roadmap is in
-[`docs/drawings/PLAN.md`](docs/drawings/PLAN.md).
+[`docs/drawings/PLAN.md`](docs/drawings/PLAN.md). The broker and execution engine (every
+trading rule: fills, margin, liquidation, the ledger) is described in
+[`docs/broker/PLAN.md`](docs/broker/PLAN.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >
@@ -241,6 +253,7 @@ passes CI.
 | `SOBA_MAX_SUBSCRIPTIONS` | 50 | Per WebSocket connection |
 | `SOBA_ENGINE_INTERVAL_MS` | 50 | How often each market catches up to its clock |
 | `SOBA_CORS_ORIGINS` | none | Comma-separated origins allowed to call the REST API |
+| `SOBA_BROKER_DB` | `data/soba-broker.db` | SQLite file with accounts, orders and the ledger (relative to `backend/`) |
 
 ## How the engine works
 

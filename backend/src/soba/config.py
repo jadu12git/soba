@@ -43,6 +43,8 @@ class Settings:
     engine_interval_ms: int = 50
     autostart: bool = True
     cors_origins: tuple[str, ...] = field(default_factory=tuple)
+    # Brokerage database (SQLite file). ":memory:" keeps nothing between runs (tests).
+    broker_db: str = ":memory:"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -69,6 +71,7 @@ class Settings:
             max_subscriptions=_int("SOBA_MAX_SUBSCRIPTIONS", 50),
             engine_interval_ms=_int("SOBA_ENGINE_INTERVAL_MS", 50),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+            broker_db=os.environ.get("SOBA_BROKER_DB", "data/soba-broker.db"),
         )
 
 
