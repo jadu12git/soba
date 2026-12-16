@@ -17,6 +17,7 @@
 //     settings:  { extendLeft, extendRight, text, showStats, … }   tool-specific options
 //     name:      ""                    optional name (Object Tree, later stage)
 //     visible, locked, z, group, created, modified
+//     tfs:       null or ["1h", "4h"]  the timeframes it shows on (null = every timeframe)
 //   }
 //
 // Saved under the localStorage key soba.drawings.v1. Until Soba has accounts (roadmap Phase 3)
@@ -77,6 +78,8 @@ export function validateDrawing(raw) {
     locked: d.locked === true,
     z: finite(d.z) ? d.z : 0,
     group: str(d.group, 64) ? d.group : null,
+    // Timeframes it shows on (null = all). Added in stage 5; older drawings simply have none.
+    tfs: Array.isArray(d.tfs) ? d.tfs.filter((x) => str(x, 8)).slice(0, 20) : null,
     created: finite(d.created) ? d.created : 0,
     modified: finite(d.modified) ? d.modified : 0,
   };

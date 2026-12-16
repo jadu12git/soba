@@ -94,7 +94,7 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
     const locked = list.every((x) => x.locked);
     const isText = d.type === "text";
 
-    if (tool.fields && list.length === 1) bar.appendChild(button(svg(ICON.gear), "Settings", () => openSettings(d.id)));
+    if (list.length === 1) bar.appendChild(button(svg(ICON.gear), "Settings", () => openSettings(d.id)));
     // Color
     if (!caps.noStyle && !caps.noColor) bar.appendChild(button(`<span class="sw" style="background:${esc(d.style.color)}"></span>`, isText ? "Text color" : "Color", (b) => openPop(b, (p) => {
       for (const c of PALETTE) {

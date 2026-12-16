@@ -10,6 +10,11 @@
 //   controller.js       clicks and drags -> drawings; selection, moving, reshaping
 //   toolbar.js          the vertical toolbar and its menus
 //   context-toolbar.js  the floating bar above a selected drawing
+//   settings-panel.js   a drawing's settings: its options, style, exact points, timeframes
+//   object-tree.js      every drawing on the chart: rename, hide, lock, group, reorder
+//   favorites-bar.js    your starred tools, at the top left of the chart
+//   shortcuts-dialog.js the shortcut list (press ?), where you can change tool shortcuts
+//   manage.js           the maths behind those (layer order, timeframes, shortcut conflicts)
 //
 //   import { addDrawings } from "/static/drawings/index.js";
 //   const drawings = addDrawings(chart, {
@@ -40,6 +45,10 @@ import "./tools-patterns.js";
 import "./tools-shapes.js";
 import "./tools-notes.js";
 import { createSettingsPanel } from "./settings-panel.js";
+import { createObjectTree } from "./object-tree.js";
+import { createFavoritesBar } from "./favorites-bar.js";
+import { createShortcutsDialog } from "./shortcuts-dialog.js";
+import { effectiveShortcuts } from "./manage.js";
 import { tradingSpec } from "./risk.js";
 import { getTool, allTools } from "./registry.js";
 import { createCoords } from "./coords.js";
@@ -47,7 +56,7 @@ import { createDrawingStore, createHistory } from "./store.js";
 import { createPrefs } from "./prefs.js";
 import { createDrawingLayer } from "./layer.js";
 import { createController } from "./controller.js";
-import { createToolbar, MOD } from "./toolbar.js";
+import { createToolbar, MOD, shortcutLabel } from "./toolbar.js";
 import { createContextToolbar } from "./context-toolbar.js";
 
 export const TF_SECONDS = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 };
@@ -127,6 +136,7 @@ export function addDrawings(chart, opts) {
     getBars: bars,
     getTick: () => inst().tickSize,
     isEnabled: enabled,
+    getTimeframe: () => opts.getTimeframe(),
     onState: (msg) => { if (typeof msg === "string") say(msg); refreshUi(); },
   });
 
@@ -190,21 +200,36 @@ export function addDrawings(chart, opts) {
     const n = controller.remove(ids, what === "instrument" ? `Remove all drawings on ${sc.symbol}` : "Remove all drawings");
     say(`${n} drawing${n === 1 ? "" : "s"} removed. ${MOD}Z brings ${n === 1 ? "it" : "them"} back.`, 4000);
   }
+  // Shortcuts: each tool's default, unless you changed it (keyboard shortcuts dialog).
+  const shortcutMap = () => effectiveShortcuts(allTools(), prefs.get().shortcuts);
+  const shortcutOf = (id) => shortcutMap().get(id) ?? null;
+  let tree = null, keysDialog = null;
   const toolbar = createToolbar(opts.toolbar, {
-    controller, prefs, counts, onRemove: removeWhat,
+    controller, prefs, counts, onRemove: removeWhat, shortcutOf,
+    onObjectTree: () => { tree.toggle(); refreshUi(); },
+    onShortcuts: () => keysDialog.toggle(),
+    isTreeOpen: () => !!tree?.isOpen,
     getSymbolChoice: () => prefs.get().symbol,
     setSymbolChoice: (id) => prefs.set({ symbol: id }),
   });
-  const settingsPanel = createSettingsPanel(wrap, { controller, store, prefs, getApi });
+  const settingsPanel = createSettingsPanel(wrap, { controller, store, prefs, getApi, getTimeframe: () => opts.getTimeframe() });
+  tree = createObjectTree(wrap, {
+    controller, store, getScope: () => opts.getScope(), getTimeframe: () => opts.getTimeframe(),
+    openSettings: (id) => settingsPanel.open(id), onClose: () => toolbar.refresh(),
+  });
+  keysDialog = createShortcutsDialog(wrap, { prefs, onClose: () => opts.toolbar.querySelector('[data-mgmt="keys"] .drw-btn')?.focus() });
+  const favBar = createFavoritesBar(wrap, { controller, prefs, shortcutText: (id) => shortcutLabel(shortcutOf(id)) });
   const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id) });
 
   function refreshUi() {
     toolbar.refresh();
     ctxBar.refresh();
     settingsPanel.refresh();
+    tree.refresh();
+    favBar.refresh();
   }
   prefs.onChange(() => { layer.update(); refreshUi(); });
-  store.onChange(() => { controller.prune(); layer.update(); });
+  store.onChange(() => { controller.prune(); layer.update(); tree.refresh(); });
   history.onChange(refreshUi);
   chart.timeScale().subscribeVisibleLogicalRangeChange(() => ctxBar.refresh());
 
@@ -224,7 +249,6 @@ export function addDrawings(chart, opts) {
 
   // ---- keyboard -----------------------------------------------------------------------------------
   const typing = (e) => !!e.target?.closest?.("input, textarea, select, [contenteditable=true], [contenteditable=''], [role=dialog]");
-  const shortcuts = new Map(allTools().filter((t) => t.shortcut).map((t) => [t.shortcut.code, t]));
   document.addEventListener("keydown", (e) => {
     if (typing(e)) return;
     const mod = e.metaKey || e.ctrlKey;
@@ -233,6 +257,7 @@ export function addDrawings(chart, opts) {
       if (controller.escape()) e.preventDefault();
       return;
     }
+    if (e.key === "?" && !mod && !e.altKey) { e.preventDefault(); keysDialog.toggle(); return; }
     if (e.key === "Enter" && !mod && controller.finishPending()) { e.preventDefault(); return; }
     if (e.key === "Enter" && !mod && controller.keepTransient()) { e.preventDefault(); say("Kept as a Date and price range drawing.", 1500); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && !mod && controller.selected.length) {
@@ -254,8 +279,9 @@ export function addDrawings(chart, opts) {
     }
     // Alt/Option + letter picks a tool. e.code, because Option+T types "†" on a Mac.
     if (e.altKey && !mod) {
-      const t = shortcuts.get(e.code);
-      if (t && !!t.shortcut.shift === e.shiftKey) {
+      const hit = [...shortcutMap()].find(([, sc]) => sc.code === e.code && sc.shift === e.shiftKey);
+      const t = hit && getTool(hit[0]);
+      if (t) {
         e.preventDefault();
         controller.setTool(t.id, t.id === "symbol" ? { symbol: prefs.get().symbol } : {});
         say(`${t.name}${t.kind === "cursor" ? "" : ": click on the chart to place it. Esc cancels."}`, 1800);
