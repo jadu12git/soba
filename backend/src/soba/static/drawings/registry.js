@@ -30,6 +30,8 @@ export const ORANGE = "#ff7a1a";
 export const GROUPS = [
   { id: "cursors", name: "Cursors" },
   { id: "lines", name: "Lines" },
+  { id: "fib", name: "Fibonacci" },
+  { id: "positions", name: "Positions and ranges" },
   { id: "shapes", name: "Shapes" },
   { id: "text", name: "Text and notes" },
   { id: "symbols", name: "Symbols and markers" },
@@ -99,14 +101,16 @@ export function arrowHead(ctx, from, tip, size) {
  * A small rounded label box with one or more lines of text. Returns its box { x, y, w, h } so
  * tools can hit-test it. align: "left" | "center" | "right" relative to x.
  */
-export function labelBox(ctx, lines, x, y, { color = "#e6e8eb", bg = "rgba(23,26,33,.92)", border = null, size = 11, align = "left", weight = 500, pad = 5 } = {}) {
+export function labelBox(ctx, lines, x, y, { color = "#e6e8eb", bg = "rgba(23,26,33,.92)", border = null, size = 11, align = "left", weight = 500, pad = 5, clampWidth = 0 } = {}) {
   ctx.save();
   ctx.setLineDash([]);
   ctx.font = `${weight} ${size}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
   const lh = Math.round(size * 1.35);
   const w = Math.max(...lines.map((s) => ctx.measureText(s).width)) + pad * 2;
   const h = lines.length * lh + pad * 2 - (lh - size) / 2;
-  const left = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  let left = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  // clampWidth: keep the whole label inside the pane (so the price scale never cuts it off).
+  if (clampWidth) left = Math.max(2, Math.min(clampWidth - w - 2, left));
   ctx.fillStyle = bg;
   ctx.beginPath();
   ctx.roundRect ? ctx.roundRect(left, y, w, h, 4) : ctx.rect(left, y, w, h);

@@ -14,6 +14,9 @@ import { GROUPS, allTools, getTool, toolsInGroup, registerTool, withAlpha, hitLi
 import "../../src/soba/static/drawings/tools-modes.js";
 import "../../src/soba/static/drawings/tools-lines.js";
 import "../../src/soba/static/drawings/tools-annotations.js";
+import "../../src/soba/static/drawings/tools-fib.js";
+import "../../src/soba/static/drawings/tools-position.js";
+import "../../src/soba/static/drawings/tools-ranges.js";
 import { lineStats } from "../../src/soba/static/drawings/tools-lines.js";
 import { rulerText } from "../../src/soba/static/drawings/tools-modes.js";
 import { SYMBOLS, searchSymbols, getSymbol } from "../../src/soba/static/drawings/symbols.js";

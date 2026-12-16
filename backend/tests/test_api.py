@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from soba import main
 from soba.config import Settings
 from soba.main import create_app, static_version
+from soba.market.instruments import DEFAULT_INSTRUMENTS, TradingSpec
 from tests.conftest import SECRET, FakeWall
 
 
@@ -54,8 +56,12 @@ def test_instruments_have_no_engine_params(client: TestClient) -> None:
     symbols = [i["symbol"] for i in body["instruments"]]
     assert symbols == ["SBX", "ARCZEN", "KITE", "OREX"]
     for inst in body["instruments"]:
-        assert set(inst) == {"symbol", "name", "asset_class", "tick_size", "precision", "simulated"}
+        keys = {"symbol", "name", "asset_class", "tick_size", "precision", "trading", "simulated"}
+        assert set(inst) == keys
         assert "simulated" in inst["name"]
+    sbx = body["instruments"][0]["trading"]
+    assert sbx["contract_multiplier"] == "10"
+    assert sbx["tick_value"] == "1.0"  # 0.1 tick x 10 per point
 
 
 def test_candles_and_paging(client: TestClient, fake_wall: FakeWall) -> None:
@@ -181,3 +187,18 @@ def test_static_version_changes_when_a_file_changes(
 def test_root_redirects_to_demo(client: TestClient) -> None:
     r = client.get("/", follow_redirects=False)
     assert r.status_code in (302, 307) and r.headers["location"] == "/demo"
+
+
+def test_trading_spec_validation() -> None:
+    for spec in DEFAULT_INSTRUMENTS:
+        t = spec.trading
+        assert t.min_quantity % t.quantity_step == 0
+        assert 0 < t.margin_rate <= 1
+    with pytest.raises(ValueError):
+        TradingSpec(contract_multiplier=Decimal("0"))
+    with pytest.raises(ValueError):
+        TradingSpec(quantity_step=Decimal("3"), min_quantity=Decimal("4"))
+    with pytest.raises(ValueError):
+        TradingSpec(margin_rate=Decimal("1.5"))
+    with pytest.raises(ValueError):
+        TradingSpec(commission_rate=Decimal("-0.1"))

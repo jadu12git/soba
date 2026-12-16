@@ -111,7 +111,8 @@ const drawings = addDrawings(chart, {
   getScope: () => (state.market && state.symbol ? { workspace: "default", market: state.market, instance: state.markets[state.market]?.seed_commitment ?? "", symbol: state.symbol } : null),
   getTimeframe: () => state.tf,
   getChartKind: () => getChartType(view.type)?.kind ?? "time",
-  getInstrument: () => { const i = state.instruments[state.symbol]; return { tickSize: +(i?.tick_size ?? 0.01), precision: i?.precision ?? 2 }; },
+  getInstrument: () => { const i = state.instruments[state.symbol]; return { tickSize: +(i?.tick_size ?? 0.01), precision: i?.precision ?? 2, trading: i?.trading }; },
+  getSpread: () => state.spread ?? 0,
 });
 
 async function getJSON(path) {
@@ -221,6 +222,7 @@ function onMessage(ev) {
   } else if ((m.type === "quote" || (m.type === "snapshot" && m.channel === "quotes")) && m.id === state.quoteSub && m.quote) {
     const q = m.quote;
     $("bid").textContent = q.bid; $("ask").textContent = q.ask; $("spread").textContent = q.spread;
+    state.spread = +q.spread;
     view.setQuote(+q.bid, +q.ask);
   } else if (m.type === "error") {
     $("status").textContent = "Server error: " + m.code + " " + m.message;

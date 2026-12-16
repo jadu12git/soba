@@ -8,6 +8,8 @@
 //   hideAll      Hide all drawings
 //   styles       your saved default style per tool ("Save as default" in the context toolbar)
 //   symbol       the symbol the Symbols tool stamps
+//   practiceBalance, practiceRisk, riskLimit   starting values for new Long / Short positions
+//   fibPresets   your saved Fibonacci level sets: { retracement: { name: [levels] }, extension: {...} }
 // Every value is checked when loaded, so a damaged or old entry falls back to the default.
 
 export const PREFS_KEY = "soba.drawingPrefs.v1";
@@ -15,6 +17,7 @@ export const PREFS_KEY = "soba.drawingPrefs.v1";
 export const DEFAULT_PREFS = {
   cursor: "cursor.cross", lastInGroup: {}, recent: [], magnet: "off", sticky: false, lockAll: false, hideAll: false,
   styles: {}, symbol: "arrowUp",
+  practiceBalance: 10000, practiceRisk: 1, riskLimit: 2, fibPresets: { retracement: {}, extension: {} },
 };
 
 export function sanitizePrefs(raw, isTool = () => true) {
@@ -31,6 +34,18 @@ export function sanitizePrefs(raw, isTool = () => true) {
     out.styles = Object.fromEntries(Object.entries(r.styles).filter(([k, v]) => isTool(k) && v && typeof v === "object"));
   }
   if (typeof r.symbol === "string" && r.symbol.length < 40) out.symbol = r.symbol;
+  const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+  if (num(r.practiceBalance, 0, 1e12)) out.practiceBalance = r.practiceBalance;
+  if (num(r.practiceRisk, 0, 100)) out.practiceRisk = r.practiceRisk;
+  if (num(r.riskLimit, 0, 100)) out.riskLimit = r.riskLimit;
+  if (r.fibPresets && typeof r.fibPresets === "object") {
+    for (const kind of ["retracement", "extension"]) {
+      const src = r.fibPresets[kind];
+      if (!src || typeof src !== "object") continue;
+      out.fibPresets = { ...out.fibPresets, [kind]: Object.fromEntries(Object.entries(src)
+        .filter(([k, v]) => k.length <= 40 && Array.isArray(v) && v.every((x) => typeof x === "number" && Number.isFinite(x))).slice(0, 30)) };
+    }
+  }
   return out;
 }
 
