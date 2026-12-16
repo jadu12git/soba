@@ -83,6 +83,11 @@ from soba.market.instruments import InstrumentSpec
 
 log = logging.getLogger(__name__)
 
+
+def _money_or_none(x: Decimal | None) -> str | None:
+    return None if x is None else money.money_text(x)
+
+
 DEFAULT_BALANCE = Decimal("10000")
 MIN_BALANCE = Decimal("100")
 MAX_BALANCE = Decimal("10000000")
@@ -706,18 +711,33 @@ class Broker:
                 tp = o
         return sl, tp
 
+    def _pnl_at(self, inst: BrokerInstrument, p: Position, ticks: int | None) -> Decimal | None:
+        """Estimated net result of closing the whole position at ``ticks``: P&L minus the exit
+        commission (the entry commission is already paid). What the chart shows on SL/TP."""
+        if ticks is None:
+            return None
+        px = inst.price(ticks)
+        gross = money.pnl(calc.gross_pnl(inst, p.side, p.avg_price, px, p.quantity))
+        return gross - calc.commission(inst, p.quantity, px)
+
     def _position_view(self, st: AccountState, p: Position) -> dict[str, Any]:
         sl, tp = self._protection(st, p)
+        inst = self._inst(st, p.symbol)
+        sl_ticks = sl.stop_ticks if sl else None
+        tp_ticks = tp.limit_ticks if tp else None
         return position_json(
             p,
-            self._inst(st, p.symbol),
+            inst,
             self._mark(st, p),
             self._unrealized(st, p),
             self._position_margin(st, p),
-            sl.stop_ticks if sl else None,
-            tp.limit_ticks if tp else None,
+            sl_ticks,
+            tp_ticks,
             sl.trailing.to_json() if sl and sl.trailing else None,
-        )
+        ) | {
+            "pnl_at_stop_loss": _money_or_none(self._pnl_at(inst, p, sl_ticks)),
+            "pnl_at_take_profit": _money_or_none(self._pnl_at(inst, p, tp_ticks)),
+        }
 
     def update_risk_settings(
         self, user_id: str, account_id: str, settings: RiskSettings

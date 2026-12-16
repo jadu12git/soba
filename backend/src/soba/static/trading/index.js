@@ -96,15 +96,21 @@ export function addTrading(chart, LC, opts) {
   const learning = () => {
     try { return JSON.parse(localStorage.getItem("soba.drawingPrefs.v1") ?? "{}").learning !== false; } catch { return true; }
   };
+  let layer = null;   // created below; the ticket redraws its draft lines through it
   const ticket = createTicket(opts.wrap, {
     client, symbol, instrument, accountId, learning,
     guide: (t) => GUIDES[t] ?? "",
     simNow: () => quote?.t ?? null,
+    quote: () => quote,
+    onChange: () => layer?.render(),
   });
-  const layer = createChartLayer(chart, LC, {
+  layer = createChartLayer(chart, LC, {
     wrap: opts.wrap, chartEl: opts.chartEl,
     getSeries: opts.getSeries, getChartKind: opts.getChartKind, getTimeframe: opts.getTimeframe,
     symbol, instrument, state: () => st, prefs: () => client.prefs, say,
+    draft: () => ticket.draft(),
+    draftPreview: () => ticket.preview,
+    onDraftDrag: (field, price) => ticket.setField(field, price),
     onDragRequest: async (req) => {
       const aid = accountId();
       if (!req || !aid) throw new Error("not connected");
@@ -204,7 +210,7 @@ export function addTrading(chart, LC, opts) {
     b.onclick = async () => {
       const side = b.classList.contains("buy") ? "buy" : "sell";
       const qty = qtyIn.value.trim();
-      if (!client.prefs.oneClick) { ticket.open({ side, type: "market", quantity: qty, source: "chart" }); return; }
+      if (!client.prefs.oneClick) { ticket.open({ side, type: "market", quantity: qty, source: "chart", bracket: client.prefs.chartBrackets !== false }); return; }
       if (quickBusy) return;   // a fast double click sends ONE order
       quickBusy = true; quick.classList.add("busy");
       try {
@@ -428,7 +434,7 @@ const CSS = `
 .trd-quick .spr{color:#8b93a1;font-size:11px}
 .trd-quick .oc{white-space:nowrap;display:flex;align-items:center;gap:4px;color:#8b93a1;font-size:11px;padding:0 4px;cursor:pointer}
 .trd-quick.busy .q{opacity:.6;pointer-events:none}
-.trd-ticket{position:absolute;top:60px;right:64px;bottom:8px;z-index:8;width:300px;overflow:auto;background:#171a21;border:1px solid #2e3442;border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13px}
+.trd-ticket{position:absolute;top:8px;left:8px;bottom:8px;z-index:8;width:300px;overflow:auto;background:#171a21;border:1px solid #2e3442;border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13px}
 .trd-ticket header{display:flex;justify-content:space-between;align-items:center}
 .trd-ticket h2{font-size:15px;margin:0}.trd-ticket h2 small{color:#8b93a1;font-weight:400}
 .trd-ticket .x{background:none;border:0;font-size:20px;color:#8b93a1;cursor:pointer}
@@ -463,6 +469,8 @@ const CSS = `
 .trd-modal label{display:flex;flex-direction:column;gap:2px}
 .trd-modal .btns{display:flex;justify-content:flex-end;gap:8px}.trd-modal .ok{background:#ff7a1a;color:#1b1b1b;border-color:#ff7a1a;font-weight:600}
 .trd-modal .err{color:#ff8a80}
+.trd-ticket legend{display:flex;align-items:center;gap:8px;width:100%}
+.trd-ticket legend .onchart{margin-left:auto;background:none;border:1px solid #ff7a1a;color:#ffb27a;border-radius:5px;padding:1px 7px;font:inherit;font-size:11px;cursor:pointer}
 .trd-ticket .review{border:1px solid #2e3442;border-radius:8px;padding:6px 8px;margin-top:6px}
 .trd-ticket .review h4{margin:0 0 4px;font-size:12px;display:flex;gap:6px;align-items:center}
 .trd-ticket .review ul,.trd-modal ul.coach{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px;font-size:12px}
@@ -518,7 +526,7 @@ const CSS = `
 .trd-panel .note{margin:4px 12px;color:#8b93a1;font-size:12px}
 .trd-panel .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:700px){
-  .trd-ticket{left:4px;right:4px;width:auto;top:4px;bottom:4px}
+  .trd-ticket{left:4px;right:4px;width:auto;top:42%;bottom:4px}
   .trd-quick{top:auto;bottom:40px;right:auto;left:50%;transform:translateX(-50%)}
   .trd-quick .q{min-width:64px;padding:6px 8px}
   .trd-panel .acct{margin-left:0;width:100%}

@@ -116,10 +116,13 @@ export function tradingLines(state, symbol) {
   }
   for (const o of state.orders) {
     if (o.symbol !== symbol) continue;
+    const pos = state.positions.find((p) => p.id === o.position_id);
+    // The server's estimate of closing the whole position at this level, after the exit commission.
+    const at = (v) => (v === null || v === undefined ? "" : ` · ${fmtSigned(v)}`);
     if (o.role === "stop_loss") {
-      out.push({ key: `ord:${o.id}`, kind: "stop_loss", price: +o.stop_price, label: o.trailing ? `Trailing stop ${o.quantity}` : `Stop loss ${o.quantity}`, draggable: !o.trailing, ref: o });
+      out.push({ key: `ord:${o.id}`, kind: "stop_loss", price: +o.stop_price, label: `${o.trailing ? "Trailing stop" : "Stop loss"} ${o.quantity}${at(pos?.pnl_at_stop_loss)}`, draggable: !o.trailing, ref: o });
     } else if (o.role === "take_profit") {
-      out.push({ key: `ord:${o.id}`, kind: "take_profit", price: +o.limit_price, label: `Take profit ${o.quantity}`, draggable: true, ref: o });
+      out.push({ key: `ord:${o.id}`, kind: "take_profit", price: +o.limit_price, label: `Take profit ${o.quantity}${at(pos?.pnl_at_take_profit)}`, draggable: true, ref: o });
     } else if (o.role === "entry" && o.type !== "market") {
       const priceField = o.type === "stop" ? "stop_price" : o.type === "stop_limit" && o.status !== "triggered" ? "stop_price" : "limit_price";
       const side = o.side === "buy" ? "Buy" : "Sell";
@@ -142,7 +145,51 @@ export function lineAt(lines, y, priceToY, tol = 6) {
 }
 
 /** What a finished drag asks the server to do. */
+/**
+ * Lines for the order you're preparing in the ticket (nothing is sent until you press the button).
+ * `draft`: { side, type, quantity, entry, entryField, stop_loss, take_profit } from the ticket;
+ * `p`: the server's preview of exactly that order (or null while it's being checked).
+ * The money on the SL and TP lines is the server's estimate, after commissions.
+ */
+export function draftLines(draft, p) {
+  if (!draft) return [];
+  const out = [];
+  const ok = p?.valid ? p : null;
+  const side = draft.side === "buy" ? "Buy" : "Sell";
+  if (draft.entryField && Number.isFinite(+draft.entry) && draft.entry !== "") {
+    out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.entry, field: draft.entryField, draggable: true,
+      label: `${side} ${TYPE_NAMES[draft.type] ?? draft.type} ${ok?.quantity ?? draft.quantity ?? ""} (not sent)`.replace(/\s+/g, " ") });
+  }
+  if (draft.stop_loss !== "" && Number.isFinite(+draft.stop_loss) && draft.stop_loss !== null && draft.stop_loss !== undefined) {
+    const money = ok?.loss_at_stop ? fmtSigned(-ok.loss_at_stop) : "…";
+    const pct = ok?.risk_pct_of_equity ? ` · ${ok.risk_pct_of_equity}%` : "";
+    out.push({ key: "draft:sl", kind: "draft_sl", price: +draft.stop_loss, field: "stop_loss", draggable: true, label: `SL ${money}${pct}` });
+  }
+  if (draft.take_profit !== "" && Number.isFinite(+draft.take_profit) && draft.take_profit !== null && draft.take_profit !== undefined) {
+    const money = ok?.reward_at_target ? fmtSigned(ok.reward_at_target) : "…";
+    const rr = ok?.risk_reward ? ` · ${ok.risk_reward}R` : "";
+    out.push({ key: "draft:tp", kind: "draft_tp", price: +draft.take_profit, field: "take_profit", draggable: true, label: `TP ${money}${rr}` });
+  }
+  return out;
+}
+
+/**
+ * A starting stop loss and take profit for a chart order, so there is something to drag:
+ * the stop at max(20 spreads, 0.3% of the price) from the entry, the target at twice that.
+ * Returns strings snapped to the tick, or null without a usable price.
+ */
+export function defaultBracket(side, entry, { tick, precision, spread = 0 }) {
+  const e = +entry;
+  if (!Number.isFinite(e) || e <= 0 || !(+tick > 0)) return null;
+  const dist = Math.max(20 * +spread, e * 0.003, 2 * +tick);
+  const dir = side === "buy" ? 1 : -1;
+  const sl = snapPrice(e - dir * dist, +tick, precision);
+  const tp = snapPrice(e + dir * 2 * dist, +tick, precision);
+  return sl && tp && +sl > 0 && +tp > 0 ? { stop_loss: sl, take_profit: tp } : null;
+}
+
 export function dragRequest(line, price) {
+  if (line.kind.startsWith("draft_")) return { kind: "draft", field: line.field, price };
   if (line.kind === "stop_loss") return { kind: "protection", positionId: line.ref.position_id, body: { stop_loss: price } };
   if (line.kind === "take_profit") return { kind: "protection", positionId: line.ref.position_id, body: { take_profit: price } };
   if (line.kind === "pending") return { kind: "order", orderId: line.ref.id, body: { [line.field]: price } };
