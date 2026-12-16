@@ -15,6 +15,7 @@
 import { fmtMoney, fmtSigned, pnlTone, fmtSimTime, fmtDuration, sortRows, filterRows, periodLabel } from "./model.js";
 import { esc } from "./ticket.js";
 import { performanceHtml } from "./history.js";
+import { riskRulesSummary } from "./coach.js";
 
 const TABS = [
   ["account", "Account"], ["positions", "Positions"], ["orders", "Orders"], ["trades", "Trades"],
@@ -175,6 +176,9 @@ export function createPanel(host, ctx) {
         `<button data-act="close" data-id="${p.id}">Close</button><button data-act="half" data-id="${p.id}">Close half</button><button data-act="protect" data-id="${p.id}">Protect…</button><button data-act="be" data-id="${p.id}">Stop to entry</button>`);
     } else if (tab === "orders") {
       body.innerHTML = table("orders", st.orders, (o) => `${o.role === "entry" ? `<button data-act="modify" data-id="${o.id}">Modify…</button>` : ""}<button data-act="cancel" data-id="${o.id}">Cancel</button>`);
+    } else if (tab === "trades" && remote.trades) {
+      const j = ctx.journal();
+      body.innerHTML = table("trades", remote.trades, (t) => `<button data-review="${esc(t.id)}">${j[t.id] ? "Review ✓" : "Review"}</button>`);
     } else if (tab === "performance") {
       body.innerHTML = performanceHtml(remote.performance);
     } else {
@@ -183,6 +187,7 @@ export function createPanel(host, ctx) {
     if (period && REMOTE[tab]) body.insertAdjacentHTML("afterbegin", `<p class="archived">Showing an earlier period (archived, read only). <button type="button" class="link" data-current>Back to the current period</button></p>`);
     body.querySelector("[data-current]")?.addEventListener("click", () => { period = null; drawPeriods(); remote = {}; if (REMOTE[tab]) load(tab); draw(); });
     for (const b of body.querySelectorAll("[data-detail]")) b.onclick = () => ctx.orderDetail(b.dataset.detail);
+    for (const b of body.querySelectorAll("[data-review]")) b.onclick = () => ctx.reviewTrade(remote.trades.find((t) => t.id === b.dataset.review), () => draw());
     for (const b of body.querySelectorAll("[data-sort]")) b.onclick = () => {
       const cur = sort[tab];
       sort[tab] = { key: b.dataset.sort, dir: cur?.key === b.dataset.sort && cur.dir === "asc" ? "desc" : "asc" };
@@ -208,11 +213,13 @@ export function createPanel(host, ctx) {
       ${r("Return", `${a.return_pct}%`, `from ${money(a.initial_balance)}`)}
       ${r("Account", `${esc(a.id)} · period ${a.period_number}`, esc(a.market))}
     </dl>
+    <p class="note">Practice rules: ${esc(riskRulesSummary(a.risk_settings ?? {}))}. <button type="button" data-rules>Practice rules…</button></p>
     <p class="note">Virtual money on simulated prices. <button type="button" data-reset>Reset account…</button></p>`;
   }
   function bindAccount(body) {
     body.querySelector("[data-reset]")?.addEventListener("click", () =>
       ctx.resetDialog());
+    body.querySelector("[data-rules]")?.addEventListener("click", () => ctx.riskDialog());
   }
 
   return {

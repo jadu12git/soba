@@ -15,8 +15,8 @@ It is built in **stages, one pull request per stage or pair of stages**.
 | 2 | Core execution: order state machine, market/limit/stop, fills, netting positions, P&L | Done (PR 17) |
 | 3 | Risk and protection: SL/TP (OCO), brackets, trailing stops, sizing, margin, liquidation | Done (PR 17, backend) |
 | 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel, position management | Done (PR 18) |
-| 5 | History screens, performance statistics, catching up after a reconnect, reset options | **This PR** |
-| 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review | After 5 (backend data is ready) |
+| 5 | History screens, performance statistics, catching up after a reconnect, reset options | Done (PR 19) |
+| 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review, practice rules | **This PR** |
 | 7 | Advanced execution: liquidity, partial fills, more commission models | Blocked, see "Not supported yet" |
 | 8 | Validation sweep: accessibility, responsive, final report | Last |
 
@@ -257,6 +257,7 @@ The page only shows what the server says. It never computes fills, balances or P
 | `chart-layer.js` | price lines for the position, SL, TP and pending orders; fill markers; drag a line to ask the server to move it (a rejected move snaps back with the reason) |
 | `panel.js` | bottom panel: account, positions, orders, trades, history, fills, ledger; resize, collapse, search, sort, CSV, close/half/break-even/protect/modify/cancel, close all, reset |
 | `history.js` | the Performance tab (statistics + balance curve) and the order detail view (every state, every fill) |
+| `coach.js` | Learning Assist: pre-trade review, post-trade review, trade journal, practice risk rules form |
 | `index.js` | wires it into the page: quick Buy/Sell bar, opt-in one-click trading (with a warning), toasts, account WebSocket channel, resync on a sequence gap, Shift+B / Shift+S |
 
 History tabs show the current account period by default. After a reset, the period box lets you
@@ -264,6 +265,22 @@ open an earlier one (read only). Clicking an order number opens its detail. Rese
 starting balance and leverage. When the page reconnects, or notices a gap in event numbers, it
 loads the snapshot (the truth) and then the events it missed, and shows the important ones
 ("While you were away: ..."). Settings changed in another tab apply in this one too.
+
+**Learning Assist** (on when the drawings' Learning Assist switch is on):
+
+* *Order-type guide*: one sentence under the order type in the ticket.
+* *Sizing*: size by quantity, money at risk or % of equity; the server does the maths.
+* *Pre-trade review*: the server's preview of this exact order, checked against rules of thumb
+  (stop loss set, risk at most 2% of equity, spread under a quarter of the risk, target at least
+  1x the risk; break-even win rate = 1 ÷ (1 + reward:risk)). If something needs a look, the first
+  press of the button shows the review and a second press sends. Nothing is ever blocked by the
+  coach; only the practice rules can block, and only when you set them to "enforce".
+* *Post-trade review* (Trades tab, "Review"): result in R, the best and worst price reached
+  (MFE/MAE, tracked by the server), how much of the best move you kept, and short coach notes
+  (no stop, nervous early exit, costs ate a small win, margin close-out).
+* *Journal*: a "did you follow your plan?" rating and notes per trade, kept in this browser
+  (`soba.journal.v1`). It moves to the server with user accounts.
+* *Practice rules* (Account tab): the risk-settings API as a form, warn only or enforced.
 
 **Performance statistics** (`broker/stats.py`) use closed trades only, with net P&L (after
 commission and financing). Win rate counts trades with net > 0; profit factor = won ÷ |lost|
