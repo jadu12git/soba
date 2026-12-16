@@ -108,5 +108,6 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     snapshot: (aid) => req("GET", `/v1/accounts/${aid}`),
     list: (aid, what, query = "") => req("GET", `/v1/accounts/${aid}/${what}${query}`),
     specs: (market) => req("GET", `/v1/markets/${market}/trading-specs`),
+    depth: (market, symbol) => req("GET", `/v1/markets/${market}/instruments/${symbol}/depth`),
   };
 }

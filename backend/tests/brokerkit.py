@@ -11,6 +11,7 @@ from typing import Any
 from soba.broker.requests import OrderRequest, ProtectionRequest, TrailingRequest
 from soba.broker.service import Broker
 from soba.broker.store import Store
+from soba.market.depth import Depth, Level
 from soba.market.engine import Tick
 from soba.market.instruments import DEFAULT_INSTRUMENTS, InstrumentSpec
 
@@ -33,6 +34,23 @@ class FakeMarket:
 
     def paused(self) -> bool:
         return self.is_paused
+
+
+class DepthMarket(FakeMarket):
+    """A fake market with a hand-written order book: ``sizes[symbol]`` are the sizes of the
+    levels from the best price outwards, one tick apart, the same on both sides."""
+
+    def __init__(self, sizes: dict[str, list[str]], **kw: Any) -> None:
+        super().__init__(**kw)
+        self.sizes = {k: [Decimal(x) for x in v] for k, v in sizes.items()}
+
+    def depth(self, symbol: str, seq: int, bid: int, ask: int) -> Depth:
+        sizes = self.sizes[symbol]
+        return Depth(
+            seq,
+            tuple(Level(bid - i, s) for i, s in enumerate(sizes)),
+            tuple(Level(ask + i, s) for i, s in enumerate(sizes)),
+        )
 
 
 class Wall:

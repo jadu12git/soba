@@ -17,7 +17,7 @@ It is built in **stages, one pull request per stage or pair of stages**.
 | 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel, position management | Done (PR 18) |
 | 5 | History screens, performance statistics, catching up after a reconnect, reset options | Done (PR 19) |
 | 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review, practice rules | Done (PR 20) |
-| 7 | Advanced execution: liquidity, partial fills, more commission models | Blocked, see "Not supported yet" |
+| 7 | Advanced execution: liquidity, partial fills (order book in the market engine) | Done (PR 23). More commission models not built |
 | 8 | Validation sweep: randomised invariant test, accessibility, phone layout, final report | **This PR**: [REPORT.md](REPORT.md) |
 
 Stages 1 to 3 are the backend. Stage 4 puts trading on the demo page (see "Trading interface").
@@ -134,22 +134,49 @@ Rejections carry a code and a sentence: `insufficient_margin`, `invalid_quantity
 
 ### Execution model
 
-The engine has **no order book depth**, only a bid and an ask per tick. So the model is simple
-and says so:
+The market engine publishes a **simulated order book** with every tick (`soba/market/depth.py`,
+`GET /v1/markets/{m}/instruments/{s}/depth`). Prices are not touched by it, so the price stream
+and its golden hashes are unchanged.
+
+* **Levels**: `depth_levels` (10) per side. Level 0 is the quote's own bid / ask; deeper levels
+  step away by `max(1 tick, spread / 4)`.
+* **Sizes**: `depth_touch x liquidity x (1 + 0.4 x level) x u`, rounded down to the quantity
+  step (at least one step). `u` is in [0.5, 1.5), drawn from a keyed BLAKE2b hash of
+  `seq:side:level` with a key derived from the instrument's seed (`HMAC(seed, "soba/depth")`).
+  So the book is deterministic and replays exactly, and it reveals nothing about future prices.
+* **Liquidity** = normal spread / current spread, clamped to [0.15, 1.5]: when the spread widens
+  (news, thin hours), the book thins out too.
+* `depth_touch` is set per instrument so a big practice order (most of a 10,000 account) walks
+  two or three levels: SBX 2 contracts, ARCZEN 100,000 units, KITE 0.15 coins, OREX 4 contracts.
+
+The broker fills against that book:
 
 * An order only executes on a quote that came **after** it was accepted.
-* **Market**: next quote's ask (buy) or bid (sell). This can differ from what you saw when you
-  clicked: latency slippage, which can go either way.
-* **Limit**: buy fills when ask <= limit, at the ask; sell when bid >= limit, at the bid. Never
-  worse than the limit. A marketable limit is accepted and fills on the next quote if still
-  marketable.
-* **Stop**: buy triggers when ask >= stop, sell when bid <= stop, and fills at that quote's
-  price, which may be past the stop after a jump (gap slippage). A stop on the wrong side of the
-  market is rejected (it would trigger at once; a limit order does that job).
+* **Market**: buys take the asks from the best one up, sells take the bids from the best one
+  down, until the quantity is filled or the levels run out. Each level used is its own fill
+  (its own execution row and commission), so the average price shows the **size impact**. The
+  fill can also differ from what you saw when you clicked: latency slippage, which can go either
+  way.
+* **Partial fills**: what the book can't take now stays working as `partially_filled` and fills
+  on later quotes. Liquidity is **shared**: once an account takes a level on a quote, a second
+  order on the same quote sees only what is left.
+* **Limit**: buy fills when ask <= limit, sell when bid >= limit, walking levels only while
+  they are at the limit or better. Never worse than the limit.
+* **Stop**: buy triggers when ask >= stop, sell when bid <= stop, then fills from the book like
+  a market order, which may be past the stop after a jump (gap slippage) and deeper for a big
+  size. A stop on the wrong side of the market is rejected (it would trigger at once; a limit
+  order does that job).
 * **Stop-limit**: triggers like a stop, then works as a limit. It can stay unfilled if the price
   runs past the limit.
-* Every fill is the **whole remaining quantity**, so IOC and FOK are exact: fill completely on
-  the first eligible quote, or cancel. No partial fills and no size impact yet.
+* **IOC** fills what the first eligible quote's book allows and cancels the rest. **FOK** fills
+  only if that book can take all of it, otherwise it is cancelled with nothing filled.
+* **Protection** (SL/TP) fills from the book too. While a stop loss is partly filled, its take
+  profit shrinks with the position so the two always cover exactly the open quantity.
+* **Forced closes** (liquidation, reset) are not limited by the book: they close
+  everything at the best price, so an account can never be left half liquidated.
+* The order preview shows `book_avg_price`, `book_fill_now` and `book_levels` from the current
+  book, with a warning when the size moves the average (`size_impact`) or when only part could
+  fill now (`thin_book`).
 * Within one quote: stop losses first, then take profits, then closes, then entries; ties by
   creation time and sequence. Every tick is evaluated (not the coalesced chart updates), and a
   replayed or out-of-order tick (same or lower `seq`) is ignored.
@@ -257,6 +284,7 @@ The page only shows what the server says. It never computes fills, balances or P
 | `chart-layer.js` | price lines for the position, SL, TP and pending orders; fill markers; drag a line to ask the server to move it (a rejected move snaps back with the reason) |
 | `panel.js` | bottom panel: account, positions, orders, trades, history, fills, ledger; resize, collapse, search, sort, CSV, close/half/break-even/protect/modify/cancel, close all, reset |
 | `history.js` | the Performance tab (statistics + balance curve) and the order detail view (every state, every fill) |
+| `depth.js` | the "Order book (simulated)" ladder inside the ticket: asks above, bids below, running totals, and the levels your order would use highlighted; refreshed at most once a second while open |
 | `coach.js` | Learning Assist: pre-trade review, post-trade review, trade journal, practice risk rules form |
 | `index.js` | wires it into the page: quick Buy/Sell bar, opt-in one-click trading (with a warning), toasts, account WebSocket channel, resync on a sequence gap, Shift+B / Shift+S |
 
@@ -320,8 +348,9 @@ instrument, 0.2 to 0.3 ms per order submission. Account values aren't stored per
 
 ## Not supported yet (and why)
 
-* **Partial fills, size impact, order book**: the engine has no depth per price level. Faking one
-  would mislead. Needs a simulated book in the market engine first (Stage 7).
+* **Order book from other traders**: the book is simulated liquidity from the market's seed;
+  your orders don't rest in it, so other people can't trade against them.
+* **More commission models** (tiers, maker/taker): one per-unit + rate model for now.
 * **Hedging accounts**: netting only, to keep one model correct.
 * **Financing / swaps**: no instrument defines a financing model yet.
 * **Floating FX conversion**: ZND is pegged (see above).

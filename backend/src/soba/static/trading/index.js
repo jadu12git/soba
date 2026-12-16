@@ -29,6 +29,7 @@
 import { createClient } from "./client.js";
 import { emptyAccount, applySnapshot, noteEvent, eventMessage, describeOrder, fmtMoney, catchUp } from "./model.js";
 import { createTicket, esc } from "./ticket.js";
+import { createDepthLadder } from "./depth.js";
 import { createChartLayer } from "./chart-layer.js";
 import { createPanel } from "./panel.js";
 import { orderDetailHtml } from "./history.js";
@@ -97,12 +98,20 @@ export function addTrading(chart, LC, opts) {
     try { return JSON.parse(localStorage.getItem("soba.drawingPrefs.v1") ?? "{}").learning !== false; } catch { return true; }
   };
   let layer = null;   // created below; the ticket redraws its draft lines through it
+  let book = null;    // the order book ladder inside the ticket (depth.js)
   const ticket = createTicket(opts.wrap, {
     client, symbol, instrument, accountId, learning,
     guide: (t) => GUIDES[t] ?? "",
     simNow: () => quote?.t ?? null,
     quote: () => quote,
-    onChange: () => layer?.render(),
+    onChange: () => {
+      layer?.render();
+      const d = ticket?.draft(), p = ticket?.preview;
+      book?.markUse(d?.side, p?.valid ? p.book_levels ?? 0 : 0);
+    },
+  });
+  book = createDepthLadder(ticket.el.querySelector(".book-slot"), {
+    load: () => client.depth(opts.getMarket(), symbol()),
   });
   layer = createChartLayer(chart, LC, {
     wrap: opts.wrap, chartEl: opts.chartEl,
@@ -388,8 +397,10 @@ export function addTrading(chart, LC, opts) {
       quick.querySelector(".ask").textContent = q.ask;
       quick.querySelector(".spr").textContent = q.spread;
       ticket.setQuote(q);
+      if (!ticket.el.hidden) book.onQuote(q);
     },
     refresh() {
+      book.clear();
       if (!account || account.market !== opts.getMarket()) { st = emptyAccount(); connectAccount(); }
       else { renderAll(); loadExecutions(); }
     },
@@ -452,6 +463,15 @@ const CSS = `
 .trd-ticket legend{color:#8b93a1;font-size:12px}
 .trd-ticket .guide{margin:0;padding:6px 8px;border-left:3px solid #ff7a1a;background:rgba(255,122,26,.08);color:#e6e8eb;font-size:12px}
 .trd-ticket .est{background:#0f1115;border-radius:6px;padding:6px 8px}
+.trd-book{margin:0 0 8px;font-size:11px}.trd-book summary{cursor:pointer;color:#c9d1d9}.trd-book summary small{color:#8b93a1}
+.trd-book table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:4px}
+.trd-book th{font-weight:400;color:#8b93a1;text-align:right;padding:1px 4px}.trd-book th:first-child,.trd-book td:first-child{text-align:left}
+.trd-book td{text-align:right;padding:1px 4px}
+.trd-book tr.ask{background:linear-gradient(to left,rgba(242,54,69,.18) var(--w),transparent var(--w));color:#f7a1a8}
+.trd-book tr.bid{background:linear-gradient(to left,rgba(38,166,154,.18) var(--w),transparent var(--w));color:#8fd8cf}
+.trd-book tr.used td{outline:1px solid #ff7a1a;outline-offset:-1px;color:#fff}
+.trd-book tr.mid td{text-align:center;color:#8b93a1;font-size:10px}.trd-book .empty{text-align:center;color:#8b93a1}
+.trd-book .note{margin:4px 0 0;color:#8b93a1}
 .trd-ticket .est h3{margin:0 0 4px;font-size:12px}.trd-ticket .est h3 small{color:#8b93a1;font-weight:400}
 .trd-ticket dl{margin:0;display:grid;gap:2px}.trd-ticket dl div{display:flex;justify-content:space-between;gap:8px}
 .trd-ticket dt{color:#8b93a1}.trd-ticket dd{margin:0;font-variant-numeric:tabular-nums}
