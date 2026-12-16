@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fmtMoney, fmtSigned, pnlTone, snapPrice, fmtDuration, describeOrder, emptyAccount, applySnapshot, noteEvent,
-  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath, draftLines, defaultBracket, barRange, keepSide, wrongSide,
+  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath, draftLines, defaultBracket, barRange, keepSide, wrongSide, entryTypeFor,
 } from "../../src/soba/static/trading/model.js";
 import { ladderModel } from "../../src/soba/static/trading/depth.js";
 import { performanceHtml, orderDetailHtml } from "../../src/soba/static/trading/history.js";
@@ -235,7 +235,7 @@ test("chart order: draft lines carry the server's $ at stop and target", () => {
   const draft = { side: "buy", type: "limit", quantity: "2", entryField: "limit_price", entry: "4790.0", stop_loss: "4780.0", take_profit: "4810.0" };
   const waiting = draftLines(draft, null);
   assert.deepEqual(waiting.map((l) => [l.kind, l.price, l.field, l.label]), [
-    ["draft_entry", 4790, "limit_price", "Buy limit 2 (not sent)"],
+    ["draft_entry", 4790, "entry", "Buy limit 2 (not sent)"],
     ["draft_sl", 4780, "stop_loss", "SL …"],
     ["draft_tp", 4810, "take_profit", "TP …"],
   ]);
@@ -319,7 +319,9 @@ test("chart pills: market entry at the current price, $ and qty on SL / TP, canc
   const draft = { side: "sell", type: "market", quantity: "1", entryField: null, entry: "", marketPrice: "4760.7", stop_loss: "4763.7", take_profit: "4754.7" };
   const p = { valid: true, quantity: "1", loss_at_stop: "32.00", risk_pct_of_equity: "0.32", reward_at_target: "58.00", risk_reward: "1.81" };
   const [entry, sl, tp] = draftLines(draft, p);
-  assert.deepEqual([entry.kind, entry.price, entry.draggable], ["draft_entry", 4760.7, false]);
+  assert.deepEqual([entry.kind, entry.price, entry.draggable, entry.field], ["draft_entry", 4760.7, true, "entry"]);
+  assert.equal(entry.pill.action, "submit");   // pressing Sell on the line places the order
+  assert.deepEqual(dragRequest(entry, "4770.0"), { kind: "draft", field: "entry", price: "4770.0" });
   assert.deepEqual([entry.pill.badge, entry.pill.badgeTone, entry.pill.qty, entry.pill.text], ["Sell", "sell", "1", "Market"]);
   assert.deepEqual([sl.pill.tag, sl.pill.qty, sl.pill.money, sl.pill.moneyTone], ["SL", "1", "-$32.00", "loss"]);
   assert.deepEqual([tp.pill.tag, tp.pill.money, tp.pill.extra], ["TP", "+$58.00", "1.81R"]);
@@ -327,4 +329,14 @@ test("chart pills: market entry at the current price, $ and qty on SL / TP, canc
   const live = tradingLines({ ...STATE, positions: [{ ...STATE.positions[0], pnl_at_stop_loss: "-208.00", pnl_at_take_profit: "592.00" }] }, "SBX");
   for (const l of live) assert.ok(l.pill?.cancel, l.kind);
   assert.equal(live.find((l) => l.kind === "stop_loss").pill.money, "-$208.00");
+});
+
+test("dragging the entry picks the order type that waits for that price", () => {
+  // bid 99.98 / ask 100.00
+  assert.equal(entryTypeFor("buy", "100.00", "99.98", "100.00"), "market");
+  assert.equal(entryTypeFor("buy", "99.50", "99.98", "100.00"), "limit");   // buy cheaper: wait for a dip
+  assert.equal(entryTypeFor("buy", "100.50", "99.98", "100.00"), "stop");   // buy a breakout
+  assert.equal(entryTypeFor("sell", "99.98", "99.98", "100.00"), "market");
+  assert.equal(entryTypeFor("sell", "100.40", "99.98", "100.00"), "limit"); // sell higher
+  assert.equal(entryTypeFor("sell", "99.50", "99.98", "100.00"), "stop");   // sell a breakdown
 });

@@ -4,6 +4,7 @@
 //   (–) [ ⋮⋮ TP  1 | +$54.00 ]            its take profit: the money you'd make
 //   (–) [ ⋮⋮ SL  1 | −$27.00 ]            its stop loss: the money you'd lose
 //
+// Press the Buy / Sell badge on the entry pill to place the order (same checks as the ticket).
 // The (–) button removes that thing (clears a draft stop, cancels an order, closes a position);
 // the ⋮⋮ part is a handle you drag to move the line. The money is always the server's estimate.
 // The lines themselves are price lines drawn by chart-layer.js; this file only draws the labels,
@@ -19,7 +20,7 @@ const RIGHT_MARGIN = 56;   // px between the pills and the price axis
  * @param {{chartEl: HTMLElement, priceToY: (p:number)=>number|null, axisWidth: ()=>number,
  *          lines: ()=>object[], dragging: ()=>({key:string, price:number, note?:string}|null),
  *          onGrab: (line:object, e:PointerEvent)=>void, onCancel: (line:object)=>void,
- *          obstacles?: ()=>HTMLElement[]}} ctx   things on the chart pills must not cover (Buy/Sell bar)
+ *          onAction?: (line:object, action:string)=>void, obstacles?: ()=>HTMLElement[]}} ctx   things on the chart pills must not cover (Buy/Sell bar)
  */
 export function createOrderPills(wrap, ctx) {
   const layer = document.createElement("div");
@@ -32,7 +33,9 @@ export function createOrderPills(wrap, ctx) {
   function pillHtml(l, drag) {
     const p = l.pill;
     const money = drag?.note ?? p.money ?? "";
-    const badge = p.badge ? `<span class="badge ${p.badgeTone ?? ""}">${esc(p.badge)}</span>` : "";
+    const badge = !p.badge ? ""
+      : p.action ? `<button type="button" class="badge act ${p.badgeTone ?? ""}" title="${esc(p.actionTitle ?? p.badge)}" aria-label="${esc(p.actionTitle ?? p.badge)}">${esc(p.badge)}</button>`
+      : `<span class="badge ${p.badgeTone ?? ""}">${esc(p.badge)}</span>`;
     const grab = l.draggable ? `<span class="grip" aria-hidden="true">⋮⋮</span>` : "";
     const tag = p.tag ? `<span class="tag">${esc(p.tag)}</span>` : "";
     const text = p.text ? `<span class="txt">${esc(p.text)}</span>` : "";
@@ -56,10 +59,11 @@ export function createOrderPills(wrap, ctx) {
         n.addEventListener("pointerdown", (e) => {
           e.stopPropagation();
           const line = n._line;
-          if (e.target.closest(".cancel")) { e.preventDefault(); return; }
+          if (e.target.closest(".cancel, .act")) { e.preventDefault(); return; }
           if (line?.draggable && e.target.closest(".grab")) { e.preventDefault(); ctx.onGrab(line, e); }
         });
         n.addEventListener("click", (e) => {
+          if (e.target.closest(".act")) { e.stopPropagation(); ctx.onAction?.(n._line, n._line?.pill?.action); return; }
           if (!e.target.closest(".cancel")) return;
           e.stopPropagation();
           ctx.onCancel(n._line);
@@ -143,6 +147,9 @@ export const PILL_CSS = `
 .trd-pill .extra{color:#aab2bf;font-size:11px}
 .trd-pill .badge{height:22px;display:flex;align-items:center;padding:0 10px;border-radius:11px;font-weight:700;color:#fff;background:#1a7068}
 .trd-pill .badge.sell{background:#c62f3a}
+.trd-pill button.badge{border:0;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 0 0 2px rgba(255,255,255,.0)}
+.trd-pill button.badge:hover{filter:brightness(1.15);box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.trd-pill button.badge:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .trd-pill .cancel{width:20px;height:20px;border-radius:50%;border:1px solid currentColor;background:#11141a;color:inherit;font:700 14px/1 system-ui;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .trd-pill .cancel:hover{background:#2a2f3a}.trd-pill .cancel:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .trd-pill[data-kind=draft_tp],.trd-pill[data-kind=take_profit]{color:#26a69a}

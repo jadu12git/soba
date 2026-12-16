@@ -163,13 +163,16 @@ export function draftLines(draft, p) {
   const side = draft.side === "buy" ? "Buy" : "Sell";
   const qty = ok?.quantity ?? draft.quantity ?? "";
   const has = (v) => v !== "" && v !== null && v !== undefined && Number.isFinite(+v);
-  const entryPill = { badge: side, badgeTone: draft.side, qty, text: TYPE_LABELS[draft.type] ?? draft.type, cancel: "Close the ticket (nothing was sent)" };
+  // The Buy / Sell badge on the entry pill places the order (action "submit").
+  const entryPill = { badge: side, badgeTone: draft.side, action: "submit", actionTitle: `Place this order: ${side.toLowerCase()} ${qty} ${TYPE_NAMES[draft.type] ?? draft.type}`,
+    qty, text: TYPE_LABELS[draft.type] ?? draft.type, cancel: "Close the ticket (nothing was sent)" };
+  // Every entry line can be dragged ("entry"): a market order's sits at the current ask (buy) or
+  // bid (sell); drag it away and it becomes a limit or stop order at that price.
   if (draft.entryField && has(draft.entry)) {
-    out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.entry, field: draft.entryField, draggable: true,
+    out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.entry, field: "entry", draggable: true,
       label: `${side} ${TYPE_NAMES[draft.type] ?? draft.type} ${qty} (not sent)`.replace(/\s+/g, " "), pill: entryPill });
   } else if (!draft.entryField && has(draft.marketPrice)) {
-    // A market order enters at the current ask (buy) or bid (sell): shown there, not draggable.
-    out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.marketPrice, field: null, draggable: false,
+    out.push({ key: "draft:entry", kind: "draft_entry", price: +draft.marketPrice, field: "entry", draggable: true,
       label: `${side} market ${qty} (not sent)`.replace(/\s+/g, " "), pill: entryPill });
   }
   if (has(draft.stop_loss)) {
@@ -226,6 +229,17 @@ export function keepSide(field, side, entry, price, tick) {
   if (!Number.isFinite(e) || !Number.isFinite(p) || !(t > 0)) return p;
   const below = (field === "stop_loss") === (side === "buy");   // buy SL / sell TP sit below
   return below ? Math.min(p, e - t) : Math.max(p, e + t);
+}
+
+/**
+ * The order type for an entry dragged to `price`: at the current price it's a market order; a buy
+ * below the ask (or a sell above the bid) waits for a better price, which is a LIMIT order; a buy
+ * above the ask (or a sell below the bid) waits for the market to get there first, a STOP order.
+ */
+export function entryTypeFor(side, price, bid, ask) {
+  const p = +price;
+  if (side === "buy") return p === +ask ? "market" : p < +ask ? "limit" : "stop";
+  return p === +bid ? "market" : p > +bid ? "limit" : "stop";
 }
 
 /** Is this SL / TP on the wrong side of the entry (or missing a usable number)? */

@@ -292,8 +292,14 @@ The page only shows what the server says. It never computes fills, balances or P
 **Chart orders.** While the order ticket is open, its entry, stop loss and take profit are drawn
 as dotted lines on the chart, each with a **pill** on it (`order-pills.js`), TradingView style:
 
-* Entry: `(–) [Buy] [1 | Market]`. A market order's entry sits at the current ask (buy) or bid
-  (sell) and follows it; a limit or stop entry sits at its price and can be dragged.
+* Entry: `(–) [Buy] [⋮⋮ 1 | Market]`. A market order's entry sits at the current ask (buy) or bid
+  (sell) and follows it. **Drag it to another price** and the order becomes the type that waits
+  for that price: a buy below the ask (or a sell above the bid) is a limit order, a buy above the
+  ask (or a sell below the bid) is a stop order, back at the current price it's a market order
+  again. The SL and TP move with it, so risk and reward stay the same distance away.
+* **Press Buy / Sell on the line to place the order** (the same server checks, and with Learning
+  Assist the same second press after a pre-trade review). Once it's sent the ticket closes and
+  its draft lines go away: only the real order or position stays on the chart.
 * Stop loss: `(–) [⋮⋮ SL 1 | -$43.00 0.43% of equity]`. Take profit:
   `(–) [⋮⋮ TP 1 | +$73.00 1.70R]`. The money is the server's preview of that exact order, after
   commissions. Drag the ⋮⋮ part (or the line) to move it; nothing is sent until you press the

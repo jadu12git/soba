@@ -159,6 +159,7 @@ export function createChartLayer(chart, LC, ctx) {
     dragging: () => (drag ? { key: drag.line.key, price: drag.price, note: drag.note } : null),
     onGrab: (line) => startDrag(line),
     onCancel: (line) => ctx.onPillCancel?.(line),
+    onAction: (line, action) => ctx.onPillAction?.(line, action),
     obstacles: () => ctx.pillObstacles?.() ?? [],
   });
 
