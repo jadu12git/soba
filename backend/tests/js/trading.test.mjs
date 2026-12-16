@@ -5,8 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fmtMoney, fmtSigned, pnlTone, snapPrice, fmtDuration, describeOrder, emptyAccount, applySnapshot, noteEvent,
-  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage,
+  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath,
 } from "../../src/soba/static/trading/model.js";
+import { performanceHtml, orderDetailHtml } from "../../src/soba/static/trading/history.js";
 import { createClient, loadSaved } from "../../src/soba/static/trading/client.js";
 
 test("money formatting never relies on colour alone", () => {
@@ -139,4 +140,82 @@ test("client: guest token, one account per market, idempotency header, retry aft
   await c.ensureAccount("practice-demo");
   assert.equal(c.token, "soba_t2");
   assert.equal(loadSaved(storage).prefs.oneClick, false);   // one-click is off by default
+});
+
+test("catching up after a reconnect shows the important events first", () => {
+  const ev = [
+    { seq: 4, type: "order", data: { to: "pending" } },
+    { seq: 5, type: "execution", data: { reason: "entry", side: "buy", quantity: "1", symbol: "SBX", price: "4800.0" } },
+    { seq: 6, type: "execution", data: { reason: "stop_loss", side: "sell", quantity: "1", symbol: "SBX", price: "4790.0" } },
+    { seq: 7, type: "trade.closed", data: { symbol: "SBX", net_pnl: "-10.20" } },
+    { seq: 8, type: "margin.warning", data: { message: "Margin call: level 90%" } },
+  ];
+  const r = catchUp(ev, 2);
+  assert.deepEqual(r.messages.map((m) => m.text), ["Margin call: level 90%", "Filled: buy 1 SBX @ 4800.0"]);
+  assert.equal(r.more, 2);
+  assert.equal(r.fills, 2);
+  assert.equal(r.total, 5);
+  assert.deepEqual(catchUp([]), { messages: [], more: 0, fills: 0, total: 0 });
+});
+
+test("period labels name the current period and why old ones ended", () => {
+  assert.equal(periodLabel({ id: "b", number: 2 }, "b"), "Period 2 (current)");
+  assert.equal(periodLabel({ id: "a", number: 1, end_reason: "account_reset" }, "b"), "Period 1 · account reset");
+});
+
+test("balance curve is scaled into the box, first point on the base line", () => {
+  const c = curvePath([{ balance: "1000" }, { balance: "1100" }, { balance: "900" }], 104, 104, 2);
+  assert.equal(c.d, "M2.0,52.0L52.0,2.0L102.0,102.0");
+  assert.equal(c.baseY, 52);
+  assert.equal(curvePath([{ balance: "5" }], 10, 10).d.startsWith("M4.0,"), true);   // flat: no divide by zero
+  assert.equal(curvePath([], 10, 10).d, "");
+});
+
+const STATS = {
+  period_id: "p", period_number: 1, initial_balance: "1000.00", trades: 2, wins: 1, losses: 1, breakeven: 0,
+  win_rate: "50", net_pnl: "20.00", gross_profit: "50.00", gross_loss: "-30.00", commission: "2.00", financing: "0.00",
+  profit_factor: "1.67", avg_win: "50.00", avg_loss: "-30.00", expectancy: "10.00", largest_win: "50.00", largest_loss: "-30.00",
+  max_drawdown: "30.00", max_drawdown_pct: "2.9", longest_win_streak: 1, longest_loss_streak: 1, avg_holding_ms: 90000,
+  avg_r: null, r_trades: 0, with_stop: 0, by_symbol: { "SB<X": { trades: 2, wins: 1, net_pnl: "20.00" } },
+  by_exit_reason: { manual: 1, stop_loss: 1 },
+  curve: [{ sim_t: 0, balance: "1000.00" }, { sim_t: 1, balance: "1050.00" }, { sim_t: 2, balance: "1020.00" }],
+};
+
+test("performance tab shows server numbers, escapes names, and explains an empty period", () => {
+  const h = performanceHtml(STATS);
+  assert.match(h, /Profit factor<\/dt><dd>1\.67/);
+  assert.match(h, /\$30\.00 <small>\(2\.9%\)/);
+  assert.match(h, /SB&lt;X/);
+  assert.doesNotMatch(h, /SB<X/);
+  assert.match(h, /Stop loss: <b>1<\/b>/);
+  assert.match(h, /set a stop loss to measure R/);
+  assert.match(h, /aria-label="Balance after each closed trade/);
+  assert.match(performanceHtml({ ...STATS, trades: 0 }), /No closed trades in period 1 yet/);
+  assert.match(performanceHtml(null), /Loading/);
+});
+
+test("order detail lists every state and the fills", () => {
+  const h = orderDetailHtml({
+    id: "ord_1", symbol: "SBX", side: "buy", type: "limit", role: "entry", status: "filled", tif: "gtc",
+    quantity: "1", filled_quantity: "1", limit_price: "4800.0", avg_fill_price: "4799.5",
+    history: [
+      { to: "pending", sim_t: 1_797_156_060_000 },
+      { to: "filled", fill_price: "4799.5", sim_t: 1_797_156_061_000 },
+    ],
+    fills: [{ sim_t: 1_797_156_061_000, quantity: "1", price: "4799.5", commission: "0.50", slippage_ticks: 0 }],
+  });
+  assert.match(h, /Waiting<\/li>/);
+  assert.match(h, /Filled at 4799\.5/);
+  assert.match(h, /<td>4799\.5<\/td>/);
+  assert.match(h, /GTC/);
+});
+
+test("client.reload picks up settings another tab saved", () => {
+  const storage = memStorage();
+  const a = createClient({ storage, fetchImpl: async () => { throw new Error("offline"); } });
+  const b = createClient({ storage, fetchImpl: async () => { throw new Error("offline"); } });
+  a.setPrefs({ notify: false });
+  assert.equal(b.prefs.notify, true);
+  b.reload();
+  assert.equal(b.prefs.notify, false);
 });

@@ -531,6 +531,10 @@ class Store:
             )
         return [self._order(r) for r in rows]
 
+    def order(self, account_id: str, order_id: str) -> Order | None:
+        r = self._one("SELECT * FROM orders WHERE account_id=? AND id=?", (account_id, order_id))
+        return None if r is None else self._order(r)
+
     def max_order_seq(self, account_id: str) -> int:
         row = self._one("SELECT MAX(seq) FROM orders WHERE account_id=?", (account_id,))
         return int(row[0] or 0) if row else 0
@@ -624,9 +628,16 @@ class Store:
         )
 
     def executions(
-        self, account_id: str, period_id: str | None = None, limit: int = 200, offset: int = 0
+        self,
+        account_id: str,
+        period_id: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+        order_id: str | None = None,
     ) -> list[Execution]:
         where, args = self._period_filter(account_id, period_id)
+        if order_id is not None:
+            where, args = f"{where} AND order_id=?", (*args, order_id)
         rows = self._all(
             f"SELECT * FROM executions WHERE {where} ORDER BY sim_t DESC, rowid DESC"
             " LIMIT ? OFFSET ?",

@@ -4,34 +4,39 @@
 //   Positions     what you hold now (one net position per instrument)
 //   Orders        instructions still waiting (pending, triggered)
 //   Trades        closed slices of positions, with the result
+//   Performance   statistics of the period's closed trades (history.js)
 //   Order history every order and how it ended (filled, rejected, cancelled, expired)
 //   Fills         each execution: price, quantity, commission, slippage
 //   Ledger        every change of virtual cash
 // The panel can be resized (drag its top edge), collapsed, sorted (click a column) and searched.
+// History tabs can show an earlier account period (each reset starts a new one): pick it in the
+// period box. Click an order number to see everything that happened to that order.
 
-import { fmtMoney, fmtSigned, pnlTone, fmtSimTime, fmtDuration, describeOrder, sortRows, filterRows } from "./model.js";
+import { fmtMoney, fmtSigned, pnlTone, fmtSimTime, fmtDuration, sortRows, filterRows, periodLabel } from "./model.js";
 import { esc } from "./ticket.js";
+import { performanceHtml } from "./history.js";
 
 const TABS = [
   ["account", "Account"], ["positions", "Positions"], ["orders", "Orders"], ["trades", "Trades"],
-  ["history", "Order history"], ["fills", "Fills"], ["ledger", "Ledger"],
+  ["performance", "Performance"], ["history", "Order history"], ["fills", "Fills"], ["ledger", "Ledger"],
 ];
 
 const money = (v) => fmtMoney(v);
 const signed = (v) => `<span class="pnl ${pnlTone(v)}">${esc(fmtSigned(v))}</span>`;
+const orderLink = (v) => (v ? `<button type="button" class="link" data-detail="${esc(v)}" title="Show what happened to this order">${esc(v)}</button>` : "");
 const dir = (d) => `<span class="dir ${d}">${d === "long" || d === "buy" ? "▲" : "▼"} ${esc(d)}</span>`;
 
 // column: [key, label, render?]
 const COLS = {
   positions: [["symbol", "Instrument"], ["direction", "Side", dir], ["quantity", "Qty"], ["avg_entry_price", "Entry"], ["mark_price", "Price"], ["stop_loss", "Stop loss"], ["take_profit", "Take profit"], ["unrealized_pnl", "Unrealized P&L", signed], ["margin", "Margin", money], ["opened_sim", "Opened", fmtSimTime]],
-  orders: [["id", "Order"], ["symbol", "Instrument"], ["type", "Type"], ["side", "Side", dir], ["role", "Role"], ["quantity", "Qty"], ["filled_quantity", "Filled"], ["remaining_quantity", "Left"], ["stop_price", "Trigger"], ["limit_price", "Limit"], ["stop_loss", "SL"], ["take_profit", "TP"], ["status", "Status"], ["expire_at", "Expires", (v) => (v ? fmtSimTime(v) : "GTC")]],
+  orders: [["id", "Order", orderLink], ["symbol", "Instrument"], ["type", "Type"], ["side", "Side", dir], ["role", "Role"], ["quantity", "Qty"], ["filled_quantity", "Filled"], ["remaining_quantity", "Left"], ["stop_price", "Trigger"], ["limit_price", "Limit"], ["stop_loss", "SL"], ["take_profit", "TP"], ["status", "Status"], ["expire_at", "Expires", (v) => (v ? fmtSimTime(v) : "GTC")]],
   trades: [["symbol", "Instrument"], ["direction", "Side", dir], ["quantity", "Qty"], ["entry_price", "Entry"], ["exit_price", "Exit"], ["gross_pnl", "Gross", signed], ["commission", "Costs", money], ["net_pnl", "Net", signed], ["r_multiple", "R"], ["holding_ms", "Held", fmtDuration], ["exit_reason", "Exit reason"], ["closed_sim", "Closed", fmtSimTime]],
-  history: [["id", "Order"], ["symbol", "Instrument"], ["side", "Side", dir], ["type", "Type"], ["role", "Role"], ["quantity", "Qty"], ["avg_fill_price", "Avg fill"], ["status", "Status"], ["reject_message", "Reason", (v, r) => esc(v ?? r.cancel_reason ?? "")], ["created_sim", "Created", fmtSimTime]],
-  fills: [["symbol", "Instrument"], ["side", "Side", dir], ["quantity", "Qty"], ["price", "Price"], ["commission", "Commission", money], ["realized_pnl", "Realized", signed], ["slippage_ticks", "Slippage (ticks)"], ["reason", "Reason"], ["sim_t", "Time", fmtSimTime]],
-  ledger: [["seq", "#"], ["type", "Type"], ["amount", "Amount", signed], ["balance_after", "Balance", money], ["order_id", "Order"], ["sim_t", "Time", fmtSimTime]],
+  history: [["id", "Order", orderLink], ["symbol", "Instrument"], ["side", "Side", dir], ["type", "Type"], ["role", "Role"], ["quantity", "Qty"], ["avg_fill_price", "Avg fill"], ["status", "Status"], ["reject_message", "Reason", (v, r) => esc(v ?? r.cancel_reason ?? "")], ["created_sim", "Created", fmtSimTime]],
+  fills: [["order_id", "Order", orderLink], ["symbol", "Instrument"], ["side", "Side", dir], ["quantity", "Qty"], ["price", "Price"], ["commission", "Commission", money], ["realized_pnl", "Realized", signed], ["slippage_ticks", "Slippage (ticks)"], ["reason", "Reason"], ["sim_t", "Time", fmtSimTime]],
+  ledger: [["seq", "#"], ["type", "Type"], ["amount", "Amount", signed], ["balance_after", "Balance", money], ["order_id", "Order", orderLink], ["sim_t", "Time", fmtSimTime]],
 };
-const REMOTE = { trades: "trades", history: "orders", fills: "executions", ledger: "ledger" };
-const ROWS_KEY = { trades: "trades", orders: "orders", executions: "executions", ledger: "entries" };
+const REMOTE = { trades: "trades", performance: "stats", history: "orders", fills: "executions", ledger: "ledger" };
+const ROWS_KEY = { trades: "trades", orders: "orders", executions: "executions", ledger: "entries" };   // stats is one object
 
 export function createPanel(host, ctx) {
   const el = document.createElement("section");
@@ -42,6 +47,7 @@ export function createPanel(host, ctx) {
     <div class="bar">
       <div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}<span class="n"></span></button>`).join("")}</div>
       <div class="acct" aria-live="polite"></div>
+      <select class="period" aria-label="Account period to show" hidden></select>
       <input type="search" class="q" placeholder="Search" aria-label="Search this tab">
       <button type="button" class="tool csv" hidden>Export CSV</button>
       <button type="button" class="tool closeall" hidden>Close all…</button>
@@ -52,6 +58,10 @@ export function createPanel(host, ctx) {
   const $ = (s) => el.querySelector(s);
   const prefs = ctx.client.prefs;
   let tab = prefs.panelTab ?? "positions", sort = {}, query = "", remote = {}, loading = 0;
+  let period = null;        // null = the account's current period
+  let periods = [];         // [{id, number, end_reason, ...}] from the server
+  let periodsFor = null;    // account id the list belongs to
+  const periodId = () => period ?? ctx.state().account?.period_id ?? "";
 
   function setHeight(h) {
     const px = Math.max(120, Math.min(window.innerHeight * 0.7, h));
@@ -82,7 +92,13 @@ export function createPanel(host, ctx) {
   };
   for (const b of el.querySelectorAll("[data-tab]")) b.onclick = () => select(b.dataset.tab);
   $(".q").addEventListener("input", (e) => { query = e.target.value; draw(); });
-  $(".csv").onclick = () => ctx.downloadCsv();
+  $(".csv").onclick = () => ctx.downloadCsv(periodId());
+  $(".period").addEventListener("change", (e) => {
+    period = e.target.value === ctx.state().account?.period_id ? null : e.target.value;
+    remote = {};
+    if (REMOTE[tab]) load(tab);
+    draw();
+  });
   $(".closeall").onclick = () => ctx.confirm("Close all open positions with market orders? Each one fills at the next available price.", "Close all", () => ctx.closeAll());
 
   function select(k) {
@@ -97,14 +113,29 @@ export function createPanel(host, ctx) {
     if (!aid) return;
     const what = REMOTE[k];
     const my = ++loading;
+    if (periodsFor !== aid) loadPeriods(aid);
     try {
-      const data = await ctx.client.list(aid, what, `?limit=500&period=${encodeURIComponent(ctx.state().account?.period_id ?? "")}`);
+      const q = what === "stats" ? `?period=${encodeURIComponent(periodId())}` : `?limit=500&period=${encodeURIComponent(periodId())}`;
+      const data = await ctx.client.list(aid, what, q);
       if (my !== loading && tab !== k) return;
-      remote[k] = data[ROWS_KEY[what]] ?? [];
+      remote[k] = what === "stats" ? data : data[ROWS_KEY[what]] ?? [];
       if (tab === k) draw();
     } catch (e) {
       if (tab === k) $(".body").innerHTML = `<p class="empty">${esc(e.message)}</p>`;
     }
+  }
+
+  async function loadPeriods(aid) {
+    periodsFor = aid;
+    try { periods = (await ctx.client.list(aid, "periods")).periods ?? []; } catch { periods = []; }
+    drawPeriods();
+  }
+  function drawPeriods() {
+    const sel = $(".period");
+    const cur = ctx.state().account?.period_id;
+    const list = periods.length ? periods : cur ? [{ id: cur, number: ctx.state().account?.period_number ?? 1 }] : [];
+    sel.innerHTML = list.slice().reverse().map((p) => `<option value="${esc(p.id)}">${esc(periodLabel(p, cur))}</option>`).join("");
+    sel.value = periodId();
   }
 
   function header() {
@@ -119,6 +150,7 @@ export function createPanel(host, ctx) {
       b.querySelector(".n").textContent = counts[b.dataset.tab] ? ` ${counts[b.dataset.tab]}` : "";
     }
     $(".csv").hidden = tab !== "trades";
+    $(".period").hidden = !REMOTE[tab] || periods.length < 2;
     $(".closeall").hidden = !(tab === "positions" && st.positions.length);
   }
 
@@ -143,9 +175,14 @@ export function createPanel(host, ctx) {
         `<button data-act="close" data-id="${p.id}">Close</button><button data-act="half" data-id="${p.id}">Close half</button><button data-act="protect" data-id="${p.id}">Protect…</button><button data-act="be" data-id="${p.id}">Stop to entry</button>`);
     } else if (tab === "orders") {
       body.innerHTML = table("orders", st.orders, (o) => `${o.role === "entry" ? `<button data-act="modify" data-id="${o.id}">Modify…</button>` : ""}<button data-act="cancel" data-id="${o.id}">Cancel</button>`);
+    } else if (tab === "performance") {
+      body.innerHTML = performanceHtml(remote.performance);
     } else {
       body.innerHTML = remote[tab] ? table(tab, remote[tab]) : `<p class="empty">Loading…</p>`;
     }
+    if (period && REMOTE[tab]) body.insertAdjacentHTML("afterbegin", `<p class="archived">Showing an earlier period (archived, read only). <button type="button" class="link" data-current>Back to the current period</button></p>`);
+    body.querySelector("[data-current]")?.addEventListener("click", () => { period = null; drawPeriods(); remote = {}; if (REMOTE[tab]) load(tab); draw(); });
+    for (const b of body.querySelectorAll("[data-detail]")) b.onclick = () => ctx.orderDetail(b.dataset.detail);
     for (const b of body.querySelectorAll("[data-sort]")) b.onclick = () => {
       const cur = sort[tab];
       sort[tab] = { key: b.dataset.sort, dir: cur?.key === b.dataset.sort && cur.dir === "asc" ? "desc" : "asc" };
@@ -175,7 +212,7 @@ export function createPanel(host, ctx) {
   }
   function bindAccount(body) {
     body.querySelector("[data-reset]")?.addEventListener("click", () =>
-      ctx.confirm("Reset this practice account? Open positions close at the latest price, pending orders are cancelled, and you start again with fresh virtual money. Your old trades stay in the history.", "Reset", () => ctx.reset()));
+      ctx.resetDialog());
   }
 
   return {
@@ -183,6 +220,8 @@ export function createPanel(host, ctx) {
     render: draw,
     reloadHistory() { remote = {}; if (REMOTE[tab]) load(tab); },
     historyChanged() { for (const k of Object.keys(remote)) delete remote[k]; if (REMOTE[tab]) load(tab); },
+    /** After a reset: a new period exists, so show it and refresh the period list. */
+    periodsChanged() { period = null; periodsFor = null; remote = {}; const aid = ctx.accountId(); if (aid) loadPeriods(aid); if (REMOTE[tab]) load(tab); },
   };
 }
 

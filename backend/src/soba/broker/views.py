@@ -12,6 +12,7 @@ from typing import Any
 from soba.broker.instruments import BrokerInstrument
 from soba.broker.models import Execution, LedgerEntry, Order, Position, Trade
 from soba.broker.money import money_text, text
+from soba.broker.stats import Performance
 
 
 def _p(inst: BrokerInstrument, ticks: int | None) -> str | None:
@@ -158,4 +159,52 @@ def ledger_json(e: LedgerEntry) -> dict[str, Any]:
         "created_at": e.created_at,
         "idempotency_key": e.idempotency_key,
         "meta": e.meta,
+    }
+
+
+def performance_json(p: Performance, period: dict[str, Any]) -> dict[str, Any]:
+    def m(x: Decimal | None) -> str | None:
+        return None if x is None else money_text(x)
+
+    def d(x: Decimal | None) -> str | None:
+        return None if x is None else text(x)
+
+    return {
+        "period_id": period["id"],
+        "period_number": period["number"],
+        "initial_balance": money_text(Decimal(period["initial_balance"])),
+        "trades": p.trades,
+        "wins": p.wins,
+        "losses": p.losses,
+        "breakeven": p.breakeven,
+        "win_rate": d(p.win_rate),
+        "net_pnl": money_text(p.net),
+        "gross_profit": money_text(p.gross_profit),
+        "gross_loss": money_text(p.gross_loss),
+        "commission": money_text(p.commission),
+        "financing": money_text(p.financing),
+        "profit_factor": d(p.profit_factor),
+        "avg_win": m(p.avg_win),
+        "avg_loss": m(p.avg_loss),
+        "expectancy": m(p.expectancy),
+        "largest_win": money_text(p.largest_win),
+        "largest_loss": money_text(p.largest_loss),
+        "max_drawdown": money_text(p.max_drawdown),
+        "max_drawdown_pct": text(p.max_drawdown_pct),
+        "longest_win_streak": p.longest_win_streak,
+        "longest_loss_streak": p.longest_loss_streak,
+        "avg_holding_ms": p.avg_holding_ms,
+        "avg_r": d(p.avg_r),
+        "r_trades": p.r_count,
+        "with_stop": p.with_stop,
+        "by_symbol": {
+            s: {
+                "trades": v.trades,
+                "wins": v.wins,
+                "net_pnl": money_text(v.net),
+            }
+            for s, v in sorted(p.by_symbol.items())
+        },
+        "by_exit_reason": dict(sorted(p.by_exit.items())),
+        "curve": [{"sim_t": t, "balance": money_text(b)} for t, b in p.curve],
     }

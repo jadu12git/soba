@@ -14,8 +14,8 @@ It is built in **stages, one pull request per stage or pair of stages**.
 | 1 | Financial foundation: instrument specs, accounts, ledger, bid/ask quotes, money rules, storage | Done (PR 17) |
 | 2 | Core execution: order state machine, market/limit/stop, fills, netting positions, P&L | Done (PR 17) |
 | 3 | Risk and protection: SL/TP (OCO), brackets, trailing stops, sizing, margin, liquidation | Done (PR 17, backend) |
-| 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel, position management | **This PR** |
-| 5 | History screens, live account sync in the page, reset UI | After 4 |
+| 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel, position management | Done (PR 18) |
+| 5 | History screens, performance statistics, catching up after a reconnect, reset options | **This PR** |
 | 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review | After 5 (backend data is ready) |
 | 7 | Advanced execution: liquidity, partial fills, more commission models | Blocked, see "Not supported yet" |
 | 8 | Validation sweep: accessibility, responsive, final report | Last |
@@ -229,9 +229,10 @@ send `Authorization: Bearer <token>`. Only a hash is stored. Trading routes are 
 | POST | `/accounts/{a}/reset` | `{confirm, initial_balance?, leverage?}` |
 | PUT | `/accounts/{a}/risk-settings` | practice rules |
 | GET | `/accounts/{a}/periods`, `/reconcile` | |
+| GET | `/accounts/{a}/stats?period=` | performance of one period from its closed trades |
 | POST | `/accounts/{a}/orders/preview` | estimates, changes nothing |
 | POST | `/accounts/{a}/orders` | submit (`Idempotency-Key` header) |
-| GET | `/accounts/{a}/orders`, `/orders/{o}` | history; one order with its state history |
+| GET | `/accounts/{a}/orders`, `/orders/{o}` | history; one order with its state history and fills |
 | PATCH/DELETE | `/accounts/{a}/orders/{o}` | modify / cancel a working entry order |
 | GET | `/accounts/{a}/positions` | |
 | PATCH | `/accounts/{a}/positions/{p}/protection` | `{stop_loss, take_profit, trailing}`; null removes |
@@ -255,7 +256,20 @@ The page only shows what the server says. It never computes fills, balances or P
 | `ticket.js` | order ticket: side, type, quantity or risk-based size, limit/stop, SL/TP, trailing, time in force; the estimates come from `/orders/preview` |
 | `chart-layer.js` | price lines for the position, SL, TP and pending orders; fill markers; drag a line to ask the server to move it (a rejected move snaps back with the reason) |
 | `panel.js` | bottom panel: account, positions, orders, trades, history, fills, ledger; resize, collapse, search, sort, CSV, close/half/break-even/protect/modify/cancel, close all, reset |
+| `history.js` | the Performance tab (statistics + balance curve) and the order detail view (every state, every fill) |
 | `index.js` | wires it into the page: quick Buy/Sell bar, opt-in one-click trading (with a warning), toasts, account WebSocket channel, resync on a sequence gap, Shift+B / Shift+S |
+
+History tabs show the current account period by default. After a reset, the period box lets you
+open an earlier one (read only). Clicking an order number opens its detail. Reset asks for a new
+starting balance and leverage. When the page reconnects, or notices a gap in event numbers, it
+loads the snapshot (the truth) and then the events it missed, and shows the important ones
+("While you were away: ..."). Settings changed in another tab apply in this one too.
+
+**Performance statistics** (`broker/stats.py`) use closed trades only, with net P&L (after
+commission and financing). Win rate counts trades with net > 0; profit factor = won ÷ |lost|
+(none when nothing was lost); expectancy = net ÷ trades; average R uses trades that had a
+planned risk (a stop loss); max drawdown is the largest fall of the closed-trade balance from
+its highest point, as money and as % of that high. The balance curve is spaced by trade number.
 
 The Long/Short Position drawing gets a **Prepare order** button: it fills the ticket (limit or
 stop depending on where the entry is versus the current price) and never sends on its own.

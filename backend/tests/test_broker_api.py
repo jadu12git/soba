@@ -199,3 +199,40 @@ def test_scenario_8_chart_activity_does_not_touch_the_account(app: App) -> None:
     after = app.get(f"/v1/accounts/{aid}")
     assert after["positions"] == before["positions"] and after["orders"] == before["orders"]
     assert after["account"]["balance"] == before["account"]["balance"]
+
+
+def test_stats_follow_closed_trades_and_periods(app: App) -> None:
+    aid = new_account(app)
+    st = app.get(f"/v1/accounts/{aid}/stats")
+    assert st["trades"] == 0 and st["period_number"] == 1
+    body = {"symbol": "SBX", "side": "buy", "type": "market", "quantity": "1"}
+    assert app.post(f"/v1/accounts/{aid}/orders", body).status_code == 201
+    app.advance()
+    (pos,) = app.get(f"/v1/accounts/{aid}")["positions"]
+    app.post(f"/v1/accounts/{aid}/positions/{pos['id']}/close", {})
+    app.advance()
+    (trade,) = app.get(f"/v1/accounts/{aid}/trades")["trades"]
+    st = app.get(f"/v1/accounts/{aid}/stats")
+    assert st["trades"] == 1 and st["net_pnl"] == trade["net_pnl"]
+    assert st["curve"][-1]["sim_t"] == trade["closed_sim"]
+    first = st["period_id"]
+    assert app.post(f"/v1/accounts/{aid}/reset", {"confirm": True}).status_code == 200
+    assert app.get(f"/v1/accounts/{aid}/stats")["trades"] == 0
+    assert app.get(f"/v1/accounts/{aid}/stats?period={first}")["trades"] == 1
+    r = app.client.get(f"/v1/accounts/{aid}/stats?period=nope", headers=app.h)
+    assert r.status_code == 404
+
+
+def test_order_detail_has_history_and_fills(app: App) -> None:
+    aid = new_account(app)
+    body = {"symbol": "SBX", "side": "buy", "type": "market", "quantity": "1"}
+    oid = app.post(f"/v1/accounts/{aid}/orders", body).json()["order"]["id"]
+    app.advance()
+    d = app.get(f"/v1/accounts/{aid}/orders/{oid}")
+    assert d["status"] == "filled"
+    assert [h["to"] for h in d["history"]][-2:] == ["pending", "filled"]
+    (fill,) = d["fills"]
+    assert fill["order_id"] == oid and fill["quantity"] == "1"
+    other = new_account(app)
+    r = app.client.get(f"/v1/accounts/{other}/orders/{oid}", headers=app.h)
+    assert r.status_code == 404

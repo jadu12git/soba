@@ -285,6 +285,16 @@ async def periods(
     return {"periods": _run(_broker(request).periods, user, account_id)}
 
 
+@router.get("/accounts/{account_id}/stats")
+async def stats(
+    request: Request, account_id: str, authorization: Auth = None, period: str | None = None
+) -> dict[str, object]:
+    """Performance of one period from its closed trades (default: the current period)."""
+    user = _user(request, authorization)
+    out: dict[str, object] = _run(_broker(request).performance, user, account_id, period)
+    return out
+
+
 @router.get("/accounts/{account_id}/reconcile")
 async def reconcile(
     request: Request, account_id: str, authorization: Auth = None
