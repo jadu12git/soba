@@ -151,3 +151,112 @@ export function magnetPrice(candle, price, y, toY, mode, weakPx = 14) {
   if (!best || (mode === "weak" && bestD > weakPx)) return { price, snapped: null };
   return { price: candle[best], snapped: best };
 }
+
+// ---- stage 4: freehand paths and curved shapes ---------------------------------------------------
+
+/**
+ * Ramer–Douglas–Peucker: the indexes of the points to keep so the path stays within `eps` pixels
+ * of the original. A brush stroke of 400 pointer samples usually keeps 20 to 60 of them.
+ */
+export function simplifyPath(pts, eps = 1.5) {
+  const n = pts.length;
+  if (n <= 2) return pts.map((_, i) => i);
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const stack = [[0, n - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop();
+    let best = -1, far = 0;
+    for (let i = s + 1; i < e; i++) {
+      const dd = distToSegment(pts[i].x, pts[i].y, pts[s], pts[e]);
+      if (dd > far) { far = dd; best = i; }
+    }
+    if (best > 0 && far > eps) { keep[best] = 1; stack.push([s, best], [best, e]); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(i);
+  return out;
+}
+
+/** Points along a smooth curve through `pts` (midpoint quadratic smoothing), for drawing and hit tests. */
+export function smoothPoints(pts, steps = 6) {
+  if (pts.length < 3) return pts.slice();
+  const out = [pts[0]];
+  let from = pts[0];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const c = pts[i], to = i === pts.length - 2 ? pts[i + 1] : { x: (c.x + pts[i + 1].x) / 2, y: (c.y + pts[i + 1].y) / 2 };
+    for (let k = 1; k <= steps; k++) out.push(quad(from, c, to, k / steps));
+    from = to;
+  }
+  return out;
+}
+
+const quad = (a, c, b, t) => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y });
+
+/** The control point that makes a quadratic curve from a to b pass through m at its middle. */
+export function curveControl(a, m, b) {
+  return { x: 2 * m.x - (a.x + b.x) / 2, y: 2 * m.y - (a.y + b.y) / 2 };
+}
+
+/** Sample a quadratic curve a -> b with control c. */
+export function curvePoints(a, c, b, steps = 32) {
+  const out = [];
+  for (let k = 0; k <= steps; k++) out.push(quad(a, c, b, k / steps));
+  return out;
+}
+
+/** Circle through three points: { x, y, r } or null when they are on one line. */
+export function circleThrough(a, b, c) {
+  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+  if (Math.abs(d) < 1e-9) return null;
+  const a2 = a.x * a.x + a.y * a.y, b2 = b.x * b.x + b.y * b.y, c2 = c.x * c.x + c.y * c.y;
+  const x = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d;
+  const y = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
+  return { x, y, r: Math.hypot(a.x - x, a.y - y) };
+}
+
+/** Points along the arc from a to c that passes through b (a straight line if they're collinear). */
+export function arcPoints(a, b, c, steps = 48) {
+  const o = circleThrough(a, b, c);
+  if (!o) return [a, c];
+  const ang = (p) => Math.atan2(p.y - o.y, p.x - o.x);
+  const t0 = ang(a), t1 = ang(b), t2 = ang(c);
+  const norm = (x) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  // Go the way round that passes b.
+  let sweep = norm(t2 - t0);
+  if (norm(t1 - t0) > sweep) sweep -= 2 * Math.PI;
+  const out = [];
+  for (let k = 0; k <= steps; k++) { const t = t0 + (sweep * k) / steps; out.push({ x: o.x + o.r * Math.cos(t), y: o.y + o.r * Math.sin(t) }); }
+  return out;
+}
+
+/** Distance from (x, y) to a polyline. */
+export function distToPolyline(pts, x, y, closed = false) {
+  let best = Infinity;
+  const n = pts.length;
+  for (let i = 0; i + 1 < n; i++) best = Math.min(best, distToSegment(x, y, pts[i], pts[i + 1]));
+  if (closed && n > 2) best = Math.min(best, distToSegment(x, y, pts[n - 1], pts[0]));
+  if (n === 1) best = Math.hypot(x - pts[0].x, y - pts[0].y);
+  return best;
+}
+
+/** Is (x, y) inside the polygon (even-odd rule)? */
+export function insidePolygon(pts, x, y) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * The four corners of a rotated rectangle: a -> b is one side, and c sets how far the opposite
+ * side is (measured at a right angle to a -> b, on c's side).
+ */
+export function rotatedRect(a, b, c) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const h = (c.x - a.x) * nx + (c.y - a.y) * ny;
+  return [a, b, { x: b.x + nx * h, y: b.y + ny * h }, { x: a.x + nx * h, y: a.y + ny * h }];
+}

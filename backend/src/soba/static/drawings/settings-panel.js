@@ -5,6 +5,7 @@
 //   number    { key, label, min, step }   step "tick" = the instrument's tick, "spec" = its quantity step
 //   select    { key, label, options: [[value, label], ...] }
 //   checkbox  { key, label }
+//   text      { key, label }                 a short line of text (labels)
 //   levels    { key, label, presets }     Fibonacci level editor with presets
 //   info      { text }                    a sentence of explanation
 //   plan      {}                          the position plan breakdown (Long / Short)
@@ -123,6 +124,12 @@ export function createSettingsPanel(wrap, { controller, store, prefs, getApi }) 
     if (f.type === "select") {
       box.innerHTML = `<label class="f">${esc(f.label)} <select data-key="${esc(f.key)}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
       box.querySelector("select").onchange = (e) => update((x) => setPath(x, f.key, e.target.value), f.label);
+      return box;
+    }
+    if (f.type === "text") {
+      box.innerHTML = `<label class="f">${esc(f.label)} <input type="text" maxlength="80" data-key="${esc(f.key)}" value="${esc(val ?? "")}"></label>`;
+      const input = box.querySelector("input");
+      input.onchange = () => update((x) => setPath(x, f.key, input.value.slice(0, 80)), f.label);
       return box;
     }
     // number

@@ -41,8 +41,9 @@ const CSS = `
   .drw-more svg { width:8px; height:8px; fill:currentColor; }
   .drw-more:hover { color:#fff; }
 
-  .drw-menu { position:fixed; z-index:60; min-width:230px; max-height:calc(100vh - 16px); overflow:auto; padding:6px;
+  .drw-menu { position:fixed; z-index:60; min-width:230px; max-width:360px; max-height:calc(100vh - 16px); overflow:auto; padding:6px;
     background:#1d2029; border:1px solid #2e3442; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:#e6e8eb; font-size:13px; }
+  .drw-menu h5 { margin:8px 8px 2px; font-size:10.5px; font-weight:600; color:#6b7383; }
   .drw-menu h4 { margin:6px 8px 4px; font-size:11px; font-weight:600; color:#8b93a1; text-transform:uppercase; letter-spacing:.05em; }
   .drw-item { display:flex; align-items:center; gap:10px; width:100%; padding:6px 8px; border:none; border-radius:6px;
     background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
@@ -210,7 +211,13 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
     openMenu(wrap, (m) => {
       m.setAttribute("aria-label", group.name);
       m.innerHTML = `<h4>${esc(group.name)}</h4>`;
+      let section = null;
       for (const t of toolsInGroup(group.id)) {
+        // Long groups are split under small headings ("Reversal", "Zones (manual)"...).
+        if (t.section && t.section !== section) {
+          section = t.section;
+          const h = document.createElement("h5"); h.textContent = section; m.appendChild(h);
+        }
         m.appendChild(item(svg(t.icon), t.name, {
           keys: shortcutLabel(t.shortcut), desc: t.help ?? "", on: controller.tool === t.id,
           onClick: () => { closeMenu(); controller.setTool(t.id); },
