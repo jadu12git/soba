@@ -5,7 +5,7 @@ import { nearRect, distToRectEdge } from "./geometry.js";
 import { getSymbol } from "./symbols.js";
 
 registerTool({
-  id: "rectangle", name: "Rectangle", group: "shapes", anchors: 2,
+  id: "rectangle", name: "Rectangle", group: "shapes", section: "Shapes", anchors: 2,
   icon: '<rect x="4" y="7" width="20" height="14" rx="1"/><circle cx="4" cy="7" r="2"/><circle cx="24" cy="21" r="2"/>',
   shortcut: { code: "KeyB", alt: true },
   caps: { fill: true, text: true, extend: true },
@@ -48,10 +48,27 @@ registerTool({
   },
 });
 
+// A trade plan badge ("BUY", "STOP"...): hollow and dashed, so it can never be mistaken for a
+// filled trade marker.
+function planBadge(ctx, sym, p, size, color) {
+  ctx.save();
+  const fs = Math.round(size * 0.46);
+  ctx.font = `700 ${fs}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+  const w = ctx.measureText(sym.label).width + fs * 1.2, h = fs * 1.75;
+  const x = p.x - w / 2, y = p.y - h / 2;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, 4) : ctx.rect(x, y, w, h);
+  ctx.fillStyle = withAlpha(color, 0.12); ctx.fill();
+  ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = color; ctx.stroke();
+  ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(sym.label, p.x, p.y + 0.5);
+  ctx.restore();
+  return { x, y, w, h };
+}
+
 const FONT = (size, weight) => `${weight} ${size}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
 
 registerTool({
-  id: "text", name: "Text", group: "text", anchors: 1,
+  id: "text", name: "Text", group: "text", section: "Text", anchors: 1,
   icon: '<path d="M6 7V5h16v2M14 5v18M10 23h8"/>',
   shortcut: { code: "KeyN", alt: true },
   caps: { text: true, background: true, fontSize: true },
@@ -83,11 +100,17 @@ registerTool({
   style: { size: 24 },
   settings: { symbol: "arrowUp", text: "" },
   bounded: () => true,
+  // New symbols take the symbol's own color (green up arrow, red stop...) unless you saved a default.
+  init(d, prefs) {
+    const sym = getSymbol(d.settings.symbol);
+    return sym && !prefs?.styles?.symbol?.color ? { ...d, style: { ...d.style, color: sym.color } } : d;
+  },
   draw(ctx, d, g, api) {
     const p = g.pts[0];
     const sym = getSymbol(d.settings.symbol);
     if (!p || !sym) return;
     const size = d.style.size ?? 24, k = size / 24;
+    if (sym.label) { api.boxes.set(d.id, planBadge(ctx, sym, p, size, d.style.color)); if (d.settings.text) labelBox(ctx, [d.settings.text], p.x, p.y + size / 2 + 3, { color: "#e6e8eb", size: 11, align: "center" }); return; }
     ctx.save();
     ctx.translate(p.x - size / 2, p.y - size / 2);
     ctx.scale(k, k);

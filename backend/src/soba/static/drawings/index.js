@@ -35,6 +35,10 @@ import "./tools-annotations.js";
 import "./tools-fib.js";
 import "./tools-position.js";
 import "./tools-ranges.js";
+import "./tools-structure.js";
+import "./tools-patterns.js";
+import "./tools-shapes.js";
+import "./tools-notes.js";
 import { createSettingsPanel } from "./settings-panel.js";
 import { tradingSpec } from "./risk.js";
 import { getTool, allTools } from "./registry.js";
@@ -131,7 +135,7 @@ export function addDrawings(chart, opts) {
   function editText(id) {
     const d = store.get(id);
     if (!d || editor) return;
-    const box = layer.boxes.get(id), p = layer.toPx(d.anchors[0]);
+    const box = layer.boxes.get(id), p = box ?? layer.toPx(d.anchors[0]);
     if (!p) return;
     controller.select([id]);
     editor = document.createElement("textarea");
@@ -229,6 +233,7 @@ export function addDrawings(chart, opts) {
       if (controller.escape()) e.preventDefault();
       return;
     }
+    if (e.key === "Enter" && !mod && controller.finishPending()) { e.preventDefault(); return; }
     if (e.key === "Enter" && !mod && controller.keepTransient()) { e.preventDefault(); say("Kept as a Date and price range drawing.", 1500); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && !mod && controller.selected.length) {
       e.preventDefault(); controller.removeSelected(); return;

@@ -18,6 +18,11 @@
 //   hit(d, g, x, y, tol, api)                    is the pointer on it? -> true / false
 //   axis(d, api)                                 optional { price: [...], time: [...] } axis labels
 //   guide       { what, why, how, mistake }      optional beginner guidance (Learning Assist, later stage)
+//   section     "Reversal"                       optional heading the tool sits under in its group's menu
+//   anchors     0 + minAnchors: n                any number of clicks; Enter or a double-click finishes
+//   freehand    true                             press and drag to draw (brush, highlighter)
+//   assist(a, ctx)                               optional: the first click may complete the drawing
+//   moveBy(d, dx, dy, box)                       optional: how a drag moves it (screen-anchored notes)
 //
 // No DOM here except the canvas context handed to draw(), so geometry stays testable.
 
@@ -31,6 +36,8 @@ export const GROUPS = [
   { id: "cursors", name: "Cursors" },
   { id: "lines", name: "Lines" },
   { id: "fib", name: "Fibonacci" },
+  { id: "structure", name: "Market structure" },
+  { id: "patterns", name: "Patterns" },
   { id: "positions", name: "Positions and ranges" },
   { id: "shapes", name: "Shapes" },
   { id: "text", name: "Text and notes" },

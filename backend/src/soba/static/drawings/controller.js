@@ -19,12 +19,14 @@
 
 import { getTool } from "./registry.js";
 import { timeToLogical, logicalToTime, roundToTick } from "./coords.js";
-import { magnetPrice } from "./geometry.js";
+import { magnetPrice, simplifyPath } from "./geometry.js";
 import { newId, SCHEMA } from "./store.js";
 
 const DRAG_PX = 4;            // a press that moves less than this is a click, not a drag
 const ANCHOR_SNAP_PX = 8;     // magnet also snaps to other drawings' anchors this close
 const WEAK_MAGNET_PX = 14;    // weak magnet: snap only when this close to open/high/low/close
+const MAX_FREEHAND = 1500;    // points kept per brush stroke (storage allows 2000 anchors)
+const FREEHAND_STEP_PX = 2;   // a new brush point every 2 px of pointer movement
 
 export function createController({ chart, layer, coords, store, history, prefs, getScope, getBars, getTick, isEnabled, onState }) {
   const el = chart.chartElement();
@@ -163,11 +165,42 @@ export function createController({ chart, layer, coords, store, history, prefs, 
   }
 
   // ---- placing -----------------------------------------------------------------------------
-  function addAnchor(a) {
+  const variable = (t) => t.anchors === 0 && !t.freehand;
+
+  function addAnchor(a, { assist = true } = {}) {
     const t = getTool(tool);
     if (!pending) pending = { type: tool, anchors: [], settings: { ...pendingSettings } };
     pending.anchors.push(a);
+    // Assist (Fair value gap): a first click on the right candle can complete the drawing.
+    if (pending.anchors.length === 1 && t.assist && assist) {
+      const r = t.assist(a, assistContext());
+      if (r) {
+        pending.anchors = r.anchors;
+        pending.settings = { ...pending.settings, ...(r.settings ?? {}) };
+        finish();
+        return;
+      }
+    }
+    if (variable(t)) {
+      if (pending.anchors.length >= (t.maxAnchors ?? 50)) finish();
+      else if (pending.anchors.length === 1) onState?.(`Click each point. Enter or a double-click finishes the ${t.name.toLowerCase()}.`);
+      return;
+    }
     if (pending.anchors.length >= Math.max(1, t.anchors)) finish();
+  }
+
+  /** Enter or double-click: finish a polygon / polyline / path. */
+  function finishVariable() {
+    if (!pending) return false;
+    const t = getTool(pending.type);
+    if (!variable(t)) return false;
+    // A double-click also sent two clicks at the same spot: drop the repeats.
+    const out = [];
+    for (const a of pending.anchors) { const last = out[out.length - 1]; if (!last || last.t !== a.t || last.p !== a.p) out.push(a); }
+    pending.anchors = out;
+    if (out.length < (t.minAnchors ?? 2)) { onState?.(`A ${t.name.toLowerCase()} needs at least ${t.minAnchors ?? 2} points.`); return true; }
+    finish();
+    return true;
   }
 
   function finish() {
@@ -184,7 +217,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       return;
     }
     let d = makeDrawing(t.id, anchors, settings);
-    if (t.init) d = t.init(d, P());
+    if (t.init) d = t.init(d, P(), { toPx: layer.toPx, box: layer.box });
     history.run(`Add ${t.name.toLowerCase()}`, [], () => { store.put(d); return [d.id]; });
     selected = new Set([d.id]);
     backToCursor();
@@ -200,6 +233,40 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       yToPrice: (y) => coords.yToPrice(y),
       shiftBars: (t, n) => logicalToTime(timeToLogical(t, times, tfSec) + n, times, tfSec),
     };
+  }
+
+  // What an assist may read: closed candles only (never the one still forming).
+  function assistContext() {
+    const { times, tfSec, candles } = getBars();
+    return {
+      ...expandContext(),
+      candles,
+      closedCount: Math.max(0, candles.length - 1),
+      barIndex: (t) => { const l = timeToLogical(t, times, tfSec); return l === null || Math.abs(l - Math.round(l)) > 1e-6 ? null : Math.round(l); },
+    };
+  }
+
+  // Freehand points keep their exact position (not snapped to a candle), or the stroke would
+  // turn into steps.
+  function freeAnchor({ x, y }) {
+    const { times, tfSec } = getBars();
+    const l = coords.xToLogical(x), p = coords.yToPrice(y);
+    if (l === null || p === null || !times.length) return null;
+    return { t: +logicalToTime(l, times, tfSec).toFixed(3), p };
+  }
+
+  function finishFreehand() {
+    const t = getTool(pending.type);
+    // Keep only the points that matter (within 1 px of the stroke you drew).
+    const px = pending.anchors.map((a) => layer.toPx(a));
+    if (px.every(Boolean) && px.length > 2) {
+      let eps = 1, keep = simplifyPath(px, eps);
+      while (keep.length > MAX_FREEHAND && eps < 64) keep = simplifyPath(px, (eps *= 2));
+      pending.anchors = keep.map((i) => pending.anchors[i]);
+    }
+    if (pending.anchors.length > MAX_FREEHAND) pending.anchors = pending.anchors.slice(0, MAX_FREEHAND);
+    if (!pending.anchors.length) { pending = null; return; }
+    if (t) finish();
   }
 
   function zoomTo(anchors) {
@@ -226,7 +293,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     if (!start) return;
     drag = {
       ids, handle: hit.handle, start, startY: p.y,
-      startLogical: coords.xToLogical(p.x),
+      startLogical: coords.xToLogical(p.x), startX: p.x,
       orig: new Map(ids.map((id) => [id, structuredClone(store.get(id))])),
       token: history.begin(ids), label: hit.handle ? "Reshape drawing" : ids.length > 1 ? "Move drawings" : "Move drawing",
       alt: e.altKey,
@@ -252,7 +319,8 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       if (l === null || p0 === null || p1 === null) return;
       const dBars = Math.round(l - drag.startLogical), dp = p1 - p0;
       for (const id of drag.ids) {
-        const d0 = drag.orig.get(id);
+        const d0 = drag.orig.get(id), mover = getTool(d0.type)?.moveBy;
+        if (mover) { store.put({ ...mover(d0, p.x - drag.startX, p.y - drag.startY, layer.box), modified: Date.now() }); continue; }
         const anchors = d0.anchors.map((a) => ({
           t: dBars ? logicalToTime(timeToLogical(a.t, times, tfSec) + dBars, times, tfSec) : a.t,
           p: roundToTick(a.p + dp, getTick()),
@@ -304,10 +372,17 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     // A temporary ruler disappears on the next press anywhere.
     if (transient && !pending) { transient = null; changed(); }
 
+    if (t && t.freehand) {
+      take(e);
+      const a = freeAnchor(p);
+      if (a) { pending = { type: tool, anchors: [a], settings: { ...pendingSettings }, last: p }; }
+      changed();
+      return;
+    }
     if (t && t.kind !== "cursor") {
       take(e);
       const a = toAnchor(p, { magnet: !e.altKey });
-      if (a) { pointerAnchor = a; addAnchor(a); }
+      if (a) { pointerAnchor = a; addAnchor(a, { assist: !e.altKey }); }
       changed();
       return;
     }
@@ -348,6 +423,13 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     if (press && Math.hypot(p.x - press.x, p.y - press.y) > DRAG_PX) press.moved = true;
     if (drag) { dragTo(p, e); return; }
     dot = tool === "cursor.dot" && inPane(p) ? p : null;
+    if (pending && getTool(pending.type)?.freehand) {
+      if (press && pending.last && Math.hypot(p.x - pending.last.x, p.y - pending.last.y) >= FREEHAND_STEP_PX) {
+        const a = freeAnchor(p);
+        if (a) { pending.anchors.push(a); pending.last = p; changed(); }
+      }
+      return;
+    }
     if (pending) {
       pointerAnchor = inPane(p) || press ? toAnchor(p, { magnet: !e.altKey }) : pointerAnchor;
       changed();
@@ -366,6 +448,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
   function onPointerUp(e) {
     const p = local(e);
     if (drag) endDrag();
+    else if (pending && getTool(pending.type)?.freehand) { finishFreehand(); changed(); }
     // Press-drag-release with a 2-anchor tool: the release is the second anchor.
     else if (pending && press?.moved && pending.anchors.length === 1 && (getTool(pending.type).anchors === 2)) {
       const a = toAnchor(p, { magnet: !e.altKey });
@@ -378,6 +461,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
 
   function onDblClick(e) {
     if (!isEnabled()) return;
+    if (pending && finishVariable()) { e.preventDefault(); e.stopPropagation(); changed(); return; }
     const p = local(e);
     const hit = inPane(p) ? layer.hitTest(p.x, p.y, 6) : null;
     if (!hit) return;
@@ -391,7 +475,11 @@ export function createController({ chart, layer, coords, store, history, prefs, 
   el.addEventListener("pointerdown", onPointerDown, { capture: true });
   el.addEventListener("pointermove", onPointerMove, { capture: true });
   el.addEventListener("pointerup", onPointerUp, { capture: true });
-  el.addEventListener("pointercancel", () => { if (drag) endDrag(); press = null; swallow = false; }, { capture: true });
+  el.addEventListener("pointercancel", () => {
+    if (drag) endDrag();
+    if (pending && getTool(pending.type)?.freehand) { pending = null; changed(); }
+    press = null; swallow = false;
+  }, { capture: true });
   el.addEventListener("dblclick", onDblClick, { capture: true });
   el.addEventListener("pointerleave", () => { dot = null; snap = null; if (pending) { pointerAnchor = null; } layer.update(); });
 
@@ -405,6 +493,8 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     get dragging() { return !!drag; },
     setTool,
     cancel,
+    /** Enter: finish a polygon, polyline or path being placed. */
+    finishPending() { const r = finishVariable(); if (r) changed(); return r; },
     select,
     /** Escape: cancel what's in progress, else deselect, else go back to the cursor. */
     escape() {

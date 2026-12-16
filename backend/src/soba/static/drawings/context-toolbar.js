@@ -110,15 +110,15 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
       }
     })));
 
-    if (!isText && d.type !== "symbol" && !caps.noStyle) {
+    if (!isText && d.type !== "symbol" && !caps.noStyle && !caps.noLine) {
       // Line width
       bar.appendChild(button(`<svg viewBox="0 0 28 28"><path d="M5 14h18" stroke-width="${Math.min(4, d.style.width ?? 2)}"/></svg>${d.style.width ?? 2}px`, "Line width", (b) => openPop(b, (p) => {
-        for (const w of [1, 2, 3, 4]) {
+        for (const w of caps.widths ?? [1, 2, 3, 4]) {
           p.appendChild(button(`<svg viewBox="0 0 28 28"><path d="M4 14h20" stroke-width="${w}"/></svg>${w}px`, `${w} px`, () => { closePop(); update((x) => ({ ...x, style: { ...x.style, width: w } }), "Change line width"); }, w === d.style.width));
         }
       }, true)));
       // Line style
-      bar.appendChild(button(dashIcon(d.style.dash), "Line style", (b) => openPop(b, (p) => {
+      if (!caps.noDash) bar.appendChild(button(dashIcon(d.style.dash), "Line style", (b) => openPop(b, (p) => {
         for (const k of Object.keys(DASHES)) {
           p.appendChild(button(`${dashIcon(k)}${k[0].toUpperCase() + k.slice(1)}`, k, () => { closePop(); update((x) => ({ ...x, style: { ...x.style, dash: k } }), "Change line style"); }, k === d.style.dash));
         }
@@ -140,7 +140,7 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
       bar.appendChild(button("−", "Smaller", () => update((x) => ({ ...x, style: { ...x.style, size: Math.max(12, (x.style.size ?? 24) - 4) } }), "Symbol size")));
       bar.appendChild(button("+", "Bigger", () => update((x) => ({ ...x, style: { ...x.style, size: Math.min(96, (x.style.size ?? 24) + 4) } }), "Symbol size")));
     }
-    if (caps.text && list.length === 1) bar.appendChild(button(svg(ICON.text), isText ? "Edit text" : "Label", () => editText(d.id)));
+    if (caps.text && list.length === 1) bar.appendChild(button(svg(ICON.text), isText || tool.editable ? "Edit text" : "Label", () => editText(d.id)));
     bar.appendChild(sep());
     if (list.length === 1) {
       bar.appendChild(button(svg(ICON.star), `Use this style for new ${tool.name.toLowerCase()} drawings`, () => {
