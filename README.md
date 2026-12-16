@@ -188,6 +188,8 @@ soba/
         coords.js         time + price <-> screen pixels (drawings never store pixels)
         geometry.js       line, channel, measurement and magnet maths
         registry.js       the tool list and toolbar groups; tools-*.js define the tools
+        fib.js, risk.js   Fibonacci level maths and Long / Short position sizing (risk, costs, margin)
+        settings-panel.js the settings panel of a drawing (Fibonacci levels, position sizing)
         store.js, prefs.js  drawings, undo / redo and preferences (saved in the browser)
         layer.js          paints drawings inside the chart (a Lightweight Charts primitive)
         controller.js     clicks and drags -> drawings; selecting, moving, reshaping

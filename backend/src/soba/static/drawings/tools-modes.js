@@ -63,7 +63,7 @@ registerTool({
     ctx.beginPath(); ctx.moveTo(a.x, my); ctx.lineTo(b.x, my); ctx.moveTo(mx, a.y); ctx.lineTo(mx, b.y); ctx.stroke();
     const lines = rulerText(d.anchors[0], d.anchors[1], api);
     const below = b.y >= a.y;
-    labelBox(ctx, lines, mx, below ? Math.max(a.y, b.y) + 8 : Math.min(a.y, b.y) - 12 - lines.length * 15, { bg: color, color: "#fff", align: "center", size: 11.5, weight: 600 });
+    labelBox(ctx, lines, mx, below ? Math.max(a.y, b.y) + 8 : Math.min(a.y, b.y) - 12 - lines.length * 15, { bg: color, color: "#fff", align: "center", size: 11.5, weight: 600, clampWidth: g.box.width });
   },
   hit: none,
 });

@@ -172,22 +172,34 @@ export function createController({ chart, layer, coords, store, history, prefs, 
 
   function finish() {
     const t = getTool(pending.type);
-    const anchors = pending.anchors;
+    // Tools placed with one click but drawn with more anchors (Long / Short position) fill in the rest.
+    const anchors = t.expand ? t.expand(pending.anchors, expandContext()) : pending.anchors;
     const settings = pending.settings;
     pending = null; pointerAnchor = null; snap = null;
     if (t.kind === "transient") {
       if (t.id === "zoomIn") zoomTo(anchors);
-      else transient = makeDrawing(t.id, anchors, {}, { id: "__transient__" });
+      else { transient = makeDrawing(t.id, anchors, {}, { id: "__transient__" }); onState?.("Press Enter to keep this measurement on the chart."); }
       backToCursor();
       changed();
       return;
     }
-    const d = makeDrawing(t.id, anchors, settings);
+    let d = makeDrawing(t.id, anchors, settings);
+    if (t.init) d = t.init(d, P());
     history.run(`Add ${t.name.toLowerCase()}`, [], () => { store.put(d); return [d.id]; });
     selected = new Set([d.id]);
     backToCursor();
     changed();
     if (t.editable) api.editText?.(d.id);
+  }
+
+  function expandContext() {
+    const { times, tfSec } = getBars();
+    return {
+      tick: getTick(),
+      priceToY: (p) => coords.priceToY(p),
+      yToPrice: (y) => coords.yToPrice(y),
+      shiftBars: (t, n) => logicalToTime(timeToLogical(t, times, tfSec) + n, times, tfSec),
+    };
   }
 
   function zoomTo(anchors) {
@@ -228,9 +240,10 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       const q = toAnchor(p, { magnet: !e.altKey, exclude: d0.id });
       if (!q) return;
       const anchors = d0.anchors.map((a) => ({ ...a }));
+      // A handle moves one anchor's time and/or one anchor's price (null = leave it).
       const set = drag.handle.set;
-      if (anchors[set.t]) anchors[set.t].t = q.t;
-      if (anchors[set.p]) anchors[set.p].p = q.p;
+      if (set.t !== null && anchors[set.t]) anchors[set.t].t = q.t;
+      if (set.p !== null && anchors[set.p]) anchors[set.p].p = q.p;
       store.put({ ...store.get(d0.id), anchors, modified: Date.now() });
     } else {
       // Moving whole drawings: by whole bars in time (so anchors stay on candles on every
@@ -401,6 +414,17 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       return false;
     },
     remove,
+    /** Enter after a ruler: keep it as a "Date and price range" drawing. */
+    keepTransient() {
+      if (!transient || transient.type !== "ruler") return false;
+      const d = makeDrawing("datePriceRange", transient.anchors);
+      transient = null;
+      history.run("Keep measurement", [], () => { store.put(d); return [d.id]; });
+      selected = new Set([d.id]);
+      changed();
+      return true;
+    },
+    get transient() { return transient; },
     removeSelected() { return remove([...selected].filter((id) => editable(store.get(id))), selected.size > 1 ? "Delete drawings" : "Delete drawing"); },
     /** Change the selected drawings (fn gets a copy and returns the new version). One undo step. */
     updateSelected(fn, label = "Change style") {

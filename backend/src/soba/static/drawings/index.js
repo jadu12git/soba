@@ -19,7 +19,8 @@
 //     getScope: () => ({ workspace, market, instance, symbol }),
 //     getTimeframe: () => "1m",
 //     getChartKind: () => "time",                         // "price" (Renko, Line Break): drawings hide
-//     getInstrument: () => ({ tickSize: 0.1, precision: 1 }),
+//     getInstrument: () => ({ tickSize: 0.1, precision: 1, trading: {...} }),   // trading = the server's spec
+//     getSpread: () => 1.2,                               // latest ask - bid (position cost estimates)
 //   });
 //   drawings.setSnapshot(candles, forming);   // pass along the SAME candle messages the chart gets
 //   drawings.onCandle(candle, isFinal);
@@ -31,6 +32,11 @@
 import "./tools-modes.js";
 import "./tools-lines.js";
 import "./tools-annotations.js";
+import "./tools-fib.js";
+import "./tools-position.js";
+import "./tools-ranges.js";
+import { createSettingsPanel } from "./settings-panel.js";
+import { tradingSpec } from "./risk.js";
 import { getTool, allTools } from "./registry.js";
 import { createCoords } from "./coords.js";
 import { createDrawingStore, createHistory } from "./store.js";
@@ -86,11 +92,18 @@ export function addDrawings(chart, opts) {
   const coords = createCoords({ chart, series: () => opts.getSeries(), bars });
   const fmtPrice = (p) => (+p).toFixed(inst().precision);
   const fmtTime = (t) => { const iso = new Date(t * 1000).toISOString(); return iso.slice(0, 10) + " " + iso.slice(11, 16); };
+  // What tools get to paint and measure with. Everything here is read-only.
+  function getApi() {
+    return {
+      tick: inst().tickSize, precision: inst().precision, candles: { times, volumes, tfSec: tfSec() }, fmtPrice, fmtTime,
+      trading: tradingSpec(inst().trading), spread: opts.getSpread?.() ?? 0,
+    };
+  }
   let controller = null;
   const layer = createDrawingLayer({
     coords,
     getModel: () => controller.model(),
-    getApi: () => ({ tick: inst().tickSize, precision: inst().precision, candles: { times, volumes, tfSec: tfSec() }, fmtPrice, fmtTime }),
+    getApi,
   });
 
   const wrap = opts.wrap;
@@ -178,11 +191,13 @@ export function addDrawings(chart, opts) {
     getSymbolChoice: () => prefs.get().symbol,
     setSymbolChoice: (id) => prefs.set({ symbol: id }),
   });
-  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText });
+  const settingsPanel = createSettingsPanel(wrap, { controller, store, prefs, getApi });
+  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id) });
 
   function refreshUi() {
     toolbar.refresh();
     ctxBar.refresh();
+    settingsPanel.refresh();
   }
   prefs.onChange(() => { layer.update(); refreshUi(); });
   store.onChange(() => { controller.prune(); layer.update(); });
@@ -214,6 +229,7 @@ export function addDrawings(chart, opts) {
       if (controller.escape()) e.preventDefault();
       return;
     }
+    if (e.key === "Enter" && !mod && controller.keepTransient()) { e.preventDefault(); say("Kept as a Date and price range drawing.", 1500); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && !mod && controller.selected.length) {
       e.preventDefault(); controller.removeSelected(); return;
     }
