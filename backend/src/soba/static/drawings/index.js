@@ -15,6 +15,8 @@
 //   favorites-bar.js    your starred tools, at the top left of the chart
 //   shortcuts-dialog.js the shortcut list (press ?), where you can change tool shortcuts
 //   manage.js           the maths behind those (layer order, timeframes, shortcut conflicts)
+//   learning.js         Learning Assist: tool guides, step hints, "Review my analysis" rules
+//   learning-ui.js      the guide card, the hint line and the review panel
 //
 //   import { addDrawings } from "/static/drawings/index.js";
 //   const drawings = addDrawings(chart, {
@@ -44,11 +46,14 @@ import "./tools-structure.js";
 import "./tools-patterns.js";
 import "./tools-shapes.js";
 import "./tools-notes.js";
+import "./tools-advanced.js";
 import { createSettingsPanel } from "./settings-panel.js";
 import { createObjectTree } from "./object-tree.js";
 import { createFavoritesBar } from "./favorites-bar.js";
 import { createShortcutsDialog } from "./shortcuts-dialog.js";
 import { effectiveShortcuts } from "./manage.js";
+import { createLearningUi } from "./learning-ui.js";
+import { planFor } from "./tools-position.js";
 import { tradingSpec } from "./risk.js";
 import { getTool, allTools } from "./registry.js";
 import { createCoords } from "./coords.js";
@@ -108,7 +113,7 @@ export function addDrawings(chart, opts) {
   // What tools get to paint and measure with. Everything here is read-only.
   function getApi() {
     return {
-      tick: inst().tickSize, precision: inst().precision, candles: { times, volumes, tfSec: tfSec() }, fmtPrice, fmtTime,
+      tick: inst().tickSize, precision: inst().precision, candles: { times, volumes, tfSec: tfSec(), bars: candles }, fmtPrice, fmtTime,
       trading: tradingSpec(inst().trading), spread: opts.getSpread?.() ?? 0,
     };
   }
@@ -203,12 +208,14 @@ export function addDrawings(chart, opts) {
   // Shortcuts: each tool's default, unless you changed it (keyboard shortcuts dialog).
   const shortcutMap = () => effectiveShortcuts(allTools(), prefs.get().shortcuts);
   const shortcutOf = (id) => shortcutMap().get(id) ?? null;
-  let tree = null, keysDialog = null;
+  let tree = null, keysDialog = null, learningUi = null;
   const toolbar = createToolbar(opts.toolbar, {
     controller, prefs, counts, onRemove: removeWhat, shortcutOf,
     onObjectTree: () => { tree.toggle(); refreshUi(); },
     onShortcuts: () => keysDialog.toggle(),
     isTreeOpen: () => !!tree?.isOpen,
+    onReview: () => { learningUi.toggleReview(); refreshUi(); },
+    isReviewOpen: () => !!learningUi?.reviewOpen,
     getSymbolChoice: () => prefs.get().symbol,
     setSymbolChoice: (id) => prefs.set({ symbol: id }),
   });
@@ -219,14 +226,37 @@ export function addDrawings(chart, opts) {
   });
   keysDialog = createShortcutsDialog(wrap, { prefs, onClose: () => opts.toolbar.querySelector('[data-mgmt="keys"] .drw-btn')?.focus() });
   const favBar = createFavoritesBar(wrap, { controller, prefs, shortcutText: (id) => shortcutLabel(shortcutOf(id)) });
-  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id) });
+  learningUi = createLearningUi(wrap, {
+    controller, store, prefs, getScope: () => opts.getScope(), getApi, planFor, onRefresh: () => toolbar.refresh(),
+    // Closed candles only: the last one is still forming, so the review never sees it.
+    getClosedCandles: () => candles.slice(0, -1),
+  });
+  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id), showGuide: (type) => learningUi.showGuide(type, { force: true }) });
+
+  // Screen readers: say what got selected and what you can do with it (visually hidden).
+  const sr = document.createElement("div");
+  sr.setAttribute("aria-live", "polite");
+  sr.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap";
+  wrap.appendChild(sr);
+  let lastSel = "";
+  function announceSelection() {
+    const ids = controller.selected, key = ids.join(",");
+    if (key === lastSel) return;
+    lastSel = key;
+    if (!ids.length) { sr.textContent = ""; return; }
+    const d = store.get(ids[0]), name = d ? d.name || getTool(d.type)?.name : "";
+    sr.textContent = ids.length > 1 ? `${ids.length} drawings selected.` : `${name} selected.`;
+    sr.textContent += " Arrow keys move it, Shift+arrows move faster, Delete removes it, Escape deselects.";
+  }
 
   function refreshUi() {
+    announceSelection();
     toolbar.refresh();
     ctxBar.refresh();
     settingsPanel.refresh();
     tree.refresh();
     favBar.refresh();
+    learningUi.refresh();
   }
   prefs.onChange(() => { layer.update(); refreshUi(); });
   store.onChange(() => { controller.prune(); layer.update(); tree.refresh(); });
@@ -273,6 +303,12 @@ export function addDrawings(chart, opts) {
     }
     if (e.ctrlKey && !e.metaKey && e.code === "KeyY" && history.canRedo) {
       e.preventDefault(); const label = history.redo(); if (label) say(`Redo: ${label}`, 1500); return;
+    }
+    // Arrow keys move the selected drawings: one bar / one tick (Shift: 10).
+    if (!mod && !e.altKey && e.key.startsWith("Arrow") && controller.selected.length && !controller.pending) {
+      const k = e.shiftKey ? 10 : 1;
+      const [db, dt] = { ArrowLeft: [-k, 0], ArrowRight: [k, 0], ArrowUp: [0, k], ArrowDown: [0, -k] }[e.key] ?? [0, 0];
+      if ((db || dt) && controller.nudgeSelected(db, dt)) { e.preventDefault(); return; }
     }
     if (mod && !e.altKey && !e.shiftKey && e.code === "KeyD" && controller.selected.length) {
       e.preventDefault(); controller.duplicateSelected(); return;

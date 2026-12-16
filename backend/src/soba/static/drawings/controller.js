@@ -540,6 +540,28 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       });
       changed();
     },
+    /**
+     * Keyboard move (arrow keys): the selected drawings move by whole bars in time and by ticks
+     * in price, so they stay on candles and on valid prices. One undo step per press.
+     */
+    nudgeSelected(dBars, dTicks) {
+      const ids = [...selected].filter((id) => editable(store.get(id)));
+      if (!ids.length) return false;
+      const { times, tfSec } = getBars(), tick = getTick();
+      history.run("Nudge drawing", ids, () => {
+        for (const id of ids) {
+          const d = store.get(id), mover = getTool(d.type)?.moveBy;
+          if (mover) { store.put({ ...mover(d, dBars * 8, -dTicks * 8, layer.box), modified: Date.now() }); continue; }
+          const anchors = d.anchors.map((a) => ({
+            t: dBars ? logicalToTime(timeToLogical(a.t, times, tfSec) + dBars, times, tfSec) : a.t,
+            p: dTicks ? roundToTick(a.p + dTicks * tick, tick) : a.p,
+          }));
+          store.put({ ...d, anchors, modified: Date.now() });
+        }
+      });
+      changed();
+      return true;
+    },
     duplicateSelected() {
       const src = [...selected].map((id) => store.get(id)).filter(Boolean);
       if (!src.length) return;

@@ -16,6 +16,7 @@ import { fairValueGap, STRUCTURE_LABELS } from "../../src/soba/static/drawings/t
 import { abcdRatios } from "../../src/soba/static/drawings/tools-patterns.js";
 import "../../src/soba/static/drawings/tools-shapes.js";
 import "../../src/soba/static/drawings/tools-notes.js";
+import "../../src/soba/static/drawings/tools-advanced.js";
 import { SYMBOLS, symbolSvg, searchSymbols } from "../../src/soba/static/drawings/symbols.js";
 import { tradingSpec } from "../../src/soba/static/drawings/risk.js";
 

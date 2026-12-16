@@ -64,7 +64,7 @@ const commonFields = (kind) => [
 ].filter((f) => !f.only || f.only === kind);
 
 registerTool({
-  id: "fibRetracement", name: "Fib retracement", group: "fib", icon: ICON.retr, anchors: 2,
+  id: "fibRetracement", name: "Fib retracement", group: "fib", section: "Fibonacci", icon: ICON.retr, anchors: 2,
   shortcut: { code: "KeyF", alt: true },
   style: { width: 1, fillOpacity: 0.08 },
   settings: FIB_SETTINGS(RETRACEMENT_LEVELS),
@@ -104,7 +104,7 @@ registerTool({
 });
 
 registerTool({
-  id: "fibExtension", name: "Trend-based Fib extension", group: "fib", icon: ICON.ext, anchors: 3,
+  id: "fibExtension", name: "Trend-based Fib extension", group: "fib", section: "Fibonacci", icon: ICON.ext, anchors: 3,
   shortcut: { code: "KeyE", alt: true },
   style: { width: 1, fillOpacity: 0.08 },
   settings: { ...FIB_SETTINGS(EXTENSION_LEVELS), extendRight: false },

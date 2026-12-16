@@ -21,6 +21,7 @@ import "../../src/soba/static/drawings/tools-structure.js";
 import "../../src/soba/static/drawings/tools-patterns.js";
 import "../../src/soba/static/drawings/tools-shapes.js";
 import "../../src/soba/static/drawings/tools-notes.js";
+import "../../src/soba/static/drawings/tools-advanced.js";
 import { lineStats } from "../../src/soba/static/drawings/tools-lines.js";
 import { rulerText } from "../../src/soba/static/drawings/tools-modes.js";
 import { SYMBOLS, searchSymbols, getSymbol } from "../../src/soba/static/drawings/symbols.js";

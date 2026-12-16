@@ -35,7 +35,7 @@ export const ORANGE = "#ff7a1a";
 export const GROUPS = [
   { id: "cursors", name: "Cursors" },
   { id: "lines", name: "Lines" },
-  { id: "fib", name: "Fibonacci" },
+  { id: "fib", name: "Fibonacci and Gann" },
   { id: "structure", name: "Market structure" },
   { id: "patterns", name: "Patterns" },
   { id: "positions", name: "Positions and ranges" },

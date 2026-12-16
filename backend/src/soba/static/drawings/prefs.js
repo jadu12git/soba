@@ -13,6 +13,7 @@
 //   favorites    tool ids on the favorites bar; favoritesBar: show that bar
 //   shortcuts    your own tool shortcuts: { toolId: { code, alt, shift } | null (none) }
 //   stylePresets named styles per tool: { toolType: { name: style } }
+//   learning     Learning Assist on (tool guides, step hints); seenGuides: tools whose guide you closed
 // Every value is checked when loaded, so a damaged or old entry falls back to the default.
 
 import { sanitizeShortcuts, sanitizeStylePresets } from "./manage.js";
@@ -23,7 +24,7 @@ export const DEFAULT_PREFS = {
   cursor: "cursor.cross", lastInGroup: {}, recent: [], magnet: "off", sticky: false, lockAll: false, hideAll: false,
   styles: {}, symbol: "arrowUp",
   practiceBalance: 10000, practiceRisk: 1, riskLimit: 2, fibPresets: { retracement: {}, extension: {} },
-  favorites: [], favoritesBar: true, shortcuts: {}, stylePresets: {},
+  favorites: [], favoritesBar: true, shortcuts: {}, stylePresets: {}, learning: true, seenGuides: [],
 };
 
 export function sanitizePrefs(raw, isTool = () => true) {
@@ -54,6 +55,8 @@ export function sanitizePrefs(raw, isTool = () => true) {
   }
   if (Array.isArray(r.favorites)) out.favorites = [...new Set(r.favorites.filter((v) => typeof v === "string" && isTool(v)))].slice(0, 24);
   out.favoritesBar = r.favoritesBar !== false;
+  out.learning = r.learning !== false;
+  if (Array.isArray(r.seenGuides)) out.seenGuides = r.seenGuides.filter((v) => typeof v === "string" && isTool(v)).slice(-300);
   out.shortcuts = sanitizeShortcuts(r.shortcuts, isTool);
   out.stylePresets = sanitizeStylePresets(r.stylePresets, isTool);
   return out;

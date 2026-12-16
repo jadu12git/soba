@@ -19,6 +19,7 @@ import "../../src/soba/static/drawings/tools-structure.js";
 import "../../src/soba/static/drawings/tools-patterns.js";
 import "../../src/soba/static/drawings/tools-shapes.js";
 import "../../src/soba/static/drawings/tools-notes.js";
+import "../../src/soba/static/drawings/tools-advanced.js";
 import { planFor } from "../../src/soba/static/drawings/tools-position.js";
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);

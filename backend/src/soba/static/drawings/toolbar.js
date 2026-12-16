@@ -77,6 +77,8 @@ const CSS = `
   .drw-tip .k { color:#8b93a1; margin-left:8px; }
   @media (max-width: 700px) { .drw-bar { width:40px; } .drw-grp, .drw-btn { width:36px; } }
   @media (prefers-reduced-motion: reduce) { .drw-more { transition:none; } }
+  /* Touch: bigger targets, and the menu arrows are always visible (there is no hover). */
+  @media (pointer: coarse) { .drw-grp, .drw-btn { height:44px; } .drw-more { opacity:1; width:14px; height:16px; } .drw-item { padding:10px 8px; } .drw-favbtn { width:36px; height:36px; color:#8b93a1; } }
 `;
 
 const STAR = '<path d="M14 4l2.9 6.2 6.6.7-5 4.5 1.4 6.6L14 18.6 8.1 22l1.4-6.6-5-4.5 6.6-.7z"/>';
@@ -90,6 +92,7 @@ export const MGMT_ICONS = {
   eye: '<path d="M3 14s4-7 11-7 11 7 11 7-4 7-11 7S3 14 3 14z"/><circle cx="14" cy="14" r="3"/>',
   eyeOff: '<path d="M3 14s4-7 11-7 11 7 11 7-4 7-11 7S3 14 3 14z"/><circle cx="14" cy="14" r="3"/><path d="M5 23 23 5"/>',
   tree: '<path d="M5 6h4M5 14h4M5 22h4M12 6h11M15 14h8M15 22h8M7 6v16"/>',
+  learn: '<path d="M14 6 3 11l11 5 11-5z"/><path d="M8 13.5V19c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5M25 11v6"/>',
   keys: '<rect x="3" y="8" width="22" height="13" rx="2"/><path d="M7 12h1M11 12h1M15 12h1M19 12h1M7 16h1M10 17h8M20 16h1"/>',
   trash: '<path d="M6 8h16M11.5 8V5.5h5V8M8 8l1 15h10l1-15M12 12v7M16 12v7"/>',
 };
@@ -101,7 +104,7 @@ function addStylesOnce() {
   document.head.appendChild(s);
 }
 
-export function createToolbar(container, { controller, prefs, onRemove, counts, getSymbolChoice, setSymbolChoice, shortcutOf = (id) => getTool(id)?.shortcut, onObjectTree, onShortcuts, isTreeOpen = () => false }) {
+export function createToolbar(container, { controller, prefs, onRemove, counts, getSymbolChoice, setSymbolChoice, shortcutOf = (id) => getTool(id)?.shortcut, onObjectTree, onShortcuts, isTreeOpen = () => false, onReview, isReviewOpen = () => false }) {
   addStylesOnce();
   const bar = document.createElement("nav");
   bar.className = "drw-bar";
@@ -333,6 +336,18 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
   const remove = mgmtButton("remove", (wrap) => openRemove(wrap), (wrap) => openRemove(wrap));
   const tree = mgmtButton("tree", () => onObjectTree?.());
   const keys = mgmtButton("keys", () => onShortcuts?.());
+  // Learning: the button opens "Review my analysis"; its menu turns Learning Assist on or off.
+  const learn = mgmtButton("learn", () => onReview?.(), (wrap) => openMenu(wrap, (m) => {
+    const p = prefs.get();
+    m.innerHTML = "<h4>Learning</h4>";
+    m.appendChild(item(svg(MGMT_ICONS.learn), "Review my analysis", { desc: "Plain rules about your drawings, checked against the closed candles on this chart.", onClick: () => { closeMenu(); onReview?.(); } }));
+    m.appendChild(item(svg(MGMT_ICONS.learn), p.learning ? "Turn off Learning Assist" : "Turn on Learning Assist", {
+      desc: "A short guide the first time you pick each tool, and step-by-step hints while you place it.", on: p.learning,
+      onClick: () => { closeMenu(); prefs.set({ learning: !p.learning }); },
+    }));
+    m.appendChild(item(svg(MGMT_ICONS.learn), "Show every tool guide again", { desc: `${p.seenGuides.length} guide${p.seenGuides.length === 1 ? "" : "s"} closed so far.`, onClick: () => { closeMenu(); prefs.set({ seenGuides: [], learning: true }); } }));
+    m.addEventListener("keydown", menuKeys);
+  }));
 
   function openRemove(wrap) {
     const c = counts();
@@ -375,6 +390,7 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
   for (const el of [magnet, sticky, lock, hide]) bar.appendChild(el);
   bar.appendChild(document.createElement("hr"));
   bar.appendChild(tree);
+  bar.appendChild(learn);
   bar.appendChild(keys);
   bar.appendChild(remove);
 
@@ -415,6 +431,7 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
     set(remove, false, MGMT_ICONS.trash, "Remove drawings");
     set(tree, isTreeOpen(), MGMT_ICONS.tree, "Object Tree: every drawing on this chart");
     set(keys, false, MGMT_ICONS.keys, "Keyboard shortcuts (?)");
+    set(learn, isReviewOpen(), MGMT_ICONS.learn, p.learning ? "Review my analysis (Learning Assist is on)" : "Review my analysis");
   }
   refresh();
 
