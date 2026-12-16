@@ -1,0 +1,274 @@
+# Broker and execution engine: plan and rules
+
+SOBA's simulated brokerage: virtual accounts that trade SOBA's own synthetic markets with
+orders, fills, positions, margin and an auditable ledger. **Everything is virtual money.** There
+are no deposits, withdrawals, real brokers or real market data, and nothing here can become one.
+
+The backend is the only source of truth. The browser may show estimates while you type, but
+execution prices, balances, P&L and margin always come from the server.
+
+It is built in **stages, one pull request per stage or pair of stages**.
+
+| Stage | What | Status |
+|---|---|---|
+| 1 | Financial foundation: instrument specs, accounts, ledger, bid/ask quotes, money rules, storage | **This PR** |
+| 2 | Core execution: order state machine, market/limit/stop, fills, netting positions, P&L | **This PR** |
+| 3 | Risk and protection: SL/TP (OCO), brackets, trailing stops, sizing, margin, liquidation | **This PR** (backend) |
+| 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel | Next PR |
+| 5 | History screens, live account sync in the page, reset UI | After 4 |
+| 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review | After 5 (backend data is ready) |
+| 7 | Advanced execution: liquidity, partial fills, more commission models | Blocked, see "Not supported yet" |
+| 8 | Validation sweep: accessibility, responsive, final report | Last |
+
+Stages 1 to 3 are backend only: the page doesn't show trading yet. Everything is reachable
+through the REST API (`/docs` on a running server) and covered by tests.
+
+## What existed before (inspected first)
+
+| Area | Finding | Consequence |
+|---|---|---|
+| Market engine | Deterministic ticks with **integer bid, ask and mid**, a spread that widens with volatility, thin liquidity and shocks, per-tick volume and buyer/seller split | The quote service uses these ticks as they are. No second price model. |
+| Instruments | `InstrumentSpec` + `TradingSpec` (multiplier, quantity step, commission, margin rate) already used by the Long/Short planner | Extended, not duplicated: max quantity, maintenance ratio, base/quote currency |
+| Clock | Simulated time, speed, pause; demo market at 60x | All broker times are simulated ms; nothing uses real market hours |
+| Database | None (everything in memory) | Added SQLite (in the standard library, no server, real transactions) |
+| Accounts, auth, orders | None | Added guest identities and the whole brokerage |
+| WebSocket | One connection multiplexes subscriptions through the hub | New `account` channel on the same connection |
+| Risk maths | `static/drawings/risk.js` (planner) | Backend uses the same rule (see "Risk-based sizing") |
+
+## Architecture (`backend/src/soba/broker/`)
+
+| Module | Responsibility (spec name) |
+|---|---|
+| `money.py` | Rounding policy for money, quantities, average prices |
+| `instruments.py` | Instrument Specification Registry, currency conversion |
+| `quotes.py` | Market Quote Service (latest bid/ask per instrument, staleness, de-duplication) |
+| `models.py` | Orders, executions, positions, trades, ledger entries, accounts; the order state machine |
+| `calc.py` | P&L, commission (Transaction Cost Engine), margin and leverage, sizing formulas |
+| `service.py` | Trading Account Service, Order Management + Validation, Execution Engine, Position Management, Margin/Risk/Liquidation, Account Ledger posting, Trading Events, Reconciliation |
+| `store.py` | Persistence, schema and constraints |
+| `auth.py` | Guest identities, rate limiting |
+| `views.py` | JSON shapes shared by REST and WebSocket |
+| `api/broker.py` | Brokerage API |
+| `streaming/gateway.py` | Real-time trading WebSocket channel |
+
+`service.py` is one class because every operation must run under one lock and one transaction;
+the formulas it uses live in the small pure modules above, so they can be tested by hand.
+
+## Instruments
+
+| Symbol | Kind | Unit | Multiplier | Tick value (per unit) | Min / step / max | Commission | Max leverage |
+|---|---|---|---|---|---|---|---|
+| SBX | index future-style | contract | 10 per point | 1.00 | 1 / 1 / 100 | 2.00 per contract per side | 20:1 (5%) |
+| ARCZEN | currency pair | units of ARC | 1 | 0.00001 | 1,000 / 1,000 / 10,000,000 | 0.00003 per unit per side | 50:1 (2%) |
+| KITE | crypto coin | coin | 1 | 0.01 | 0.001 / 0.001 / 100 | 0.1% of value per side | 2:1 (50%) |
+| OREX | crude future-style | contract (100 bbl) | 100 | 1.00 | 1 / 1 / 100 | 2.50 per contract per side | 10:1 (10%) |
+
+All are cash-settled on the synthetic price, traded 24/7 in simulated time, and support market,
+limit, stop and stop-limit orders with GTC, GTD, IOC and FOK. Full specs:
+`GET /v1/markets/{market}/trading-specs`.
+
+**Currency.** Accounts are in simulated USD. ARCZEN is quoted in the fictional Zenith Dollar
+(ZND), which SOBA defines as pegged 1:1 to the account dollar. A floating rate would need a
+second synthetic price series; a fixed, documented peg is consistent until then.
+
+## Money rules
+
+* Prices are integer ticks (exact). Quantities must be exact multiples of the step: a wrong
+  quantity is **rejected, never silently rounded**.
+* Ledger amounts are rounded to 0.01: P&L half-even (no bias), commissions half-up, margin up.
+* Average entry prices keep 12 decimals. Everything is `Decimal`, stored as decimal text.
+
+## Accounts and the ledger
+
+* Personal **practice** accounts: default 10,000 virtual USD (100 to 10,000,000), leverage
+  1, 2, 5, 10, 20, 50 or 100 (default 20). `competitive` and `challenge` types exist in the model
+  (standard rules, enforced limits, no resets) but can't be created until the competition system.
+* **Balance = sum of the ledger.** Every cash change is one immutable entry with an id, account,
+  period, type, amount, balance after, order/position/execution references, simulated and server
+  time, a unique idempotency key and metadata. Types: `initial_capital`, `realized_pnl`,
+  `commission`, `financing` (none charged yet: no instrument defines it), `adjustment`,
+  `negative_balance_protection`.
+* Opening a position moves no cash. Unrealized P&L is never written to the ledger.
+* Commission is charged on every fill. The spread is **not** charged separately: it's already in
+  the price (buys pay the ask), so charging it again would count it twice.
+* `GET /v1/accounts/{id}/reconcile` rebuilds the balance from the ledger and from trades and
+  fills, and checks all three agree.
+
+Formulas (`calc.py`):
+
+```
+balance       = initial capital + realized P&L - commissions + adjustments
+unrealized    = per position: (mark - avg entry) x qty x multiplier   (reversed for shorts)
+                mark = bid for longs, ask for shorts (what you'd get by closing now)
+equity        = balance + unrealized
+margin rate   = max(instrument margin rate, 1 / account leverage)
+used margin   = sum of notional at the mark x margin rate
+maintenance   = used margin x 50% (instrument maintenance_ratio)
+reserved      = margin of working entry orders that would add exposure, at their price
+free margin   = equity - used - reserved
+margin level  = equity / used x 100   (shown as "no margin in use" when used = 0)
+buying power  = free margin x account leverage (notional you could still add)
+```
+
+Leverage never multiplies P&L. It only changes how much margin holds the same exposure.
+
+## Orders
+
+State machine (`models.py`, every transition is a stored event):
+
+```
+created -> submitted -> validating -> accepted -> pending -> filled
+                                   \-> rejected      |  \-> triggered -> filled
+                                                     |  \-> cancellation_pending -> cancelled
+                                                     \-> expired
+```
+
+Filled, cancelled, rejected and expired are final. A cancelled order can't fill, a filled order
+can't be cancelled, an order can't fill twice (also a database constraint: one fill per order
+per market event), and an expired order can't reopen.
+
+Rejections carry a code and a sentence: `insufficient_margin`, `invalid_quantity`,
+`invalid_price_increment`, `missing_price`, `unsupported_order_type`, `invalid_protective_order`,
+`invalid_expiry`, `stale_market_quote`, `account_restricted`, `instrument_unavailable`,
+`risk_limit`.
+
+### Execution model
+
+The engine has **no order book depth**, only a bid and an ask per tick. So the model is simple
+and says so:
+
+* An order only executes on a quote that came **after** it was accepted.
+* **Market**: next quote's ask (buy) or bid (sell). This can differ from what you saw when you
+  clicked: latency slippage, which can go either way.
+* **Limit**: buy fills when ask <= limit, at the ask; sell when bid >= limit, at the bid. Never
+  worse than the limit. A marketable limit is accepted and fills on the next quote if still
+  marketable.
+* **Stop**: buy triggers when ask >= stop, sell when bid <= stop, and fills at that quote's
+  price, which may be past the stop after a jump (gap slippage). A stop on the wrong side of the
+  market is rejected (it would trigger at once; a limit order does that job).
+* **Stop-limit**: triggers like a stop, then works as a limit. It can stay unfilled if the price
+  runs past the limit.
+* Every fill is the **whole remaining quantity**, so IOC and FOK are exact: fill completely on
+  the first eligible quote, or cancel. No partial fills and no size impact yet.
+* Within one quote: stop losses first, then take profits, then closes, then entries; ties by
+  creation time and sequence. Every tick is evaluated (not the coalesced chart updates), and a
+  replayed or out-of-order tick (same or lower `seq`) is ignored.
+* While the market is **paused**, you can still submit, change and cancel orders. They become
+  eligible with the first quote after resume. A paused market creates no fills.
+* GTD expiry uses simulated time.
+
+### Positions (netting)
+
+One net position per instrument per account (enforced by a unique index). A buy adds to a long
+(weighted average entry) or reduces a short; an order bigger than the opposite position closes
+it and opens the rest in the other direction. Each closing fill creates a **trade** record:
+entry, exit, quantity, gross, allocated entry commission + exit commission, net, holding time,
+exit reason, original plan (initial stop/target, planned risk), and the best and worst prices
+seen while open (for MFE/MAE). Hedging accounts are not supported.
+
+### Protection
+
+* Stop loss and take profit are real orders: reduce-only, sized to the open quantity, and one
+  cancels the other. Closing the position cancels them; a partial close shrinks them.
+* Attach them on the entry order (bracket) or later. They're checked against the **current**
+  market (a long's stop must be under the bid), not the entry, so you can lock in profit.
+  `"breakeven"` moves the stop to the entry, rounded so it never sits on the losing side.
+* Trailing stops: distance in price, ticks or percent. Reference = bid for longs, ask for
+  shorts. Checked first, then ratcheted, once per quote, in whole ticks, only in your favour.
+  Runs on the server, whether or not a browser is open. ATR-based trailing isn't offered yet.
+* The original stop and planned risk stay on the position and its trades even if you move the
+  stop later.
+
+### Margin calls and liquidation
+
+* Equity below used margin (level < 100%): **margin call**. A warning event, and only orders
+  that reduce exposure are accepted until it recovers.
+* Equity below maintenance (50% of used): **stop-out**. Working entry orders are cancelled, then
+  positions close one by one, **largest unrealized loss first**, at the current quote, until
+  equity is back above maintenance. Not guaranteed at the threshold price.
+* If the balance ends below zero, practice accounts get a recorded
+  `negative_balance_protection` entry back to zero. Nothing is reset silently.
+
+### Risk-based sizing
+
+`sizing: {mode: "risk_amount" | "risk_percent", value}` with a stop loss. Per-unit risk =
+stop distance x multiplier + commission on entry and exit (+ one spread when the entry is a chart
+price; the ticket uses the executable price, which already includes it). The size is rounded
+**down** to the step, so the estimate never exceeds the budget. Same rule as the planner.
+
+### Practice risk rules (warnings or enforced)
+
+`PUT /v1/accounts/{id}/risk-settings`: max risk per trade (%), max daily realized loss, max open
+positions, max leverage (exposure / equity), max exposure per instrument, require a stop loss.
+Practice accounts choose warn-only or enforce; competitive and challenge accounts always
+enforce. Every order response and preview also lists educational warnings (no stop loss, high
+exposure, low free margin, adding to a position).
+
+### Resets
+
+A practice reset needs `confirm: true`. Working orders are cancelled, positions close at the
+latest quote (exit reason `account_reset`), the period is archived with its final balance, and a
+new period starts with fresh capital. History stays, filterable by `period`.
+
+**Market resets.** The 60x practice market is regenerated when the server restarts, so its
+price series changes. Positions from the old series close at the last price the broker saved
+(saved every few seconds, never per tick), exit reason `market_reset`; their orders are
+cancelled. The global market keeps the same series across restarts on the same day.
+
+## API
+
+All under `/v1`, problem+json errors with a `code`. Auth: `POST /auth/guest` returns a token;
+send `Authorization: Bearer <token>`. Only a hash is stored. Trading routes are rate-limited.
+
+| Method | Path | |
+|---|---|---|
+| POST | `/auth/guest` | new practice identity |
+| GET | `/markets/{m}/trading-specs` | instrument specifications |
+| GET/POST | `/accounts` | list / create |
+| GET | `/accounts/{a}` | snapshot: summary, positions, working orders, `event_seq` |
+| POST | `/accounts/{a}/reset` | `{confirm, initial_balance?, leverage?}` |
+| PUT | `/accounts/{a}/risk-settings` | practice rules |
+| GET | `/accounts/{a}/periods`, `/reconcile` | |
+| POST | `/accounts/{a}/orders/preview` | estimates, changes nothing |
+| POST | `/accounts/{a}/orders` | submit (`Idempotency-Key` header) |
+| GET | `/accounts/{a}/orders`, `/orders/{o}` | history; one order with its state history |
+| PATCH/DELETE | `/accounts/{a}/orders/{o}` | modify / cancel a working entry order |
+| GET | `/accounts/{a}/positions` | |
+| PATCH | `/accounts/{a}/positions/{p}/protection` | `{stop_loss, take_profit, trailing}`; null removes |
+| POST | `/accounts/{a}/positions/{p}/close` | `{quantity?}`, a reduce-only market order |
+| POST | `/accounts/{a}/positions/close-all` | `{confirm: true, symbol?}` |
+| GET | `/accounts/{a}/trades`, `/trades.csv`, `/executions`, `/ledger`, `/events?after=` | |
+
+**WebSocket** (`/v1/stream`): `{"op":"subscribe","channel":"account","id":"a1","account":...,
+"token":...}` returns a snapshot, then `account_event` messages (each with the account's gap-free
+`event.seq`) and coalesced `account` summaries. After a reconnect: subscribe again (the snapshot
+is the truth) and fetch `/events?after=<last seq>` for what happened meanwhile.
+
+## Concurrency and integrity
+
+One lock and one database transaction per operation (request or tick batch). So a cancel and a
+fill can't overlap, two orders can't spend the same margin, and a stop loss and a manual close
+can't both close the same quantity. If a write fails, the transaction rolls back and the account
+reloads from the database. Events go out only after commit. Ownership is checked on every
+route; someone else's account answers 404. Clients never send prices that become fills,
+balances or P&L.
+
+## Performance
+
+Only working orders of the ticking instrument are looked at, with a cheap no-write check before
+any transaction; only accounts holding that instrument are re-valued. Measured on the dev
+container: **2.4 ms per tick with 200 open positions and 1,200 working orders** on one
+instrument, 0.2 to 0.3 ms per order submission. Account values aren't stored per tick.
+
+## Not supported yet (and why)
+
+* **Partial fills, size impact, order book**: the engine has no depth per price level. Faking one
+  would mislead. Needs a simulated book in the market engine first (Stage 7).
+* **Hedging accounts**: netting only, to keep one model correct.
+* **Financing / swaps**: no instrument defines a financing model yet.
+* **Floating FX conversion**: ZND is pegged (see above).
+* **Competitive and challenge accounts**: model only, until competitions exist.
+* **Per-user private markets**: practice accounts trade the shared 60x practice market.
+* **Real sign-up**: guest tokens until the user system.
+* **Downtime**: ticks generated while the server was off (pre-roll after a restart) aren't
+  replayed to the broker; the first live quote after a restart acts like a market gap.

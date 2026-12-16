@@ -59,6 +59,17 @@ class SubscribeOrderFlow(_Msg):
     rows: Annotated[int, Field(ge=2, le=200)] = 12
 
 
+class SubscribeAccount(_Msg):
+    """Live brokerage updates for one of your accounts. The token is sent in the message, not
+    the URL, so it never ends up in access logs."""
+
+    op: Literal["subscribe"]
+    channel: Literal["account"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    account: Annotated[str, Field(max_length=64)]
+    token: Annotated[str, Field(max_length=100)]
+
+
 class Unsubscribe(_Msg):
     op: Literal["unsubscribe"]
     id: Annotated[str, Field(pattern=ID_PATTERN)]
@@ -68,7 +79,9 @@ class Ping(_Msg):
     op: Literal["ping"]
 
 
-ClientMessage = SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow | Unsubscribe | Ping
+ClientMessage = (
+    SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow | SubscribeAccount | Unsubscribe | Ping
+)
 
 
 def parse_client_message(data: object) -> ClientMessage:
@@ -85,8 +98,10 @@ def parse_client_message(data: object) -> ClientMessage:
             model = SubscribeQuotes
         elif channel == "orderflow":
             model = SubscribeOrderFlow
+        elif channel == "account":
+            model = SubscribeAccount
         else:
-            raise ValueError("channel must be 'candles', 'quotes' or 'orderflow'")
+            raise ValueError("channel must be 'candles', 'quotes', 'orderflow' or 'account'")
     elif op == "unsubscribe":
         model = Unsubscribe
     elif op == "ping":

@@ -1,0 +1,876 @@
+"""Durable storage for brokerage records (SQLite).
+
+SQLite ships with Python, needs no server, and gives real ACID transactions, so every financial
+operation is written all-or-nothing. The schema mirrors the Postgres design (TEXT decimals there
+become NUMERIC), so moving to Postgres later changes this file only.
+
+Rules enforced by the database itself, not just by Python:
+
+* one open position per account and instrument (netting): partial unique index;
+* one fill per order per market event: UNIQUE(order_id, quote_seq) on executions;
+* one ledger entry per idempotency key, and gap-free ledger/event sequences per account;
+* foreign keys between accounts, periods, orders, executions, positions and trades.
+
+Money and quantities are stored as decimal TEXT, never REAL.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from soba.broker.models import (
+    Account,
+    AccountStatus,
+    AccountType,
+    Execution,
+    LedgerEntry,
+    LedgerType,
+    Order,
+    OrderRole,
+    OrderStatus,
+    OrderType,
+    Position,
+    RiskSettings,
+    Side,
+    TimeInForce,
+    Trade,
+    Trailing,
+)
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  market_id TEXT NOT NULL,
+  leverage INTEGER NOT NULL CHECK (leverage >= 1),
+  initial_balance TEXT NOT NULL,
+  status TEXT NOT NULL,
+  period_id TEXT NOT NULL,
+  period_number INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  risk TEXT NOT NULL DEFAULT '{}',
+  cooldown_until_sim INTEGER
+);
+CREATE INDEX IF NOT EXISTS accounts_user ON accounts(user_id);
+
+CREATE TABLE IF NOT EXISTS account_periods (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  number INTEGER NOT NULL,
+  initial_balance TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  started_sim INTEGER NOT NULL,
+  ended_at INTEGER,
+  ended_sim INTEGER,
+  end_reason TEXT,
+  final_balance TEXT,
+  UNIQUE (account_id, number)
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  market_id TEXT NOT NULL,
+  instance TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+  type TEXT NOT NULL,
+  role TEXT NOT NULL,
+  tif TEXT NOT NULL,
+  status TEXT NOT NULL,
+  quantity TEXT NOT NULL,
+  filled_qty TEXT NOT NULL,
+  limit_ticks INTEGER,
+  stop_ticks INTEGER,
+  expire_at INTEGER,
+  reduce_only INTEGER NOT NULL,
+  position_id TEXT,
+  oco_group TEXT,
+  sl_ticks INTEGER,
+  tp_ticks INTEGER,
+  trailing TEXT,
+  trail_best INTEGER,
+  avg_fill TEXT,
+  eligible_after_seq INTEGER NOT NULL,
+  ref_ticks INTEGER,
+  reject_code TEXT,
+  reject_message TEXT,
+  cancel_reason TEXT,
+  source TEXT NOT NULL,
+  client_order_id TEXT,
+  plan TEXT NOT NULL DEFAULT '{}',
+  seq INTEGER NOT NULL,
+  created_sim INTEGER NOT NULL,
+  updated_sim INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orders_account ON orders(account_id, seq);
+CREATE INDEX IF NOT EXISTS orders_working ON orders(status)
+  WHERE status IN ('pending', 'triggered', 'partially_filled');
+
+CREATE TABLE IF NOT EXISTS positions (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  market_id TEXT NOT NULL,
+  instance TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL,
+  quantity TEXT NOT NULL,
+  avg_price TEXT NOT NULL,
+  opened_sim INTEGER NOT NULL,
+  updated_sim INTEGER NOT NULL,
+  entry_commission TEXT NOT NULL,
+  commissions TEXT NOT NULL,
+  realized TEXT NOT NULL,
+  initial_margin TEXT NOT NULL,
+  open_order_id TEXT,
+  initial_sl_ticks INTEGER,
+  initial_tp_ticks INTEGER,
+  initial_qty TEXT NOT NULL,
+  best_ticks INTEGER,
+  worst_ticks INTEGER,
+  status TEXT NOT NULL
+);
+-- Netting: at most one open position per account and instrument.
+CREATE UNIQUE INDEX IF NOT EXISTS positions_one_open
+  ON positions(account_id, symbol) WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS executions (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL,
+  quantity TEXT NOT NULL,
+  price_ticks INTEGER NOT NULL,
+  commission TEXT NOT NULL,
+  sim_t INTEGER NOT NULL,
+  quote_seq INTEGER NOT NULL,
+  position_id TEXT REFERENCES positions(id),
+  realized TEXT NOT NULL,
+  slippage_ticks INTEGER,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  -- the same market event can never fill the same order twice
+  UNIQUE (order_id, quote_seq)
+);
+CREATE INDEX IF NOT EXISTS executions_account ON executions(account_id, sim_t);
+
+CREATE TABLE IF NOT EXISTS trades (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  position_id TEXT NOT NULL REFERENCES positions(id),
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL,
+  quantity TEXT NOT NULL,
+  entry_price TEXT NOT NULL,
+  exit_ticks INTEGER NOT NULL,
+  gross TEXT NOT NULL,
+  commission TEXT NOT NULL,
+  financing TEXT NOT NULL,
+  net TEXT NOT NULL,
+  opened_sim INTEGER NOT NULL,
+  closed_sim INTEGER NOT NULL,
+  entry_order_id TEXT,
+  exit_order_id TEXT,
+  exit_execution_id TEXT REFERENCES executions(id),
+  exit_reason TEXT NOT NULL,
+  initial_sl_ticks INTEGER,
+  initial_tp_ticks INTEGER,
+  planned_risk TEXT,
+  mfe_ticks INTEGER,
+  mae_ticks INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trades_account ON trades(account_id, closed_sim);
+
+CREATE TABLE IF NOT EXISTS ledger (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  balance_after TEXT NOT NULL,
+  order_id TEXT,
+  position_id TEXT,
+  execution_id TEXT,
+  sim_t INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  meta TEXT NOT NULL DEFAULT '{}',
+  UNIQUE (account_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  order_id TEXT,
+  position_id TEXT,
+  payload TEXT NOT NULL,
+  sim_t INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS idempotency (
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  response TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS marks (
+  instance TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  t INTEGER NOT NULL,
+  bid INTEGER NOT NULL,
+  ask INTEGER NOT NULL,
+  PRIMARY KEY (instance, symbol)
+);
+"""
+
+
+def _d(v: Any) -> Decimal:
+    return Decimal(v)
+
+
+def _od(v: Any) -> Decimal | None:
+    return None if v is None else Decimal(v)
+
+
+def _s(v: Decimal | None) -> str | None:
+    return None if v is None else str(v)
+
+
+class Store:
+    """Thread-safe SQLite store. Use ``with store.tx():`` around each financial operation."""
+
+    def __init__(self, path: str | Path = ":memory:") -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        self._depth = 0
+        self._db.execute("PRAGMA foreign_keys = ON")
+        if self.path != ":memory:":
+            self._db.execute("PRAGMA journal_mode = WAL")
+            self._db.execute("PRAGMA synchronous = NORMAL")
+        self._migrate()
+
+    def _migrate(self) -> None:
+        with self._lock:
+            self._db.executescript(SCHEMA)
+            row = self._db.execute("SELECT version FROM schema_version").fetchone()
+            if row is None:
+                self._db.execute("INSERT INTO schema_version VALUES (?)", (SCHEMA_VERSION,))
+            elif row[0] > SCHEMA_VERSION:
+                raise RuntimeError("database was created by a newer version of SOBA")
+
+    def close(self) -> None:
+        self._db.close()
+
+    @contextmanager
+    def tx(self) -> Iterator[None]:
+        """One atomic transaction (nested calls join the outer one)."""
+        with self._lock:
+            if self._depth == 0:
+                self._db.execute("BEGIN IMMEDIATE")
+            self._depth += 1
+            try:
+                yield
+            except BaseException:
+                self._depth -= 1
+                if self._depth == 0:
+                    self._db.execute("ROLLBACK")
+                raise
+            self._depth -= 1
+            if self._depth == 0:
+                self._db.execute("COMMIT")
+
+    def _x(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Cursor:
+        with self._lock:
+            return self._db.execute(sql, args)
+
+    def _all(self, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
+    def _one(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
+        with self._lock:
+            row: sqlite3.Row | None = self._db.execute(sql, args).fetchone()
+            return row
+
+    # ------------------------------------------------------------- identity
+    def add_user(self, user_id: str, token_hash: str, now: int) -> None:
+        with self.tx():
+            self._x("INSERT INTO users VALUES (?, ?)", (user_id, now))
+            self._x("INSERT INTO tokens VALUES (?, ?, ?)", (token_hash, user_id, now))
+
+    def user_for_token(self, token_hash: str) -> str | None:
+        row = self._one("SELECT user_id FROM tokens WHERE token_hash = ?", (token_hash,))
+        return None if row is None else str(row[0])
+
+    # -------------------------------------------------------------- accounts
+    def save_account(self, a: Account) -> None:
+        self._x(
+            """INSERT INTO accounts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET name=excluded.name, leverage=excluded.leverage,
+               initial_balance=excluded.initial_balance, status=excluded.status,
+               period_id=excluded.period_id, period_number=excluded.period_number,
+               risk=excluded.risk, cooldown_until_sim=excluded.cooldown_until_sim""",
+            (
+                a.id,
+                a.user_id,
+                a.name,
+                a.type.value,
+                a.currency,
+                a.market_id,
+                a.leverage,
+                str(a.initial_balance),
+                a.status.value,
+                a.period_id,
+                a.period_number,
+                a.created_at,
+                json.dumps(a.risk.to_json()),
+                a.cooldown_until_sim,
+            ),
+        )
+
+    def load_accounts(self) -> list[Account]:
+        return [self._account(r) for r in self._all("SELECT * FROM accounts ORDER BY created_at")]
+
+    @staticmethod
+    def _account(r: sqlite3.Row) -> Account:
+        return Account(
+            id=r["id"],
+            user_id=r["user_id"],
+            name=r["name"],
+            type=AccountType(r["type"]),
+            currency=r["currency"],
+            market_id=r["market_id"],
+            leverage=r["leverage"],
+            initial_balance=_d(r["initial_balance"]),
+            status=AccountStatus(r["status"]),
+            period_id=r["period_id"],
+            period_number=r["period_number"],
+            created_at=r["created_at"],
+            risk=RiskSettings.from_json(json.loads(r["risk"])),
+            cooldown_until_sim=r["cooldown_until_sim"],
+        )
+
+    def start_period(
+        self, pid: str, account_id: str, number: int, initial: Decimal, now: int, sim: int
+    ) -> None:
+        self._x(
+            "INSERT INTO account_periods (id, account_id, number, initial_balance, started_at,"
+            " started_sim) VALUES (?,?,?,?,?,?)",
+            (pid, account_id, number, str(initial), now, sim),
+        )
+
+    def end_period(self, pid: str, now: int, sim: int, reason: str, final: Decimal) -> None:
+        self._x(
+            "UPDATE account_periods SET ended_at=?, ended_sim=?, end_reason=?, final_balance=?"
+            " WHERE id=?",
+            (now, sim, reason, str(final), pid),
+        )
+
+    def periods(self, account_id: str) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT * FROM account_periods WHERE account_id=? ORDER BY number", (account_id,)
+        )
+        return [dict(r) for r in rows]
+
+    # ---------------------------------------------------------------- orders
+    def save_order(self, o: Order) -> None:
+        self._x(
+            "INSERT OR REPLACE INTO orders VALUES"
+            " (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                o.id,
+                o.account_id,
+                o.period_id,
+                o.market_id,
+                o.instance,
+                o.symbol,
+                o.side.value,
+                o.type.value,
+                o.role.value,
+                o.tif.value,
+                o.status.value,
+                str(o.quantity),
+                str(o.filled_qty),
+                o.limit_ticks,
+                o.stop_ticks,
+                o.expire_at,
+                int(o.reduce_only),
+                o.position_id,
+                o.oco_group,
+                o.sl_ticks,
+                o.tp_ticks,
+                json.dumps(o.trailing.to_json()) if o.trailing else None,
+                o.trail_best,
+                _s(o.avg_fill),
+                o.eligible_after_seq,
+                o.ref_ticks,
+                o.reject_code,
+                o.reject_message,
+                o.cancel_reason,
+                o.source,
+                o.client_order_id,
+                json.dumps(o.plan),
+                o.seq,
+                o.created_sim,
+                o.updated_sim,
+                o.created_at,
+                o.updated_at,
+            ),
+        )
+
+    @staticmethod
+    def _order(r: sqlite3.Row) -> Order:
+        tr = json.loads(r["trailing"]) if r["trailing"] else None
+        return Order(
+            id=r["id"],
+            account_id=r["account_id"],
+            period_id=r["period_id"],
+            market_id=r["market_id"],
+            instance=r["instance"],
+            symbol=r["symbol"],
+            side=Side(r["side"]),
+            type=OrderType(r["type"]),
+            role=OrderRole(r["role"]),
+            tif=TimeInForce(r["tif"]),
+            status=OrderStatus(r["status"]),
+            quantity=_d(r["quantity"]),
+            filled_qty=_d(r["filled_qty"]),
+            limit_ticks=r["limit_ticks"],
+            stop_ticks=r["stop_ticks"],
+            expire_at=r["expire_at"],
+            reduce_only=bool(r["reduce_only"]),
+            position_id=r["position_id"],
+            oco_group=r["oco_group"],
+            sl_ticks=r["sl_ticks"],
+            tp_ticks=r["tp_ticks"],
+            trailing=Trailing(tr["mode"], Decimal(tr["value"])) if tr else None,
+            trail_best=r["trail_best"],
+            avg_fill=_od(r["avg_fill"]),
+            eligible_after_seq=r["eligible_after_seq"],
+            ref_ticks=r["ref_ticks"],
+            reject_code=r["reject_code"],
+            reject_message=r["reject_message"],
+            cancel_reason=r["cancel_reason"],
+            source=r["source"],
+            client_order_id=r["client_order_id"],
+            plan=json.loads(r["plan"]),
+            seq=r["seq"],
+            created_sim=r["created_sim"],
+            updated_sim=r["updated_sim"],
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+        )
+
+    def working_orders(self, account_id: str) -> list[Order]:
+        rows = self._all(
+            "SELECT * FROM orders WHERE account_id=? AND status IN"
+            " ('pending','triggered','partially_filled','cancellation_pending') ORDER BY seq",
+            (account_id,),
+        )
+        return [self._order(r) for r in rows]
+
+    def orders(
+        self, account_id: str, period_id: str | None = None, limit: int = 200, offset: int = 0
+    ) -> list[Order]:
+        if period_id is None:
+            rows = self._all(
+                "SELECT * FROM orders WHERE account_id=? ORDER BY seq DESC LIMIT ? OFFSET ?",
+                (account_id, limit, offset),
+            )
+        else:
+            rows = self._all(
+                "SELECT * FROM orders WHERE account_id=? AND period_id=?"
+                " ORDER BY seq DESC LIMIT ? OFFSET ?",
+                (account_id, period_id, limit, offset),
+            )
+        return [self._order(r) for r in rows]
+
+    def max_order_seq(self, account_id: str) -> int:
+        row = self._one("SELECT MAX(seq) FROM orders WHERE account_id=?", (account_id,))
+        return int(row[0] or 0) if row else 0
+
+    # ------------------------------------------------------------- positions
+    def save_position(self, p: Position) -> None:
+        self._x(
+            "INSERT OR REPLACE INTO positions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                p.id,
+                p.account_id,
+                p.period_id,
+                p.market_id,
+                p.instance,
+                p.symbol,
+                p.side.value,
+                str(p.quantity),
+                str(p.avg_price),
+                p.opened_sim,
+                p.updated_sim,
+                str(p.entry_commission),
+                str(p.commissions),
+                str(p.realized),
+                str(p.initial_margin),
+                p.open_order_id,
+                p.initial_sl_ticks,
+                p.initial_tp_ticks,
+                str(p.initial_qty),
+                p.best_ticks,
+                p.worst_ticks,
+                p.status,
+            ),
+        )
+
+    @staticmethod
+    def _position(r: sqlite3.Row) -> Position:
+        return Position(
+            id=r["id"],
+            account_id=r["account_id"],
+            period_id=r["period_id"],
+            market_id=r["market_id"],
+            instance=r["instance"],
+            symbol=r["symbol"],
+            side=Side(r["side"]),
+            quantity=_d(r["quantity"]),
+            avg_price=_d(r["avg_price"]),
+            opened_sim=r["opened_sim"],
+            updated_sim=r["updated_sim"],
+            entry_commission=_d(r["entry_commission"]),
+            commissions=_d(r["commissions"]),
+            realized=_d(r["realized"]),
+            initial_margin=_d(r["initial_margin"]),
+            open_order_id=r["open_order_id"],
+            initial_sl_ticks=r["initial_sl_ticks"],
+            initial_tp_ticks=r["initial_tp_ticks"],
+            initial_qty=_d(r["initial_qty"]),
+            best_ticks=r["best_ticks"],
+            worst_ticks=r["worst_ticks"],
+            status=r["status"],
+        )
+
+    def open_positions(self, account_id: str) -> list[Position]:
+        rows = self._all(
+            "SELECT * FROM positions WHERE account_id=? AND status='open' ORDER BY opened_sim",
+            (account_id,),
+        )
+        return [self._position(r) for r in rows]
+
+    # ------------------------------------------------- executions and trades
+    def insert_execution(self, e: Execution) -> None:
+        self._x(
+            "INSERT INTO executions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                e.id,
+                e.order_id,
+                e.account_id,
+                e.period_id,
+                e.symbol,
+                e.side.value,
+                str(e.quantity),
+                e.price_ticks,
+                str(e.commission),
+                e.sim_t,
+                e.quote_seq,
+                e.position_id,
+                str(e.realized),
+                e.slippage_ticks,
+                e.reason,
+                e.created_at,
+            ),
+        )
+
+    def executions(
+        self, account_id: str, period_id: str | None = None, limit: int = 200, offset: int = 0
+    ) -> list[Execution]:
+        where, args = self._period_filter(account_id, period_id)
+        rows = self._all(
+            f"SELECT * FROM executions WHERE {where} ORDER BY sim_t DESC, rowid DESC"
+            " LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        )
+        return [
+            Execution(
+                id=r["id"],
+                order_id=r["order_id"],
+                account_id=r["account_id"],
+                period_id=r["period_id"],
+                symbol=r["symbol"],
+                side=Side(r["side"]),
+                quantity=_d(r["quantity"]),
+                price_ticks=r["price_ticks"],
+                commission=_d(r["commission"]),
+                sim_t=r["sim_t"],
+                quote_seq=r["quote_seq"],
+                position_id=r["position_id"],
+                realized=_d(r["realized"]),
+                slippage_ticks=r["slippage_ticks"],
+                reason=r["reason"],
+                created_at=r["created_at"],
+            )
+            for r in rows
+        ]
+
+    def insert_trade(self, t: Trade) -> None:
+        self._x(
+            "INSERT INTO trades VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                t.id,
+                t.account_id,
+                t.period_id,
+                t.position_id,
+                t.symbol,
+                t.side.value,
+                str(t.quantity),
+                str(t.entry_price),
+                t.exit_ticks,
+                str(t.gross),
+                str(t.commission),
+                str(t.financing),
+                str(t.net),
+                t.opened_sim,
+                t.closed_sim,
+                t.entry_order_id,
+                t.exit_order_id,
+                t.exit_execution_id,
+                t.exit_reason,
+                t.initial_sl_ticks,
+                t.initial_tp_ticks,
+                _s(t.planned_risk),
+                t.mfe_ticks,
+                t.mae_ticks,
+                t.created_at,
+            ),
+        )
+
+    def trades(
+        self, account_id: str, period_id: str | None = None, limit: int = 200, offset: int = 0
+    ) -> list[Trade]:
+        where, args = self._period_filter(account_id, period_id)
+        rows = self._all(
+            f"SELECT * FROM trades WHERE {where} ORDER BY closed_sim DESC, rowid DESC"
+            " LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        )
+        return [
+            Trade(
+                id=r["id"],
+                account_id=r["account_id"],
+                period_id=r["period_id"],
+                position_id=r["position_id"],
+                symbol=r["symbol"],
+                side=Side(r["side"]),
+                quantity=_d(r["quantity"]),
+                entry_price=_d(r["entry_price"]),
+                exit_ticks=r["exit_ticks"],
+                gross=_d(r["gross"]),
+                commission=_d(r["commission"]),
+                financing=_d(r["financing"]),
+                net=_d(r["net"]),
+                opened_sim=r["opened_sim"],
+                closed_sim=r["closed_sim"],
+                entry_order_id=r["entry_order_id"],
+                exit_order_id=r["exit_order_id"],
+                exit_execution_id=r["exit_execution_id"],
+                exit_reason=r["exit_reason"],
+                initial_sl_ticks=r["initial_sl_ticks"],
+                initial_tp_ticks=r["initial_tp_ticks"],
+                planned_risk=_od(r["planned_risk"]),
+                mfe_ticks=r["mfe_ticks"],
+                mae_ticks=r["mae_ticks"],
+                created_at=r["created_at"],
+            )
+            for r in rows
+        ]
+
+    # ---------------------------------------------------------------- ledger
+    def insert_ledger(self, e: LedgerEntry) -> None:
+        self._x(
+            "INSERT INTO ledger VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                e.id,
+                e.account_id,
+                e.period_id,
+                e.seq,
+                e.type.value,
+                str(e.amount),
+                e.currency,
+                str(e.balance_after),
+                e.order_id,
+                e.position_id,
+                e.execution_id,
+                e.sim_t,
+                e.created_at,
+                e.idempotency_key,
+                json.dumps(e.meta),
+            ),
+        )
+
+    def ledger(
+        self, account_id: str, period_id: str | None = None, limit: int = 500, offset: int = 0
+    ) -> list[LedgerEntry]:
+        where, args = self._period_filter(account_id, period_id)
+        rows = self._all(
+            f"SELECT * FROM ledger WHERE {where} ORDER BY seq DESC LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        )
+        return [
+            LedgerEntry(
+                id=r["id"],
+                account_id=r["account_id"],
+                period_id=r["period_id"],
+                seq=r["seq"],
+                type=LedgerType(r["type"]),
+                amount=_d(r["amount"]),
+                currency=r["currency"],
+                balance_after=_d(r["balance_after"]),
+                order_id=r["order_id"],
+                position_id=r["position_id"],
+                execution_id=r["execution_id"],
+                sim_t=r["sim_t"],
+                created_at=r["created_at"],
+                idempotency_key=r["idempotency_key"],
+                meta=json.loads(r["meta"]),
+            )
+            for r in rows
+        ]
+
+    def ledger_sum(self, account_id: str, period_id: str) -> Decimal:
+        """Balance rebuilt from the ledger (exact Decimal sum, not SQL floating point)."""
+        rows = self._all(
+            "SELECT amount FROM ledger WHERE account_id=? AND period_id=?", (account_id, period_id)
+        )
+        return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+
+    def ledger_tail(self, account_id: str) -> tuple[int, Decimal | None]:
+        row = self._one(
+            "SELECT seq, balance_after FROM ledger WHERE account_id=? ORDER BY seq DESC LIMIT 1",
+            (account_id,),
+        )
+        return (0, None) if row is None else (int(row[0]), Decimal(row[1]))
+
+    def has_ledger_key(self, key: str) -> bool:
+        return self._one("SELECT 1 FROM ledger WHERE idempotency_key=?", (key,)) is not None
+
+    # ---------------------------------------------------------------- events
+    def insert_event(
+        self,
+        account_id: str,
+        seq: int,
+        type_: str,
+        payload: dict[str, Any],
+        sim_t: int,
+        now: int,
+        order_id: str | None = None,
+        position_id: str | None = None,
+    ) -> None:
+        self._x(
+            "INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
+            (account_id, seq, type_, order_id, position_id, json.dumps(payload), sim_t, now),
+        )
+
+    def events(self, account_id: str, after: int = 0, limit: int = 500) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT * FROM events WHERE account_id=? AND seq>? ORDER BY seq LIMIT ?",
+            (account_id, after, limit),
+        )
+        return [
+            {
+                "seq": r["seq"],
+                "type": r["type"],
+                "order_id": r["order_id"],
+                "position_id": r["position_id"],
+                "sim_t": r["sim_t"],
+                "server_time": r["created_at"],
+                "data": json.loads(r["payload"]),
+            }
+            for r in rows
+        ]
+
+    def max_event_seq(self, account_id: str) -> int:
+        row = self._one("SELECT MAX(seq) FROM events WHERE account_id=?", (account_id,))
+        return int(row[0] or 0) if row else 0
+
+    def order_events(self, order_id: str) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT * FROM events WHERE order_id=? AND type='order' ORDER BY seq", (order_id,)
+        )
+        return [json.loads(r["payload"]) | {"seq": r["seq"], "sim_t": r["sim_t"]} for r in rows]
+
+    # ----------------------------------------------------------- idempotency
+    def idempotent_response(self, account_id: str, key: str) -> tuple[str, str] | None:
+        row = self._one(
+            "SELECT request_hash, response FROM idempotency WHERE account_id=? AND key=?",
+            (account_id, key),
+        )
+        return None if row is None else (str(row[0]), str(row[1]))
+
+    def save_idempotent(
+        self, account_id: str, key: str, req_hash: str, response: str, now: int
+    ) -> None:
+        self._x(
+            "INSERT INTO idempotency VALUES (?,?,?,?,?)", (account_id, key, req_hash, response, now)
+        )
+
+    # ----------------------------------------------------------------- marks
+    def save_mark(self, instance: str, symbol: str, seq: int, t: int, bid: int, ask: int) -> None:
+        self._x(
+            "INSERT OR REPLACE INTO marks VALUES (?,?,?,?,?,?)",
+            (instance, symbol, seq, t, bid, ask),
+        )
+
+    def mark(self, instance: str, symbol: str) -> tuple[int, int, int, int] | None:
+        row = self._one(
+            "SELECT seq, t, bid, ask FROM marks WHERE instance=? AND symbol=?", (instance, symbol)
+        )
+        return None if row is None else (row[0], row[1], row[2], row[3])
+
+    # --------------------------------------------------------------- helpers
+    @staticmethod
+    def _period_filter(account_id: str, period_id: str | None) -> tuple[str, tuple[Any, ...]]:
+        if period_id is None:
+            return "account_id=?", (account_id,)
+        return "account_id=? AND period_id=?", (account_id, period_id)

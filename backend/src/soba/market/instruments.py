@@ -22,8 +22,14 @@ class TradingSpec:
     quantity_unit        what one unit is called ("contract", "unit", "coin")
     commission_per_unit  money charged per unit of quantity, each side (open and close)
     commission_rate      fraction of the traded value charged, each side
-    margin_rate          fraction of the position's value set aside as margin
-    currency             account currency of the simulated money
+    margin_rate          fraction of the position's value set aside as margin (initial margin at
+                         the instrument's maximum leverage, 1 / margin_rate)
+    currency             settlement currency: profit, loss, margin and fees are in this currency
+    max_quantity         largest single order
+    maintenance_ratio    maintenance margin as a fraction of initial margin
+    base_currency        what one unit is (a currency, coin, barrel...; "" for index points)
+    quote_currency       currency prices are quoted in; converted to ``currency`` at a fixed
+                         simulated rate when they differ (see soba.broker.instruments)
     """
 
     contract_multiplier: Decimal = Decimal("1")
@@ -34,6 +40,10 @@ class TradingSpec:
     commission_rate: Decimal = Decimal("0")
     margin_rate: Decimal = Decimal("1")
     currency: str = "USD"
+    max_quantity: Decimal = Decimal("1000")
+    maintenance_ratio: Decimal = Decimal("0.5")
+    base_currency: str = ""
+    quote_currency: str = "USD"
 
     def __post_init__(self) -> None:
         if self.contract_multiplier <= 0 or self.quantity_step <= 0 or self.min_quantity <= 0:
@@ -44,6 +54,14 @@ class TradingSpec:
             raise ValueError("commission can't be negative")
         if not 0 < self.margin_rate <= 1:
             raise ValueError("margin rate must be in (0, 1]")
+        if self.max_quantity < self.min_quantity or self.max_quantity % self.quantity_step != 0:
+            raise ValueError("maximum quantity must be a multiple of the step, >= the minimum")
+        if not 0 < self.maintenance_ratio <= 1:
+            raise ValueError("maintenance ratio must be in (0, 1]")
+
+    @property
+    def max_leverage(self) -> Decimal:
+        return 1 / self.margin_rate
 
     def public_dict(self, tick_size: Decimal) -> dict[str, object]:
         return {
@@ -56,6 +74,11 @@ class TradingSpec:
             "commission_rate": str(self.commission_rate),
             "margin_rate": str(self.margin_rate),
             "currency": self.currency,
+            "max_quantity": str(self.max_quantity),
+            "max_leverage": format(self.max_leverage.normalize(), "f"),
+            "maintenance_ratio": str(self.maintenance_ratio),
+            "base_currency": self.base_currency,
+            "quote_currency": self.quote_currency,
         }
 
 
@@ -110,6 +133,7 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             quantity_unit="contract",
             commission_per_unit=Decimal("2"),
             margin_rate=Decimal("0.05"),
+            max_quantity=Decimal("100"),
         ),
     ),
     InstrumentSpec(
@@ -125,6 +149,9 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             min_quantity=Decimal("1000"),
             commission_per_unit=Decimal("0.00003"),
             margin_rate=Decimal("0.02"),
+            max_quantity=Decimal("10000000"),
+            base_currency="ARC",
+            quote_currency="ZND",
         ),
     ),
     InstrumentSpec(
@@ -147,6 +174,8 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             quantity_unit="coin",
             commission_rate=Decimal("0.001"),
             margin_rate=Decimal("0.5"),
+            max_quantity=Decimal("100"),
+            base_currency="KITE",
         ),
     ),
     InstrumentSpec(
@@ -162,6 +191,8 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             quantity_unit="contract",
             commission_per_unit=Decimal("2.5"),
             margin_rate=Decimal("0.1"),
+            max_quantity=Decimal("100"),
+            base_currency="bbl",
         ),
     ),
 )

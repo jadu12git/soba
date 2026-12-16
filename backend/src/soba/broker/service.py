@@ -1,0 +1,2373 @@
+"""The broker: accounts, order management, execution, positions, margin and the ledger.
+
+Concurrency model
+-----------------
+Every operation that reads or changes brokerage state (an API request, or a batch of market
+ticks) runs under one re-entrant lock and inside one database transaction. So an order can
+never be cancelled "while" it fills, two orders can never spend the same free margin, and a
+stop loss and a manual close can never both close the same quantity: one of them happens
+first, and the second sees the result.
+
+If a database write fails, the transaction rolls back and the affected account is reloaded
+from the database, so memory never keeps a half-applied operation. Events are published to
+WebSocket subscribers only after their transaction commits.
+
+Execution model (documented in docs/broker/PLAN.md)
+---------------------------------------------------
+* Orders execute only against quotes produced AFTER they were accepted (``seq`` greater than
+  the last quote seen at acceptance): never against an older price.
+* Market: fills at the next quote's ask (buy) or bid (sell). That price can differ from the
+  price on screen when the order was sent (latency slippage, favourable or not).
+* Limit: buy fills when ask <= limit, at the ask; sell when bid >= limit, at the bid. It never
+  fills worse than the limit. A limit that is already marketable fills on the next quote if it
+  is still marketable.
+* Stop: buy triggers when ask >= stop, sell when bid <= stop, then fills at that quote's ask/bid,
+  which can be beyond the stop after a jump in price (gap slippage).
+* Stop-limit: triggers like a stop, then works as a limit order; it can stay unfilled.
+* The engine has no order book depth, so every fill is for the whole remaining quantity at
+  the touch (bid or ask). No partial fills and no size impact are simulated yet; FOK and IOC
+  are therefore exact: they fill completely on the first eligible quote or are cancelled.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import secrets
+import threading
+from collections.abc import Callable, Hashable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
+from typing import Any, Protocol
+
+from soba.broker import calc, money
+from soba.broker.errors import BrokerError, conflict, invalid, not_found
+from soba.broker.instruments import ACCOUNT_CURRENCY, BrokerInstrument, InstrumentRegistry
+from soba.broker.models import (
+    Account,
+    AccountStatus,
+    AccountType,
+    Execution,
+    ExitReason,
+    LedgerEntry,
+    LedgerType,
+    Order,
+    OrderRole,
+    OrderStatus,
+    OrderType,
+    Position,
+    RejectCode,
+    RiskSettings,
+    Side,
+    TimeInForce,
+    Trade,
+    Trailing,
+)
+from soba.broker.quotes import Quote, QuoteService
+from soba.broker.requests import ModifyRequest, OrderRequest, ProtectionRequest, TrailingRequest
+from soba.broker.store import Store
+from soba.broker.views import (
+    execution_json,
+    ledger_json,
+    order_json,
+    position_json,
+    trade_json,
+)
+from soba.market.clock import wall_ms
+from soba.market.engine import Tick
+from soba.market.instruments import InstrumentSpec
+
+log = logging.getLogger(__name__)
+
+DEFAULT_BALANCE = Decimal("10000")
+MIN_BALANCE = Decimal("100")
+MAX_BALANCE = Decimal("10000000")
+LEVERAGE_CHOICES = (1, 2, 5, 10, 20, 50, 100)
+DEFAULT_LEVERAGE = 20
+MARGIN_CALL_LEVEL = Decimal("100")  # % : equity below used margin
+DAY_MS = 86_400_000
+MARK_SAVE_WALL_MS = 5_000
+PRIORITY = {
+    OrderRole.STOP_LOSS: 0,
+    OrderRole.TAKE_PROFIT: 1,
+    OrderRole.CLOSE: 2,
+    OrderRole.ENTRY: 3,
+}
+
+
+class MarketView(Protocol):
+    """What the broker needs from a market (a MarketRuntime adapter, or a test fixture)."""
+
+    @property
+    def market_id(self) -> str: ...
+
+    @property
+    def instance(self) -> str: ...
+
+    @property
+    def specs(self) -> dict[str, InstrumentSpec]: ...
+
+    @property
+    def kind(self) -> str: ...
+
+    def sim_now(self) -> int: ...
+
+    def paused(self) -> bool: ...
+
+
+class Publisher(Protocol):
+    def publish_latest(self, topic: Hashable, item: Any) -> None: ...
+
+    def publish_final(self, topic: Hashable, item: Any) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class AccountEvent:
+    account_id: str
+    event: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class AccountSnapshot:
+    account_id: str
+    data: dict[str, Any]
+
+
+def account_topic(account_id: str) -> tuple[str, str]:
+    return ("account", account_id)
+
+
+@dataclass(slots=True)
+class AccountState:
+    account: Account
+    balance: Decimal
+    positions: dict[str, Position] = field(default_factory=dict)  # by symbol
+    orders: dict[str, Order] = field(default_factory=dict)  # working orders by id
+    ledger_seq: int = 0
+    event_seq: int = 0
+    order_seq: int = 0
+    realized: Decimal = money.ZERO  # gross realized P&L this period
+    commissions: Decimal = money.ZERO  # commissions this period (positive number)
+    financing: Decimal = money.ZERO
+    day: int = -1  # simulated day number of ``day_realized``
+    day_realized: Decimal = money.ZERO  # net realized today (P&L - costs)
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}_{secrets.token_hex(8)}"
+
+
+def _hash(obj: object) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
+
+
+class Rejection(Exception):
+    def __init__(self, code: RejectCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class Broker:
+    def __init__(
+        self,
+        store: Store,
+        markets: list[MarketView],
+        hub: Publisher | None = None,
+        wall: Callable[[], int] = wall_ms,
+    ) -> None:
+        self.store = store
+        self.hub = hub
+        self.wall = wall
+        self.lock = threading.RLock()
+        self.quotes = QuoteService()
+        self.markets = {m.market_id: m for m in markets}
+        self.instruments = {m.market_id: InstrumentRegistry(m.specs) for m in markets}
+        self.accounts: dict[str, AccountState] = {}
+        # Working orders per (market, symbol): only these are looked at on a tick.
+        self.book: dict[tuple[str, str], dict[str, Order]] = {}
+        # Accounts with an open position per (market, symbol): only these are re-valued.
+        self.holders: dict[tuple[str, str], set[str]] = {}
+        self._outbox: list[tuple[str, Any, bool]] = []
+        self._last_mark_save = 0
+        self.stats = {"ticks": 0, "fills": 0, "duplicate_ticks": 0}
+        self._load()
+
+    # ================================================================ loading
+    def _load(self) -> None:
+        for acc in self.store.load_accounts():
+            self._load_account(acc)
+        self._settle_stale_instances()
+
+    def _load_account(self, acc: Account) -> AccountState:
+        old = self.accounts.get(acc.id)
+        if old is not None:
+            self._unindex(old)
+        seq, bal = self.store.ledger_tail(acc.id)
+        st = AccountState(account=acc, balance=bal if bal is not None else money.ZERO)
+        st.ledger_seq = seq
+        st.event_seq = self.store.max_event_seq(acc.id)
+        st.order_seq = self.store.max_order_seq(acc.id)
+        for e in self.store.ledger(acc.id, acc.period_id, limit=1_000_000):
+            if e.type is LedgerType.REALIZED_PNL:
+                st.realized += e.amount
+            elif e.type is LedgerType.COMMISSION:
+                st.commissions -= e.amount
+            elif e.type is LedgerType.FINANCING:
+                st.financing -= e.amount
+        for p in self.store.open_positions(acc.id):
+            st.positions[p.symbol] = p
+        for o in self.store.working_orders(acc.id):
+            if o.status is OrderStatus.CANCELLATION_PENDING:  # crashed mid-cancel: finish it
+                o.transition(OrderStatus.CANCELLED)
+                self.store.save_order(o)
+                continue
+            st.orders[o.id] = o
+        self.accounts[acc.id] = st
+        self._index(st)
+        return st
+
+    def _index(self, st: AccountState) -> None:
+        mid = st.account.market_id
+        for o in st.orders.values():
+            self.book.setdefault((mid, o.symbol), {})[o.id] = o
+        for sym in st.positions:
+            self.holders.setdefault((mid, sym), set()).add(st.account.id)
+
+    def _unindex(self, st: AccountState) -> None:
+        mid = st.account.market_id
+        for o in st.orders.values():
+            self.book.get((mid, o.symbol), {}).pop(o.id, None)
+        for sym in st.positions:
+            self.holders.get((mid, sym), set()).discard(st.account.id)
+
+    def _settle_stale_instances(self) -> None:
+        """Market-reset policy. A market instance can change (e.g. the practice market is
+        regenerated when the server restarts). Positions and orders from an old instance can't
+        trade on the new price series, so: pending orders are cancelled, and positions are
+        closed at the last price the broker saved for the old instance (exit reason
+        "market_reset"). With no saved price, a position closes at its entry price (zero P&L)."""
+        for st in list(self.accounts.values()):
+            market = self.markets.get(st.account.market_id)
+            if market is None:
+                continue
+            stale_orders = [o for o in st.orders.values() if o.instance != market.instance]
+            stale_pos = [p for p in st.positions.values() if p.instance != market.instance]
+            if not stale_orders and not stale_pos:
+                continue
+            with self._atomic(st):
+                for o in stale_orders:
+                    self._cancel(st, o, "market_reset", market.sim_now())
+                for p in stale_pos:
+                    mark = self.store.mark(p.instance, p.symbol)
+                    inst = self._inst(st, p.symbol)
+                    if mark is None:
+                        px = inst.to_ticks(money.floor_to_step(p.avg_price, inst.tick_size))
+                        quote = Quote(p.market_id, p.symbol, 0, p.updated_sim, px, px, px, 0)
+                    else:
+                        seq, t, bid, ask = mark
+                        quote = Quote(p.market_id, p.symbol, seq, t, bid, ask, (bid + ask) // 2, 0)
+                    self._close_now(st, p, p.quantity, quote, ExitReason.MARKET_RESET, "system")
+        self._flush()
+
+    # ============================================================ transactions
+    @contextmanager
+    def _atomic(self, st: AccountState | None = None) -> Iterator[None]:
+        with self.lock:
+            mark = len(self._outbox)
+            try:
+                with self.store.tx():
+                    yield
+            except BaseException:
+                del self._outbox[mark:]
+                if st is not None:
+                    self._load_account(self.store_account(st.account.id))
+                raise
+
+    def store_account(self, account_id: str) -> Account:
+        for a in self.store.load_accounts():
+            if a.id == account_id:
+                return a
+        raise not_found("account")
+
+    def _flush(self) -> None:
+        if self.hub is None:
+            self._outbox.clear()
+            return
+        out, self._outbox = self._outbox, []
+        for account_id, item, final in out:
+            topic = account_topic(account_id)
+            if final:
+                self.hub.publish_final(topic, item)
+            else:
+                self.hub.publish_latest(topic, item)
+
+    def _event(
+        self,
+        st: AccountState,
+        type_: str,
+        data: dict[str, Any],
+        sim_t: int,
+        order_id: str | None = None,
+        position_id: str | None = None,
+    ) -> None:
+        st.event_seq += 1
+        now = self.wall()
+        self.store.insert_event(
+            st.account.id, st.event_seq, type_, data, sim_t, now, order_id, position_id
+        )
+        ev = {
+            "seq": st.event_seq,
+            "type": type_,
+            "order_id": order_id,
+            "position_id": position_id,
+            "sim_t": sim_t,
+            "server_time": now,
+            "data": data,
+        }
+        self._outbox.append((st.account.id, AccountEvent(st.account.id, ev), True))
+
+    def _publish_summary(self, st: AccountState) -> None:
+        if self.hub is not None:
+            snap = AccountSnapshot(st.account.id, self.snapshot_state(st))
+            self._outbox.append((st.account.id, snap, False))
+
+    def _post(
+        self,
+        st: AccountState,
+        type_: LedgerType,
+        amount: Decimal,
+        sim_t: int,
+        key: str,
+        order_id: str | None = None,
+        position_id: str | None = None,
+        execution_id: str | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> LedgerEntry:
+        """Append one immutable ledger entry; the balance is the running sum of entries."""
+        st.ledger_seq += 1
+        st.balance += amount
+        e = LedgerEntry(
+            id=_new_id("led"),
+            account_id=st.account.id,
+            period_id=st.account.period_id,
+            seq=st.ledger_seq,
+            type=type_,
+            amount=amount,
+            currency=st.account.currency,
+            balance_after=st.balance,
+            order_id=order_id,
+            position_id=position_id,
+            execution_id=execution_id,
+            sim_t=sim_t,
+            created_at=self.wall(),
+            idempotency_key=key,
+            meta=meta or {},
+        )
+        self.store.insert_ledger(e)
+        day = sim_t // DAY_MS
+        if day != st.day:
+            st.day, st.day_realized = day, money.ZERO
+        if type_ is LedgerType.REALIZED_PNL:
+            st.realized += amount
+            st.day_realized += amount
+        elif type_ is LedgerType.COMMISSION:
+            st.commissions -= amount
+            st.day_realized += amount
+        elif type_ is LedgerType.FINANCING:
+            st.financing -= amount
+            st.day_realized += amount
+        self._event(
+            st,
+            "ledger",
+            {"type": type_.value, "amount": money.money_text(amount), "balance": str(st.balance)},
+            sim_t,
+            order_id,
+            position_id,
+        )
+        return e
+
+    # ================================================================ helpers
+    def _market(self, market_id: str) -> MarketView:
+        m = self.markets.get(market_id)
+        if m is None:
+            raise not_found("market")
+        return m
+
+    def _inst(self, st: AccountState, symbol: str) -> BrokerInstrument:
+        inst = self.instruments[st.account.market_id].get(symbol)
+        if inst is None:
+            raise Rejection(RejectCode.INSTRUMENT_UNAVAILABLE, f"No instrument {symbol}")
+        return inst
+
+    def _owned(self, user_id: str, account_id: str) -> AccountState:
+        st = self.accounts.get(account_id)
+        # Someone else's account looks exactly like a missing one: no information leaks.
+        if st is None or st.account.user_id != user_id:
+            raise not_found("account")
+        return st
+
+    def _quote(self, st: AccountState, symbol: str) -> Quote | None:
+        return self.quotes.get(st.account.market_id, symbol)
+
+    def _sim_now(self, st: AccountState) -> int:
+        return self._market(st.account.market_id).sim_now()
+
+    def _price(self, inst: BrokerInstrument, value: str | None, what: str) -> int | None:
+        if value is None:
+            return None
+        try:
+            d = Decimal(str(value))
+        except InvalidOperation:
+            raise Rejection(RejectCode.INVALID_PRICE, f"{what} is not a number") from None
+        if not d.is_finite() or d <= 0:
+            raise Rejection(RejectCode.INVALID_PRICE, f"{what} must be a positive price")
+        try:
+            return inst.to_ticks(d)
+        except ValueError:
+            raise Rejection(
+                RejectCode.INVALID_PRICE,
+                f"{what} {value} is not a multiple of the tick size {inst.tick_size}",
+            ) from None
+
+    def _mark(self, st: AccountState, p: Position) -> int | None:
+        q = self._quote(st, p.symbol)
+        return None if q is None else calc.close_price_ticks(p.side, q.bid, q.ask)
+
+    def _unrealized(self, st: AccountState, p: Position) -> Decimal | None:
+        mark = self._mark(st, p)
+        if mark is None:
+            return None
+        inst = self._inst(st, p.symbol)
+        return money.pnl(calc.gross_pnl(inst, p.side, p.avg_price, inst.price(mark), p.quantity))
+
+    def _position_margin(self, st: AccountState, p: Position, maintenance: bool = False) -> Decimal:
+        inst = self._inst(st, p.symbol)
+        mark = self._mark(st, p)
+        price = inst.price(mark) if mark is not None else p.avg_price
+        fn = calc.maintenance_margin if maintenance else calc.initial_margin
+        return fn(inst, p.quantity, price, st.account.leverage)
+
+    def _increasing_qty(self, st: AccountState, symbol: str, side: Side, qty: Decimal) -> Decimal:
+        """Part of an order of ``qty`` that would add exposure (the rest only reduces)."""
+        pos = st.positions.get(symbol)
+        if pos is None or pos.side is side:
+            return qty
+        return max(money.ZERO, qty - pos.quantity)
+
+    def _released_margin(self, st: AccountState, symbol: str, side: Side, qty: Decimal) -> Decimal:
+        """Margin freed by the part of an order that closes an opposite position (a reversing
+        order first releases the margin of what it closes)."""
+        pos = st.positions.get(symbol)
+        if pos is None or pos.side is side:
+            return money.ZERO
+        closing = min(qty, pos.quantity)
+        return self._position_margin(st, pos) * closing / pos.quantity
+
+    def _order_ref_ticks(self, st: AccountState, o: Order) -> int | None:
+        if o.type is OrderType.LIMIT or o.type is OrderType.STOP_LIMIT:
+            return o.limit_ticks
+        if o.type is OrderType.STOP:
+            return o.stop_ticks
+        q = self._quote(st, o.symbol)
+        return None if q is None else calc.fill_price_ticks(o.side, q.bid, q.ask)
+
+    def _reserved(self, st: AccountState, exclude: str | None = None) -> Decimal:
+        """Margin set aside for working entry orders that would add exposure if filled."""
+        total = money.ZERO
+        for o in st.orders.values():
+            if o.id == exclude or o.reduce_only or o.role is not OrderRole.ENTRY:
+                continue
+            inc = self._increasing_qty(st, o.symbol, o.side, o.remaining)
+            ref = self._order_ref_ticks(st, o)
+            if inc > 0 and ref is not None:
+                inst = self._inst(st, o.symbol)
+                total += calc.initial_margin(inst, inc, inst.price(ref), st.account.leverage)
+        return total
+
+    def metrics(
+        self, st: AccountState, exclude_order: str | None = None, reserved: bool = True
+    ) -> dict[str, Any]:
+        unrealized = money.ZERO
+        used = money.ZERO
+        maint = money.ZERO
+        exposure = money.ZERO
+        for p in st.positions.values():
+            u = self._unrealized(st, p)
+            unrealized += u or money.ZERO
+            used += self._position_margin(st, p)
+            maint += self._position_margin(st, p, maintenance=True)
+            inst = self._inst(st, p.symbol)
+            mark = self._mark(st, p)
+            px = inst.price(mark) if mark is not None else p.avg_price
+            exposure += calc.notional(inst, p.quantity, px)
+        held = self._reserved(st, exclude_order) if reserved else money.ZERO
+        equity = st.balance + unrealized
+        free = equity - used - held
+        return {
+            "balance": st.balance,
+            "unrealized": unrealized,
+            "equity": equity,
+            "used_margin": used,
+            "maintenance_margin": maint,
+            "reserved_margin": held,
+            "free_margin": free,
+            "margin_level": calc.margin_level(equity, used),
+            "exposure": exposure,
+            "buying_power": max(money.ZERO, free) * st.account.leverage,
+        }
+
+    # ================================================================ accounts
+    def create_account(
+        self,
+        user_id: str,
+        market_id: str,
+        name: str = "Practice account",
+        initial_balance: Decimal = DEFAULT_BALANCE,
+        leverage: int = DEFAULT_LEVERAGE,
+        type_: AccountType = AccountType.PRACTICE,
+    ) -> dict[str, Any]:
+        market = self._market(market_id)
+        if type_ is not AccountType.PRACTICE:
+            raise invalid(
+                "unsupported_account_type",
+                "Only practice accounts can be created so far (competitive and challenge "
+                "accounts need the competition system)",
+            )
+        self._check_balance_leverage(initial_balance, leverage)
+        now = self.wall()
+        acc = Account(
+            id=_new_id("acc"),
+            user_id=user_id,
+            name=name.strip()[:60] or "Practice account",
+            type=type_,
+            currency=ACCOUNT_CURRENCY,
+            market_id=market_id,
+            leverage=leverage,
+            initial_balance=money.pnl(initial_balance),
+            status=AccountStatus.ACTIVE,
+            period_id=_new_id("per"),
+            period_number=1,
+            created_at=now,
+        )
+        st = AccountState(account=acc, balance=money.ZERO)
+        with self.lock:
+            with self.store.tx():
+                self.store.save_account(acc)
+                self._open_period(st, market.sim_now())
+            self.accounts[acc.id] = st
+            self._flush()
+        return self.snapshot_state(st)
+
+    @staticmethod
+    def _check_balance_leverage(balance: Decimal, leverage: int) -> None:
+        if not MIN_BALANCE <= balance <= MAX_BALANCE:
+            raise invalid(
+                "invalid_balance",
+                f"Starting balance must be between {MIN_BALANCE} and {MAX_BALANCE}",
+            )
+        if leverage not in LEVERAGE_CHOICES:
+            raise invalid(
+                "invalid_leverage",
+                f"Leverage must be one of {', '.join(map(str, LEVERAGE_CHOICES))}",
+            )
+
+    def _open_period(self, st: AccountState, sim: int) -> None:
+        acc = st.account
+        now = self.wall()
+        self.store.start_period(
+            acc.period_id, acc.id, acc.period_number, acc.initial_balance, now, sim
+        )
+        st.balance = money.ZERO
+        st.realized = st.commissions = st.financing = money.ZERO
+        st.day, st.day_realized = -1, money.ZERO
+        self._post(
+            st,
+            LedgerType.INITIAL_CAPITAL,
+            acc.initial_balance,
+            sim,
+            key=f"capital:{acc.period_id}",
+            meta={"note": "virtual money, not real funds", "period": acc.period_number},
+        )
+        self._event(st, "account.period_started", {"period": acc.period_number}, sim)
+
+    def list_accounts(self, user_id: str) -> list[dict[str, Any]]:
+        with self.lock:
+            return [
+                self.summary_state(st)
+                for st in self.accounts.values()
+                if st.account.user_id == user_id
+            ]
+
+    def summary(self, user_id: str, account_id: str) -> dict[str, Any]:
+        with self.lock:
+            return self.summary_state(self._owned(user_id, account_id))
+
+    def summary_state(self, st: AccountState) -> dict[str, Any]:
+        a = st.account
+        m = self.metrics(st)
+        mt = money.money_text
+        level = m["margin_level"]
+        return {
+            "id": a.id,
+            "name": a.name,
+            "type": a.type.value,
+            "currency": a.currency,
+            "market": a.market_id,
+            "leverage": a.leverage,
+            "status": a.status.value,
+            "period_id": a.period_id,
+            "period_number": a.period_number,
+            "created_at": a.created_at,
+            "initial_balance": mt(a.initial_balance),
+            "balance": mt(m["balance"]),
+            "equity": mt(m["equity"]),
+            "unrealized_pnl": mt(m["unrealized"]),
+            "realized_pnl": mt(st.realized),
+            "net_pnl": mt(m["equity"] - a.initial_balance),
+            "return_pct": str(
+                ((m["equity"] - a.initial_balance) / a.initial_balance * 100).quantize(
+                    Decimal("0.01")
+                )
+            ),
+            "daily_realized_pnl": mt(st.day_realized),
+            "used_margin": mt(m["used_margin"]),
+            "maintenance_margin": mt(m["maintenance_margin"]),
+            "reserved_margin": mt(m["reserved_margin"]),
+            "free_margin": mt(m["free_margin"]),
+            "margin_level": None if level is None else str(level),
+            "margin_level_note": "no margin in use" if level is None else None,
+            "buying_power": mt(m["buying_power"]),
+            "exposure": mt(m["exposure"]),
+            "total_commissions": mt(st.commissions),
+            "total_financing": mt(st.financing),
+            "open_positions": len(st.positions),
+            "working_orders": len(st.orders),
+            "risk_settings": a.risk.to_json(),
+            "cooldown_until_sim": a.cooldown_until_sim,
+            "event_seq": st.event_seq,
+            "simulated": True,
+        }
+
+    def snapshot(self, user_id: str, account_id: str) -> dict[str, Any]:
+        with self.lock:
+            return self.snapshot_state(self._owned(user_id, account_id))
+
+    def snapshot_state(self, st: AccountState) -> dict[str, Any]:
+        """Authoritative state for a client to (re)build its view: summary, positions, orders."""
+        return {
+            "account": self.summary_state(st),
+            "positions": [self._position_view(st, p) for p in st.positions.values()],
+            "orders": [
+                order_json(o, self._inst(st, o.symbol))
+                for o in sorted(st.orders.values(), key=lambda o: o.seq)
+            ],
+            "event_seq": st.event_seq,
+        }
+
+    def _protection(self, st: AccountState, p: Position) -> tuple[Order | None, Order | None]:
+        sl = tp = None
+        for o in st.orders.values():
+            if o.position_id == p.id and o.role is OrderRole.STOP_LOSS:
+                sl = o
+            elif o.position_id == p.id and o.role is OrderRole.TAKE_PROFIT:
+                tp = o
+        return sl, tp
+
+    def _position_view(self, st: AccountState, p: Position) -> dict[str, Any]:
+        sl, tp = self._protection(st, p)
+        return position_json(
+            p,
+            self._inst(st, p.symbol),
+            self._mark(st, p),
+            self._unrealized(st, p),
+            self._position_margin(st, p),
+            sl.stop_ticks if sl else None,
+            tp.limit_ticks if tp else None,
+            sl.trailing.to_json() if sl and sl.trailing else None,
+        )
+
+    def update_risk_settings(
+        self, user_id: str, account_id: str, settings: RiskSettings
+    ) -> dict[str, Any]:
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            if st.account.type is not AccountType.PRACTICE and not settings.enforce:
+                raise invalid("risk_enforced", "Only practice accounts can use warning-only rules")
+            with self._atomic(st):
+                st.account.risk = settings
+                self.store.save_account(st.account)
+                self._event(st, "account.risk_settings", settings.to_json(), self._sim_now(st))
+                self._publish_summary(st)
+            self._flush()
+            return self.summary_state(st)
+
+    def reset_account(
+        self,
+        user_id: str,
+        account_id: str,
+        confirm: bool,
+        initial_balance: Decimal | None = None,
+        leverage: int | None = None,
+    ) -> dict[str, Any]:
+        """Reset policy: cancel every working order, close every position immediately at the
+        latest quote (exit reason "account_reset"), archive the period with its final balance,
+        then start a new period with fresh virtual capital. Nothing is deleted."""
+        if not confirm:
+            raise invalid("confirmation_required", "Resetting needs confirm: true")
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            if st.account.type is not AccountType.PRACTICE:
+                raise conflict("reset_not_allowed", "Only practice accounts can be reset")
+            new_balance = initial_balance or st.account.initial_balance
+            new_leverage = leverage or st.account.leverage
+            self._check_balance_leverage(new_balance, new_leverage)
+            sim = self._sim_now(st)
+            with self._atomic(st):
+                for o in list(st.orders.values()):
+                    if o.role is OrderRole.ENTRY or o.role is OrderRole.CLOSE:
+                        self._cancel(st, o, "account_reset", sim)
+                for p in list(st.positions.values()):
+                    q = self._quote(st, p.symbol)
+                    if q is None:
+                        raise conflict("no_quote", f"No price for {p.symbol} yet; try again")
+                    self._close_now(st, p, p.quantity, q, ExitReason.ACCOUNT_RESET, "reset")
+                for o in list(st.orders.values()):  # protective orders left over
+                    self._cancel(st, o, "account_reset", sim)
+                old = st.account
+                self.store.end_period(old.period_id, self.wall(), sim, "reset", st.balance)
+                self._event(
+                    st,
+                    "account.reset",
+                    {"period": old.period_number, "final_balance": money.money_text(st.balance)},
+                    sim,
+                )
+                st.account = replace(
+                    old,
+                    period_id=_new_id("per"),
+                    period_number=old.period_number + 1,
+                    initial_balance=money.pnl(new_balance),
+                    leverage=new_leverage,
+                    status=AccountStatus.ACTIVE,
+                    cooldown_until_sim=None,
+                )
+                self.store.save_account(st.account)
+                self._open_period(st, sim)
+                self._publish_summary(st)
+            self._flush()
+            return self.snapshot_state(st)
+
+    # ================================================================== orders
+    def preview(self, user_id: str, account_id: str, req: OrderRequest) -> dict[str, Any]:
+        """Estimate an order without creating it or changing anything."""
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            try:
+                order, est = self._build_and_validate(st, req, dry_run=True)
+            except Rejection as r:
+                return {"valid": False, "reject_code": r.code.value, "message": r.message}
+            return {"valid": True, "order": order_json(order, self._inst(st, order.symbol))} | est
+
+    def submit(
+        self,
+        user_id: str,
+        account_id: str,
+        req: OrderRequest,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Create an order. Repeating a request with the same idempotency key returns the first
+        result instead of creating a second order."""
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            req_hash = _hash(req)
+            if idempotency_key:
+                prior = self.store.idempotent_response(account_id, idempotency_key)
+                if prior is not None:
+                    if prior[0] != req_hash:
+                        raise conflict(
+                            "idempotency_mismatch",
+                            "This idempotency key was already used for a different request",
+                        )
+                    resp: dict[str, Any] = json.loads(prior[1])
+                    return resp | {"replayed": True}
+            sim = self._sim_now(st)
+            with self._atomic(st):
+                order = self._new_order(st, req, sim)
+                self._order_event(st, order, None, sim)
+                for nxt in (OrderStatus.SUBMITTED, OrderStatus.VALIDATING):
+                    self._transition(st, order, nxt, sim)
+                try:
+                    _, est = self._build_and_validate(st, req, dry_run=False, order=order)
+                except Rejection as r:
+                    order.reject_code, order.reject_message = r.code.value, r.message
+                    self._transition(st, order, OrderStatus.REJECTED, sim, reason=r.message)
+                    est = {}
+                else:
+                    self._transition(st, order, OrderStatus.ACCEPTED, sim)
+                    self._transition(st, order, OrderStatus.PENDING, sim)
+                    st.orders[order.id] = order
+                    self.book.setdefault((st.account.market_id, order.symbol), {})[order.id] = order
+                    self.store.save_order(order)
+                inst = self.instruments[st.account.market_id].get(order.symbol)
+                body: dict[str, Any] = {
+                    "order": order_json(order, inst)
+                    if inst
+                    else {
+                        "id": order.id,
+                        "symbol": order.symbol,
+                        "status": order.status.value,
+                        "reject_code": order.reject_code,
+                        "reject_message": order.reject_message,
+                    },
+                    "estimates": {k: v for k, v in est.items() if k != "warnings"},
+                    "warnings": est.get("warnings", []),
+                }
+                if idempotency_key:
+                    self.store.save_idempotent(
+                        account_id, idempotency_key, req_hash, json.dumps(body), self.wall()
+                    )
+                self._publish_summary(st)
+            self._flush()
+            return body
+
+    def _new_order(self, st: AccountState, req: OrderRequest, sim: int) -> Order:
+        st.order_seq += 1
+        now = self.wall()
+        try:
+            side = Side(req.side)
+        except ValueError:
+            side = Side.BUY
+        try:
+            otype = OrderType(req.type)
+        except ValueError:
+            otype = OrderType.MARKET
+        market = self._market(st.account.market_id)
+        o = Order(
+            id=_new_id("ord"),
+            account_id=st.account.id,
+            period_id=st.account.period_id,
+            market_id=st.account.market_id,
+            instance=market.instance,
+            symbol=req.symbol,
+            side=side,
+            type=otype,
+            quantity=req.quantity or money.ZERO,
+            source=req.source,
+            client_order_id=req.client_order_id,
+            plan=dict(req.plan),
+            seq=st.order_seq,
+            created_sim=sim,
+            updated_sim=sim,
+            created_at=now,
+            updated_at=now,
+        )
+        self.store.save_order(o)
+        return o
+
+    def _build_and_validate(
+        self,
+        st: AccountState,
+        req: OrderRequest,
+        dry_run: bool,
+        order: Order | None = None,
+        replacing: Order | None = None,
+    ) -> tuple[Order, dict[str, Any]]:
+        """Validate a request and fill in ``order`` (a scratch order when ``dry_run``).
+        Raises ``Rejection`` with a structured code; returns the estimates otherwise."""
+        acc = st.account
+        try:
+            side = Side(req.side)
+        except ValueError:
+            raise Rejection(RejectCode.UNSUPPORTED_ORDER, "side must be 'buy' or 'sell'") from None
+        try:
+            otype = OrderType(req.type)
+        except ValueError:
+            raise Rejection(
+                RejectCode.UNSUPPORTED_ORDER, f"Unknown order type {req.type}"
+            ) from None
+        try:
+            tif = TimeInForce(req.tif)
+        except ValueError:
+            raise Rejection(
+                RejectCode.UNSUPPORTED_ORDER, f"Unknown time in force {req.tif}"
+            ) from None
+        inst = self._inst(st, req.symbol)
+        t = inst.trading
+        market = self._market(acc.market_id)
+        sim = market.sim_now()
+        if acc.status is AccountStatus.CLOSED:
+            raise Rejection(RejectCode.ACCOUNT_RESTRICTED, "This account is closed")
+        quote = self._quote(st, req.symbol)
+        if quote is None or self.quotes.is_stale(quote, self.wall(), market.paused()):
+            raise Rejection(
+                RejectCode.STALE_QUOTE, "No current price for this instrument; try again shortly"
+            )
+
+        limit = self._price(inst, req.limit_price, "Limit price")
+        stop = self._price(inst, req.stop_price, "Stop price")
+        sl = self._price(inst, req.stop_loss, "Stop loss")
+        tp = self._price(inst, req.take_profit, "Take profit")
+        if otype in (OrderType.LIMIT, OrderType.STOP_LIMIT) and limit is None:
+            raise Rejection(RejectCode.MISSING_PRICE, "This order type needs a limit price")
+        if otype in (OrderType.STOP, OrderType.STOP_LIMIT) and stop is None:
+            raise Rejection(RejectCode.MISSING_PRICE, "This order type needs a stop price")
+        if otype is OrderType.MARKET:
+            limit = stop = None
+        if otype is OrderType.LIMIT:
+            stop = None
+        if otype is OrderType.STOP:
+            limit = None
+        exec_now = calc.fill_price_ticks(side, quote.bid, quote.ask)
+        if stop is not None:
+            # A stop on the wrong side of the market would trigger at once: almost always a
+            # mistake (a limit order is what does that), so it is rejected with an explanation.
+            if side is Side.BUY and stop <= quote.ask:
+                raise Rejection(
+                    RejectCode.INVALID_PRICE,
+                    f"A buy stop must be above the current ask ({inst.fmt(quote.ask)})",
+                )
+            if side is Side.SELL and stop >= quote.bid:
+                raise Rejection(
+                    RejectCode.INVALID_PRICE,
+                    f"A sell stop must be below the current bid ({inst.fmt(quote.bid)})",
+                )
+        if (
+            otype is OrderType.STOP_LIMIT
+            and limit is not None
+            and stop is not None
+            and ((side is Side.BUY and limit < stop) or (side is Side.SELL and limit > stop))
+        ):
+            raise Rejection(
+                RejectCode.INVALID_PRICE,
+                "A buy stop-limit needs limit >= stop; a sell stop-limit needs limit <= stop",
+            )
+        if tif is TimeInForce.GTD:
+            if req.expire_at is None or req.expire_at <= sim:
+                raise Rejection(
+                    RejectCode.INVALID_EXPIRY,
+                    "Good-till-date needs an expiry later than the current simulated time",
+                )
+        elif req.expire_at is not None:
+            raise Rejection(RejectCode.INVALID_EXPIRY, "Only GTD orders take an expiry")
+        if tif in (TimeInForce.IOC, TimeInForce.FOK) and otype not in (
+            OrderType.MARKET,
+            OrderType.LIMIT,
+        ):
+            raise Rejection(RejectCode.UNSUPPORTED_ORDER, "IOC and FOK work with market and limit")
+
+        ref = {
+            OrderType.MARKET: exec_now,
+            OrderType.LIMIT: limit,
+            OrderType.STOP: stop,
+            OrderType.STOP_LIMIT: limit,
+        }[otype]
+        assert ref is not None
+        if otype is OrderType.LIMIT and limit is not None:
+            # If marketable, the fill would be at the current price, which is better than the limit.
+            ref = min(limit, exec_now) if side is Side.BUY else max(limit, exec_now)
+
+        # Risk-based sizing (needs a stop loss distance).
+        qty = req.quantity
+        if req.sizing is not None:
+            if sl is None:
+                raise Rejection(RejectCode.INVALID_QUANTITY, "Risk-based sizing needs a stop loss")
+            equity = self.metrics(st)["equity"]
+            budget = (
+                req.sizing.value
+                if req.sizing.mode == "risk_amount"
+                else equity * req.sizing.value / 100
+            )
+            qty = calc.size_for_risk(inst, budget, inst.price(ref), inst.price(sl), money.ZERO)
+            if qty <= 0:
+                raise Rejection(
+                    RejectCode.INVALID_QUANTITY,
+                    "That risk budget is too small for even the minimum size with this stop "
+                    "distance",
+                )
+        if qty is None or qty <= 0:
+            raise Rejection(RejectCode.INVALID_QUANTITY, "Quantity must be greater than zero")
+        if not money.is_multiple(qty, t.quantity_step):
+            raise Rejection(
+                RejectCode.INVALID_QUANTITY,
+                f"Quantity must be a multiple of {money.text(t.quantity_step)} {t.quantity_unit}s",
+            )
+        if qty < t.min_quantity or qty > t.max_quantity:
+            raise Rejection(
+                RejectCode.INVALID_QUANTITY,
+                f"Quantity must be between {money.text(t.min_quantity)} and "
+                f"{money.text(t.max_quantity)} {t.quantity_unit}s",
+            )
+
+        # Bracket levels relative to the expected entry.
+        if sl is not None and (
+            (side is Side.BUY and sl >= ref) or (side is Side.SELL and sl <= ref)
+        ):
+            raise Rejection(
+                RejectCode.INVALID_PROTECTION,
+                "For a buy, the stop loss must be below the entry; for a sell, above it",
+            )
+        if tp is not None and (
+            (side is Side.BUY and tp <= ref) or (side is Side.SELL and tp >= ref)
+        ):
+            raise Rejection(
+                RejectCode.INVALID_PROTECTION,
+                "For a buy, the take profit must be above the entry; for a sell, below it",
+            )
+        trailing = self._trailing(req.trailing)
+        if trailing is not None and sl is None:
+            dist = trailing.distance_ticks(ref, inst.tick_size)
+            sl = ref - dist if side is Side.BUY else ref + dist
+
+        inc = self._increasing_qty(st, req.symbol, side, qty)
+        if replacing is not None:
+            base = self.metrics(st, exclude_order=replacing.id)
+        else:
+            base = self.metrics(st)
+        ref_price = inst.price(ref)
+        margin_needed = (
+            calc.initial_margin(inst, inc, ref_price, acc.leverage) if inc > 0 else money.ZERO
+        )
+        if inc > 0 and acc.status is AccountStatus.MARGIN_CALL:
+            raise Rejection(
+                RejectCode.ACCOUNT_RESTRICTED,
+                "Margin call: only orders that reduce positions are allowed until equity recovers",
+            )
+        if inc > 0 and acc.cooldown_until_sim is not None and sim < acc.cooldown_until_sim:
+            raise Rejection(
+                RejectCode.ACCOUNT_RESTRICTED,
+                "Your practice cooldown after reaching the loss limit is still running",
+            )
+        released = self._released_margin(st, req.symbol, side, qty)
+        if margin_needed > base["free_margin"] + released:
+            raise Rejection(
+                RejectCode.INSUFFICIENT_MARGIN,
+                f"Needs {money.money_text(margin_needed)} margin, free margin is "
+                f"{money.money_text(base['free_margin'] + released)}",
+            )
+
+        comm_entry = calc.commission(inst, qty, ref_price)
+        est: dict[str, Any] = {
+            "estimated_price": inst.fmt(ref),
+            "price_basis": "ask" if side is Side.BUY else "bid",
+            "quantity": money.text(qty),
+            "quantity_unit": t.quantity_unit,
+            "notional": money.money_text(calc.notional(inst, qty, ref_price)),
+            "margin_required": money.money_text(margin_needed),
+            "commission_entry": money.money_text(comm_entry),
+            "spread": inst.fmt(quote.spread),
+            "spread_cost": money.money_text(
+                money.fee(inst.price(quote.spread) * qty * inst.multiplier * inst.conversion_rate)
+            ),
+            "equity": money.money_text(base["equity"]),
+            "free_margin_after": money.money_text(base["free_margin"] + released - margin_needed),
+            "bid": inst.fmt(quote.bid),
+            "ask": inst.fmt(quote.ask),
+            "estimate_note": "Estimates. The fill can be at a different price.",
+        }
+        loss = reward = None
+        if sl is not None:
+            loss = (
+                money.pnl(-calc.gross_pnl(inst, side, ref_price, inst.price(sl), qty))
+                + comm_entry
+                + calc.commission(inst, qty, inst.price(sl))
+            )
+            est["loss_at_stop"] = money.money_text(loss)
+            if base["equity"] > 0:
+                est["risk_pct_of_equity"] = str(
+                    (loss / base["equity"] * 100).quantize(Decimal("0.01"))
+                )
+        if tp is not None:
+            reward = (
+                money.pnl(calc.gross_pnl(inst, side, ref_price, inst.price(tp), qty))
+                - comm_entry
+                - calc.commission(inst, qty, inst.price(tp))
+            )
+            est["reward_at_target"] = money.money_text(reward)
+        if loss and reward is not None and loss > 0:
+            est["risk_reward"] = str((reward / loss).quantize(Decimal("0.01")))
+
+        warnings = self._risk_review(st, inst, side, qty, inc, ref_price, sl, loss, base, sim)
+        est["warnings"] = [{"code": c, "message": m} for c, m in warnings]
+        if warnings and (acc.risk.enforce or acc.type is not AccountType.PRACTICE):
+            blocking = [m for c, m in warnings if c.startswith("limit_")]
+            if blocking:
+                raise Rejection(RejectCode.RISK_LIMIT, blocking[0])
+
+        target = order or Order(
+            id="preview",
+            account_id=acc.id,
+            period_id=acc.period_id,
+            market_id=acc.market_id,
+            instance=market.instance,
+            symbol=req.symbol,
+            side=side,
+            type=otype,
+            quantity=qty,
+        )
+        target.side, target.type, target.tif, target.quantity = side, otype, tif, qty
+        target.limit_ticks, target.stop_ticks = limit, stop
+        target.sl_ticks, target.tp_ticks, target.trailing = sl, tp, trailing
+        target.expire_at = req.expire_at
+        target.eligible_after_seq = quote.seq
+        target.ref_ticks = exec_now
+        if not dry_run:
+            target.plan = {
+                **target.plan,
+                "entry": inst.fmt(ref),
+                "stop_loss": inst.fmt(sl) if sl is not None else None,
+                "take_profit": inst.fmt(tp) if tp is not None else None,
+                "planned_risk": money.money_text(loss) if loss is not None else None,
+                "quote_bid": inst.fmt(quote.bid),
+                "quote_ask": inst.fmt(quote.ask),
+            }
+        return target, est
+
+    @staticmethod
+    def _trailing(req: TrailingRequest | None) -> Trailing | None:
+        if req is None:
+            return None
+        if req.mode not in ("price", "ticks", "percent"):
+            raise Rejection(
+                RejectCode.INVALID_PROTECTION, "Trailing mode must be price, ticks or percent"
+            )
+        if req.value <= 0 or (req.mode == "percent" and req.value >= 50):
+            raise Rejection(RejectCode.INVALID_PROTECTION, "Trailing distance must be positive")
+        if req.mode == "ticks" and req.value != req.value.to_integral_value():
+            raise Rejection(RejectCode.INVALID_PROTECTION, "A tick distance must be whole ticks")
+        return Trailing(req.mode, req.value)
+
+    def _risk_review(
+        self,
+        st: AccountState,
+        inst: BrokerInstrument,
+        side: Side,
+        qty: Decimal,
+        inc: Decimal,
+        ref_price: Decimal,
+        sl: int | None,
+        loss: Decimal | None,
+        base: dict[str, Any],
+        sim: int,
+    ) -> list[tuple[str, str]]:
+        """Educational checks. Codes starting with ``limit_`` break a configured practice rule
+        (rejected when the account enforces its rules); the others are always just warnings."""
+        out: list[tuple[str, str]] = []
+        r = st.account.risk
+        equity: Decimal = base["equity"]
+        if inc <= 0:
+            return out  # reducing risk is always fine
+        if sl is None:
+            code = "limit_stop_required" if r.require_stop_loss else "no_stop_loss"
+            out.append(
+                (
+                    code,
+                    "No stop loss: nothing limits the loss if the price moves against you.",
+                )
+            )
+        if r.max_risk_pct is not None and loss is not None and equity > 0:
+            pct = loss / equity * 100
+            if pct > r.max_risk_pct:
+                out.append(
+                    (
+                        "limit_risk_per_trade",
+                        f"Risks {pct.quantize(Decimal('0.1'))}% of equity, above your "
+                        f"{r.max_risk_pct}% per-trade limit.",
+                    )
+                )
+        if (
+            r.max_positions is not None
+            and inst.symbol not in st.positions
+            and len(st.positions) >= r.max_positions
+        ):
+            out.append(
+                (
+                    "limit_positions",
+                    f"You already have {len(st.positions)} open positions (limit "
+                    f"{r.max_positions}).",
+                )
+            )
+        new_exposure = calc.notional(inst, inc, ref_price)
+        if r.max_exposure_per_instrument is not None:
+            pos = st.positions.get(inst.symbol)
+            cur = calc.notional(inst, pos.quantity, pos.avg_price) if pos else money.ZERO
+            if cur + new_exposure > r.max_exposure_per_instrument:
+                out.append(
+                    (
+                        "limit_exposure",
+                        f"Exposure in {inst.symbol} would exceed your "
+                        f"{money.money_text(r.max_exposure_per_instrument)} limit.",
+                    )
+                )
+        if r.max_leverage is not None and equity > 0:
+            lev = (base["exposure"] + new_exposure) / equity
+            if lev > r.max_leverage:
+                out.append(
+                    (
+                        "limit_leverage",
+                        f"Total exposure would be {lev.quantize(Decimal('0.1'))}x your equity, "
+                        f"above your {r.max_leverage}x practice limit.",
+                    )
+                )
+        if r.max_daily_loss is not None:
+            day_loss = -(st.day_realized if st.day == sim // DAY_MS else money.ZERO)
+            if day_loss >= r.max_daily_loss:
+                out.append(
+                    (
+                        "limit_daily_loss",
+                        f"Today's realized loss ({money.money_text(day_loss)}) has reached your "
+                        f"{money.money_text(r.max_daily_loss)} daily limit.",
+                    )
+                )
+        if equity > 0 and new_exposure + base["exposure"] > equity * 10:
+            out.append(
+                (
+                    "high_exposure",
+                    "Total exposure would be more than 10x your equity: a small move against "
+                    "you is a large share of the account.",
+                )
+            )
+        if equity > 0 and (
+            base["free_margin"] - calc.initial_margin(inst, inc, ref_price, st.account.leverage)
+        ) < equity * Decimal("0.2"):
+            out.append(
+                (
+                    "low_free_margin",
+                    "Less than 20% of equity would stay free: a move against you could "
+                    "trigger a margin call.",
+                )
+            )
+        pos = st.positions.get(inst.symbol)
+        if pos is not None and pos.side is side:
+            out.append(
+                (
+                    "adding_to_position",
+                    f"This adds to your existing {inst.symbol} position, concentrating risk "
+                    "in one instrument.",
+                )
+            )
+        return out
+
+    def modify_order(
+        self, user_id: str, account_id: str, order_id: str, req: ModifyRequest
+    ) -> dict[str, Any]:
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            o = st.orders.get(order_id)
+            if o is None:
+                raise self._order_gone(st, order_id)
+            if o.role is not OrderRole.ENTRY:
+                raise invalid(
+                    "use_position_protection",
+                    "Change a stop loss or take profit through the position's protection",
+                )
+            inst = self._inst(st, o.symbol)
+            new = OrderRequest(
+                symbol=o.symbol,
+                side=o.side.value,
+                type=o.type.value,
+                quantity=req.quantity if req.quantity is not None else o.quantity,
+                limit_price=req.limit_price
+                if req.limit_price is not None
+                else (inst.fmt(o.limit_ticks) if o.limit_ticks is not None else None),
+                stop_price=req.stop_price
+                if req.stop_price is not None
+                else (inst.fmt(o.stop_ticks) if o.stop_ticks is not None else None),
+                tif=o.tif.value,
+                expire_at=req.expire_at if req.expire_at is not None else o.expire_at,
+                stop_loss=req.stop_loss
+                if "stop_loss" in req.fields
+                else (inst.fmt(o.sl_ticks) if o.sl_ticks is not None else None),
+                take_profit=req.take_profit
+                if "take_profit" in req.fields
+                else (inst.fmt(o.tp_ticks) if o.tp_ticks is not None else None),
+                trailing=TrailingRequest(o.trailing.mode, o.trailing.value) if o.trailing else None,
+            )
+            if o.type is OrderType.STOP_LIMIT and o.status is OrderStatus.TRIGGERED:
+                raise conflict("order_triggered", "A triggered stop-limit can only be cancelled")
+            scratch = replace(o)
+            try:
+                self._build_and_validate(st, new, dry_run=True, order=scratch, replacing=o)
+            except Rejection as r:
+                raise invalid(r.code.value, r.message) from None
+            sim = self._sim_now(st)
+            with self._atomic(st):
+                before = order_json(o, inst)
+                o.quantity, o.limit_ticks, o.stop_ticks = (
+                    scratch.quantity,
+                    scratch.limit_ticks,
+                    scratch.stop_ticks,
+                )
+                o.sl_ticks, o.tp_ticks, o.expire_at = (
+                    scratch.sl_ticks,
+                    scratch.tp_ticks,
+                    scratch.expire_at,
+                )
+                # A modified order is a new instruction: it waits for the next quote again.
+                o.eligible_after_seq = scratch.eligible_after_seq
+                o.updated_sim, o.updated_at = sim, self.wall()
+                self.store.save_order(o)
+                after = order_json(o, inst)
+                changed = {
+                    k: after[k] for k in after if after[k] != before[k] and k != "updated_at"
+                }
+                self._event(st, "order.modified", {"changes": changed}, sim, o.id, o.position_id)
+                self._publish_summary(st)
+            self._flush()
+            return order_json(o, inst)
+
+    def _order_gone(self, st: AccountState, order_id: str) -> BrokerError:
+        for o in self.store.orders(st.account.id, limit=100_000):
+            if o.id == order_id:
+                return conflict(
+                    "order_not_working", f"The order is already {o.status.value} and can't change"
+                )
+        return not_found("order")
+
+    def cancel_order(self, user_id: str, account_id: str, order_id: str) -> dict[str, Any]:
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            o = st.orders.get(order_id)
+            if o is None:
+                raise self._order_gone(st, order_id)
+            sim = self._sim_now(st)
+            with self._atomic(st):
+                self._cancel(st, o, "user", sim)
+                self._publish_summary(st)
+            self._flush()
+            return order_json(o, self._inst(st, o.symbol))
+
+    def _cancel(self, st: AccountState, o: Order, reason: str, sim: int) -> None:
+        if not o.working:
+            return
+        o.cancel_reason = reason
+        self._transition(st, o, OrderStatus.CANCELLATION_PENDING, sim, reason=reason)
+        self._transition(st, o, OrderStatus.CANCELLED, sim, reason=reason)
+        self._drop(st, o)
+
+    def _drop(self, st: AccountState, o: Order) -> None:
+        st.orders.pop(o.id, None)
+        self.book.get((st.account.market_id, o.symbol), {}).pop(o.id, None)
+
+    def _transition(
+        self,
+        st: AccountState,
+        o: Order,
+        new: OrderStatus,
+        sim: int,
+        reason: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        old = o.transition(new)
+        o.updated_sim, o.updated_at = sim, self.wall()
+        self.store.save_order(o)
+        self._order_event(st, o, old, sim, reason, extra)
+
+    def _order_event(
+        self,
+        st: AccountState,
+        o: Order,
+        old: OrderStatus | None,
+        sim: int,
+        reason: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        data: dict[str, Any] = {
+            "from": old.value if old else None,
+            "to": o.status.value,
+            "symbol": o.symbol,
+            "side": o.side.value,
+            "type": o.type.value,
+            "role": o.role.value,
+            "quantity": money.text(o.quantity),
+            "filled": money.text(o.filled_qty),
+        }
+        if reason:
+            data["reason"] = reason
+        if o.reject_code and o.status is OrderStatus.REJECTED:
+            data["reject_code"] = o.reject_code
+        if extra:
+            data.update(extra)
+        self._event(st, "order", data, sim, o.id, o.position_id)
+
+    # ============================================================== positions
+    def set_protection(
+        self, user_id: str, account_id: str, position_id: str, req: ProtectionRequest
+    ) -> dict[str, Any]:
+        """Add, move or remove a position's stop loss / take profit / trailing stop.
+
+        Checked against the CURRENT market, not the entry: a long's stop must be below the bid
+        (or it would fire at once) but may be above the entry to lock in profit."""
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            pos = next((p for p in st.positions.values() if p.id == position_id), None)
+            if pos is None:
+                raise not_found("open position")
+            inst = self._inst(st, pos.symbol)
+            q = self._quote(st, pos.symbol)
+            if q is None:
+                raise conflict("no_quote", "No current price yet")
+            mark = calc.close_price_ticks(pos.side, q.bid, q.ask)
+            sl_cur, tp_cur = self._protection(st, pos)
+            try:
+                sl = sl_cur.stop_ticks if sl_cur else None
+                tp = tp_cur.limit_ticks if tp_cur else None
+                trailing = sl_cur.trailing if sl_cur else None
+                if "stop_loss" in req.fields:
+                    if req.stop_loss == "breakeven":
+                        sl = self._breakeven(inst, pos)
+                    else:
+                        sl = self._price(inst, req.stop_loss, "Stop loss")
+                if "take_profit" in req.fields:
+                    tp = self._price(inst, req.take_profit, "Take profit")
+                if "trailing" in req.fields:
+                    trailing = self._trailing(req.trailing)
+                    if trailing is not None and sl is None:
+                        d = trailing.distance_ticks(mark, inst.tick_size)
+                        sl = mark - d if pos.long else mark + d
+                if sl is None:
+                    trailing = None
+                self._check_protection(inst, pos, mark, sl, tp)
+            except Rejection as r:
+                raise invalid(r.code.value, r.message) from None
+            sim = self._sim_now(st)
+            with self._atomic(st):
+                self._apply_protection(st, pos, sl, tp, trailing, sim, q.seq)
+                self._publish_summary(st)
+            self._flush()
+            return self._position_view(st, pos)
+
+    @staticmethod
+    def _breakeven(inst: BrokerInstrument, pos: Position) -> int:
+        """Entry price on the tick grid, rounded so the stop never sits on the losing side."""
+        q = pos.avg_price / inst.tick_size
+        r = q.to_integral_value(rounding=ROUND_CEILING if pos.long else ROUND_FLOOR)
+        return int(r)
+
+    @staticmethod
+    def _check_protection(
+        inst: BrokerInstrument, pos: Position, mark: int, sl: int | None, tp: int | None
+    ) -> None:
+        basis = "bid" if pos.long else "ask"
+        if sl is not None and ((pos.long and sl >= mark) or (not pos.long and sl <= mark)):
+            raise Rejection(
+                RejectCode.INVALID_PROTECTION,
+                f"The stop loss must be {'below' if pos.long else 'above'} the current "
+                f"{basis} ({inst.fmt(mark)}) for a {'long' if pos.long else 'short'} position",
+            )
+        if tp is not None and ((pos.long and tp <= mark) or (not pos.long and tp >= mark)):
+            raise Rejection(
+                RejectCode.INVALID_PROTECTION,
+                f"The take profit must be {'above' if pos.long else 'below'} the current "
+                f"{basis} ({inst.fmt(mark)}) for a {'long' if pos.long else 'short'} position",
+            )
+
+    def _apply_protection(
+        self,
+        st: AccountState,
+        pos: Position,
+        sl: int | None,
+        tp: int | None,
+        trailing: Trailing | None,
+        sim: int,
+        quote_seq: int,
+    ) -> None:
+        """Make the position's protective orders match (sl, tp). They are reduce-only, sized to
+        the position, and one-cancels-the-other (same OCO group = the position id)."""
+        sl_o, tp_o = self._protection(st, pos)
+        for want, cur, role in (
+            (sl, sl_o, OrderRole.STOP_LOSS),
+            (tp, tp_o, OrderRole.TAKE_PROFIT),
+        ):
+            if want is None:
+                if cur is not None:
+                    self._cancel(st, cur, "protection_removed", sim)
+                continue
+            if cur is not None:
+                field_ticks = cur.stop_ticks if role is OrderRole.STOP_LOSS else cur.limit_ticks
+                new_trailing = trailing if role is OrderRole.STOP_LOSS else None
+                if field_ticks == want and cur.trailing == new_trailing:
+                    continue
+                if role is OrderRole.STOP_LOSS:
+                    cur.stop_ticks = want
+                    cur.trailing = new_trailing
+                    cur.trail_best = None
+                else:
+                    cur.limit_ticks = want
+                cur.updated_sim, cur.updated_at = sim, self.wall()
+                self.store.save_order(cur)
+                self._event(
+                    st,
+                    "order.modified",
+                    {
+                        "role": role.value,
+                        "price": self._inst(st, pos.symbol).fmt(want),
+                        "trailing": new_trailing.to_json() if new_trailing else None,
+                    },
+                    sim,
+                    cur.id,
+                    pos.id,
+                )
+                continue
+            st.order_seq += 1
+            now = self.wall()
+            o = Order(
+                id=_new_id("ord"),
+                account_id=st.account.id,
+                period_id=st.account.period_id,
+                market_id=pos.market_id,
+                instance=pos.instance,
+                symbol=pos.symbol,
+                side=pos.side.opposite,
+                type=OrderType.STOP if role is OrderRole.STOP_LOSS else OrderType.LIMIT,
+                quantity=pos.quantity,
+                role=role,
+                reduce_only=True,
+                position_id=pos.id,
+                oco_group=pos.id,
+                stop_ticks=want if role is OrderRole.STOP_LOSS else None,
+                limit_ticks=want if role is OrderRole.TAKE_PROFIT else None,
+                trailing=trailing if role is OrderRole.STOP_LOSS else None,
+                eligible_after_seq=quote_seq,
+                source="protection",
+                seq=st.order_seq,
+                created_sim=sim,
+                updated_sim=sim,
+                created_at=now,
+                updated_at=now,
+            )
+            self.store.save_order(o)
+            self._order_event(st, o, None, sim)
+            for nxt in (
+                OrderStatus.SUBMITTED,
+                OrderStatus.VALIDATING,
+                OrderStatus.ACCEPTED,
+                OrderStatus.PENDING,
+            ):
+                self._transition(st, o, nxt, sim)
+            st.orders[o.id] = o
+            self.book.setdefault((st.account.market_id, o.symbol), {})[o.id] = o
+
+    def close_position(
+        self, user_id: str, account_id: str, position_id: str, quantity: Decimal | None = None
+    ) -> dict[str, Any]:
+        """Send a reduce-only market order for ``quantity`` (default: all). It fills on the next
+        quote like any market order."""
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            pos = next((p for p in st.positions.values() if p.id == position_id), None)
+            if pos is None:
+                raise not_found("open position")
+            inst = self._inst(st, pos.symbol)
+            qty = pos.quantity if quantity is None else quantity
+            t = inst.trading
+            if qty <= 0 or qty > pos.quantity or not money.is_multiple(qty, t.quantity_step):
+                raise invalid(
+                    RejectCode.INVALID_QUANTITY.value,
+                    f"Close quantity must be a multiple of {money.text(t.quantity_step)}, up to "
+                    f"{money.text(pos.quantity)}",
+                )
+            pending = sum(
+                (
+                    o.remaining
+                    for o in st.orders.values()
+                    if o.role is OrderRole.CLOSE and o.position_id == pos.id
+                ),
+                money.ZERO,
+            )
+            if pending + qty > pos.quantity:
+                raise conflict(
+                    "close_already_pending",
+                    "Close orders already waiting would close more than the position holds",
+                )
+            q = self._quote(st, pos.symbol)
+            market = self._market(st.account.market_id)
+            if q is None or self.quotes.is_stale(q, self.wall(), market.paused()):
+                raise conflict("stale_market_quote", "No current price; try again shortly")
+            sim = market.sim_now()
+            with self._atomic(st):
+                o = self._system_order(st, pos, qty, OrderRole.CLOSE, "user", sim, q.seq)
+                o.ref_ticks = calc.close_price_ticks(pos.side, q.bid, q.ask)
+                self.store.save_order(o)
+                self._publish_summary(st)
+            self._flush()
+            return order_json(o, inst)
+
+    def close_all(
+        self, user_id: str, account_id: str, confirm: bool, symbol: str | None = None
+    ) -> list[dict[str, Any]]:
+        if not confirm:
+            raise invalid("confirmation_required", "Closing all positions needs confirm: true")
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            out = []
+            for p in list(st.positions.values()):
+                if symbol is None or p.symbol == symbol:
+                    out.append(self.close_position(user_id, account_id, p.id))
+            return out
+
+    def _system_order(
+        self,
+        st: AccountState,
+        pos: Position,
+        qty: Decimal,
+        role: OrderRole,
+        source: str,
+        sim: int,
+        quote_seq: int,
+    ) -> Order:
+        st.order_seq += 1
+        now = self.wall()
+        o = Order(
+            id=_new_id("ord"),
+            account_id=st.account.id,
+            period_id=st.account.period_id,
+            market_id=pos.market_id,
+            instance=pos.instance,
+            symbol=pos.symbol,
+            side=pos.side.opposite,
+            type=OrderType.MARKET,
+            quantity=qty,
+            role=role,
+            reduce_only=True,
+            position_id=pos.id,
+            eligible_after_seq=quote_seq,
+            source=source,
+            seq=st.order_seq,
+            created_sim=sim,
+            updated_sim=sim,
+            created_at=now,
+            updated_at=now,
+        )
+        self.store.save_order(o)
+        self._order_event(st, o, None, sim)
+        for nxt in (
+            OrderStatus.SUBMITTED,
+            OrderStatus.VALIDATING,
+            OrderStatus.ACCEPTED,
+            OrderStatus.PENDING,
+        ):
+            self._transition(st, o, nxt, sim)
+        st.orders[o.id] = o
+        self.book.setdefault((st.account.market_id, o.symbol), {})[o.id] = o
+        return o
+
+    def _close_now(
+        self,
+        st: AccountState,
+        pos: Position,
+        qty: Decimal,
+        quote: Quote,
+        reason: ExitReason,
+        source: str,
+    ) -> None:
+        """Close immediately at ``quote`` (liquidation, resets): a system market order that
+        fills at the given quote's executable price."""
+        o = self._system_order(st, pos, qty, OrderRole.CLOSE, source, quote.t, quote.seq - 1)
+        self._fill(st, o, calc.close_price_ticks(pos.side, quote.bid, quote.ask), quote, reason)
+
+    # ============================================================== execution
+    def on_ticks(self, market_id: str, symbol: str, ticks: list[Tick]) -> None:
+        """Market data entry point: called by the market runtime for every new tick, in order."""
+        if market_id not in self.markets:
+            return
+        with self.lock:
+            touched: set[str] = set()
+            wall = self.wall()
+            for tick in ticks:
+                q = Quote.from_tick(market_id, symbol, tick, wall)
+                if not self.quotes.update(q):
+                    self.stats["duplicate_ticks"] += 1  # replayed or out-of-order: never re-used
+                    continue
+                self.stats["ticks"] += 1
+                touched |= self._process_quote(q)
+            for aid in touched:
+                st = self.accounts.get(aid)
+                if st is not None:
+                    self._publish_summary(st)
+            if wall - self._last_mark_save >= MARK_SAVE_WALL_MS:
+                self.save_marks()
+            self._flush()
+
+    def save_marks(self) -> None:
+        """Persist the latest quote of instruments that someone holds (for the market-reset
+        policy). Throttled: never more than once every few seconds, never per tick."""
+        with self.lock:
+            self._last_mark_save = self.wall()
+            with self.store.tx():
+                for (mid, sym), holders in self.holders.items():
+                    if not holders:
+                        continue
+                    q = self.quotes.get(mid, sym)
+                    if q is not None:
+                        inst = self.markets[mid].instance
+                        self.store.save_mark(inst, sym, q.seq, q.t, q.bid, q.ask)
+
+    def _process_quote(self, q: Quote) -> set[str]:
+        key = (q.market_id, q.symbol)
+        touched: set[str] = set()
+        book = self.book.get(key)
+        if book:
+            # Deterministic order: protective stops, take profits, closes, then entries; ties by
+            # time created, account and sequence.
+            for o in sorted(
+                book.values(), key=lambda o: (PRIORITY[o.role], o.created_sim, o.account_id, o.seq)
+            ):
+                st = self.accounts.get(o.account_id)
+                live = st.orders.get(o.id) if st is not None else None
+                if st is None or live is None or not live.working:
+                    continue  # filled, cancelled or reloaded earlier in this same quote
+                o = live
+                if q.seq <= o.eligible_after_seq:
+                    continue  # this quote existed before the order: it can't fill it
+                if not self._may_act(o, q):
+                    continue  # nothing to do: no transaction, no write
+                try:
+                    with self._atomic(st):
+                        self._evaluate(st, o, q)
+                except Exception:
+                    log.exception("order %s evaluation failed", o.id)
+                touched.add(st.account.id)
+        for aid in list(self.holders.get(key, ())):
+            st = self.accounts.get(aid)
+            if st is None:
+                continue
+            touched.add(aid)
+            pos = st.positions.get(q.symbol)
+            if pos is not None:
+                c = calc.close_price_ticks(pos.side, q.bid, q.ask)
+                if pos.long:
+                    pos.best_ticks = c if pos.best_ticks is None else max(pos.best_ticks, c)
+                    pos.worst_ticks = c if pos.worst_ticks is None else min(pos.worst_ticks, c)
+                else:
+                    pos.best_ticks = c if pos.best_ticks is None else min(pos.best_ticks, c)
+                    pos.worst_ticks = c if pos.worst_ticks is None else max(pos.worst_ticks, c)
+            if not self._margin_needs_action(st):
+                continue
+            try:
+                with self._atomic(st):
+                    self._check_margin(st, q)
+            except Exception:
+                log.exception("margin check for %s failed", aid)
+        return touched
+
+    @staticmethod
+    def _may_act(o: Order, q: Quote) -> bool:
+        """Cheap, side-effect-free test: could this quote fill, trigger, expire or move ``o``?"""
+        if o.tif is not TimeInForce.GTC and o.tif is not TimeInForce.GTD:
+            return True  # IOC/FOK: filled or cancelled on their first eligible quote
+        if o.expire_at is not None and q.t >= o.expire_at:
+            return True
+        if o.trailing is not None:
+            return True
+        buy = o.side is Side.BUY
+        px = q.ask if buy else q.bid
+        if o.type is OrderType.MARKET:
+            return True
+        if o.type is OrderType.LIMIT or o.status is OrderStatus.TRIGGERED:
+            lim = o.limit_ticks
+            return lim is not None and (px <= lim if buy else px >= lim)
+        stop = o.stop_ticks
+        return stop is not None and (px >= stop if buy else px <= stop)
+
+    def _margin_needs_action(self, st: AccountState) -> bool:
+        if not st.positions:
+            return st.account.status is AccountStatus.MARGIN_CALL
+        m = self.metrics(st, reserved=False)  # margin calls don't depend on pending orders
+        if m["used_margin"] <= 0:
+            return False
+        equity: Decimal = m["equity"]
+        used: Decimal = m["used_margin"]
+        maint: Decimal = m["maintenance_margin"]
+        in_call = st.account.status is AccountStatus.MARGIN_CALL
+        return equity < maint or (equity < used) != in_call
+
+    def _evaluate(self, st: AccountState, o: Order, q: Quote) -> None:
+        inst = self._inst(st, o.symbol)
+        if o.tif is TimeInForce.GTD and o.expire_at is not None and q.t >= o.expire_at:
+            self._transition(st, o, OrderStatus.EXPIRED, q.t, reason="good-till-date reached")
+            self._drop(st, o)
+            return
+        price = self._executable(st, o, q)
+        if price is None:
+            if o.tif in (TimeInForce.IOC, TimeInForce.FOK):
+                code = (
+                    RejectCode.IOC_UNFILLED if o.tif is TimeInForce.IOC else RejectCode.FOK_UNFILLED
+                )
+                self._cancel(st, o, code.value, q.t)
+            elif o.trailing is not None:
+                self._trail(st, o, q, inst)
+            return
+        reason = {
+            OrderRole.STOP_LOSS: ExitReason.TRAILING_STOP if o.trailing else ExitReason.STOP_LOSS,
+            OrderRole.TAKE_PROFIT: ExitReason.TAKE_PROFIT,
+            OrderRole.CLOSE: ExitReason.MANUAL,
+            OrderRole.ENTRY: ExitReason.OPPOSITE_ORDER,
+        }[o.role]
+        self._fill(st, o, price, q, reason)
+
+    def _executable(self, st: AccountState, o: Order, q: Quote) -> int | None:
+        """Price at which ``o`` fills on quote ``q``, or None if it doesn't (yet)."""
+        buy = o.side is Side.BUY
+        px = q.ask if buy else q.bid
+        if o.type is OrderType.MARKET:
+            return px
+        if o.type is OrderType.LIMIT:
+            assert o.limit_ticks is not None
+            ok = px <= o.limit_ticks if buy else px >= o.limit_ticks
+            return px if ok else None
+        assert o.stop_ticks is not None
+        if o.status is not OrderStatus.TRIGGERED:
+            hit = px >= o.stop_ticks if buy else px <= o.stop_ticks
+            if not hit:
+                return None
+            if o.type is OrderType.STOP_LIMIT or o.role is OrderRole.ENTRY:
+                self._transition(
+                    st,
+                    o,
+                    OrderStatus.TRIGGERED,
+                    q.t,
+                    extra={"trigger_price": self._inst(st, o.symbol).fmt(px)},
+                )
+        if o.type is OrderType.STOP:
+            return px
+        assert o.limit_ticks is not None
+        ok = px <= o.limit_ticks if buy else px >= o.limit_ticks
+        return px if ok else None
+
+    def _trail(self, st: AccountState, o: Order, q: Quote, inst: BrokerInstrument) -> None:
+        """Ratchet a trailing stop. Reference: the bid for a long's stop, the ask for a short's.
+        The stop only ever moves in the trader's favour, on whole ticks, once per quote, AFTER the
+        quote has been checked against the old stop."""
+        assert o.trailing is not None and o.stop_ticks is not None
+        long_pos = o.side is Side.SELL
+        ref = q.bid if long_pos else q.ask
+        best = o.trail_best
+        best = ref if best is None else (max(best, ref) if long_pos else min(best, ref))
+        o.trail_best = best
+        dist = o.trailing.distance_ticks(best, inst.tick_size)
+        cand = best - dist if long_pos else best + dist
+        if (long_pos and cand > o.stop_ticks) or (not long_pos and cand < o.stop_ticks):
+            o.stop_ticks = cand
+            o.updated_sim, o.updated_at = q.t, self.wall()
+            self.store.save_order(o)
+
+    def _fill(self, st: AccountState, o: Order, price: int, q: Quote, reason: ExitReason) -> None:
+        """Apply one fill: position, ledger, execution, trade records, order state, OCO."""
+        inst = self._inst(st, o.symbol)
+        sim = q.t
+        qty = o.remaining
+        pos = st.positions.get(o.symbol)
+        if o.reduce_only:
+            if pos is None or pos.side is o.side or (o.position_id and pos.id != o.position_id):
+                self._cancel(st, o, RejectCode.NO_POSITION.value, sim)
+                return
+            qty = min(qty, pos.quantity)
+        inc = self._increasing_qty(st, o.symbol, o.side, qty)
+        if inc > 0:
+            free = self.metrics(st, exclude_order=o.id)["free_margin"]
+            free += self._released_margin(st, o.symbol, o.side, qty)
+            need = calc.initial_margin(inst, inc, inst.price(price), st.account.leverage)
+            if need > free:
+                o.cancel_reason = RejectCode.INSUFFICIENT_MARGIN.value
+                self._transition(
+                    st,
+                    o,
+                    OrderStatus.CANCELLED,
+                    sim,
+                    reason="not enough free margin at the fill price",
+                )
+                self._drop(st, o)
+                return
+
+        px = inst.price(price)
+        comm = calc.commission(inst, qty, px)
+        exec_id = _new_id("exe")
+        closed_qty = money.ZERO
+        realized = money.ZERO
+        trade_ids: list[str] = []
+        closed_position: Position | None = None
+        comm_close = money.ZERO
+        if pos is not None and pos.side is not o.side:
+            closed_qty = min(qty, pos.quantity)
+            comm_close = comm if closed_qty == qty else money.fee(comm * closed_qty / qty)
+            gross = money.pnl(calc.gross_pnl(inst, pos.side, pos.avg_price, px, closed_qty))
+            entry_alloc = (
+                pos.entry_commission
+                if closed_qty == pos.quantity
+                else money.fee(pos.entry_commission * closed_qty / pos.quantity)
+            )
+            realized = gross
+            planned = None
+            if pos.initial_sl_ticks is not None:
+                planned = money.pnl(
+                    -calc.gross_pnl(
+                        inst, pos.side, pos.avg_price, inst.price(pos.initial_sl_ticks), closed_qty
+                    )
+                )
+            trade = Trade(
+                id=_new_id("trd"),
+                account_id=st.account.id,
+                period_id=st.account.period_id,
+                position_id=pos.id,
+                symbol=pos.symbol,
+                side=pos.side,
+                quantity=closed_qty,
+                entry_price=pos.avg_price,
+                exit_ticks=price,
+                gross=gross,
+                commission=entry_alloc + comm_close,
+                financing=money.ZERO,
+                net=gross - entry_alloc - comm_close,
+                opened_sim=pos.opened_sim,
+                closed_sim=sim,
+                entry_order_id=pos.open_order_id,
+                exit_order_id=o.id,
+                exit_execution_id=exec_id,
+                exit_reason=(
+                    reason.value
+                    if closed_qty == pos.quantity or reason is not ExitReason.MANUAL
+                    else ExitReason.PARTIAL.value
+                ),
+                initial_sl_ticks=pos.initial_sl_ticks,
+                initial_tp_ticks=pos.initial_tp_ticks,
+                planned_risk=planned if planned is not None and planned > 0 else None,
+                mfe_ticks=pos.best_ticks,
+                mae_ticks=pos.worst_ticks,
+                created_at=self.wall(),
+            )
+            trade_ids.append(trade.id)
+            pos.quantity -= closed_qty
+            pos.entry_commission -= entry_alloc
+            pos.commissions += comm_close
+            pos.realized += gross
+            pos.updated_sim = sim
+            if pos.quantity == 0:
+                pos.status = "closed"
+                closed_position = pos
+                del st.positions[pos.symbol]
+                self.holders.get((st.account.market_id, pos.symbol), set()).discard(st.account.id)
+            self.store.save_position(pos)
+            # executions reference the position, so the execution row comes first
+            self._insert_execution(st, o, exec_id, qty, price, comm, q, pos.id, realized, reason)
+            self.store.insert_trade(trade)
+            self._event(
+                st,
+                "trade.closed",
+                {
+                    "trade_id": trade.id,
+                    "symbol": pos.symbol,
+                    "quantity": money.text(closed_qty),
+                    "exit_price": inst.fmt(price),
+                    "gross_pnl": money.money_text(gross),
+                    "net_pnl": money.money_text(trade.net),
+                    "exit_reason": trade.exit_reason,
+                },
+                sim,
+                o.id,
+                pos.id,
+            )
+        open_qty = qty - closed_qty
+        opened: Position | None = None
+        if open_qty > 0:
+            comm_open = comm - comm_close
+            cur = st.positions.get(o.symbol)
+            if cur is not None:  # same direction: add, weighted average entry price
+                cur.avg_price = calc.weighted_avg(cur.quantity, cur.avg_price, open_qty, px)
+                cur.quantity += open_qty
+                cur.entry_commission += comm_open
+                cur.commissions += comm_open
+                cur.initial_margin += calc.initial_margin(inst, open_qty, px, st.account.leverage)
+                cur.updated_sim = sim
+                opened = cur
+            else:
+                opened = Position(
+                    id=_new_id("pos"),
+                    account_id=st.account.id,
+                    period_id=st.account.period_id,
+                    market_id=st.account.market_id,
+                    instance=o.instance,
+                    symbol=o.symbol,
+                    side=o.side,
+                    quantity=open_qty,
+                    avg_price=px,
+                    opened_sim=sim,
+                    updated_sim=sim,
+                    entry_commission=comm_open,
+                    commissions=comm_open,
+                    initial_margin=calc.initial_margin(inst, open_qty, px, st.account.leverage),
+                    open_order_id=o.id,
+                    initial_sl_ticks=o.sl_ticks,
+                    initial_tp_ticks=o.tp_ticks,
+                    initial_qty=open_qty,
+                    best_ticks=price,
+                    worst_ticks=price,
+                )
+                st.positions[o.symbol] = opened
+                self.holders.setdefault((st.account.market_id, o.symbol), set()).add(st.account.id)
+            self.store.save_position(opened)
+            if closed_qty == 0:
+                self._insert_execution(
+                    st, o, exec_id, qty, price, comm, q, opened.id, realized, reason
+                )
+        holder = opened or pos
+        if comm > 0:
+            self._post(
+                st,
+                LedgerType.COMMISSION,
+                -comm,
+                sim,
+                key=f"commission:{exec_id}",
+                order_id=o.id,
+                position_id=holder.id if holder else None,
+                execution_id=exec_id,
+            )
+        if closed_qty > 0 and pos is not None:
+            self._post(
+                st,
+                LedgerType.REALIZED_PNL,
+                realized,
+                sim,
+                key=f"pnl:{exec_id}",
+                order_id=o.id,
+                position_id=pos.id,
+                execution_id=exec_id,
+                meta={"trades": trade_ids, "exit_reason": reason.value},
+            )
+
+        # order bookkeeping
+        prev_filled = o.filled_qty
+        o.avg_fill = (
+            px if prev_filled == 0 else calc.weighted_avg(prev_filled, o.avg_fill or px, qty, px)
+        )
+        o.filled_qty += qty
+        if o.reduce_only and o.filled_qty < o.quantity:
+            # a protective/close order clipped to what was left of the position is complete
+            o.quantity = o.filled_qty
+        self._transition(
+            st,
+            o,
+            OrderStatus.FILLED,
+            sim,
+            extra={
+                "fill_price": inst.fmt(price),
+                "fill_quantity": money.text(qty),
+                "execution_id": exec_id,
+            },
+        )
+        self._drop(st, o)
+        self.stats["fills"] += 1
+
+        # protection: closed position -> cancel its protective orders; OCO siblings
+        if closed_position is not None:
+            for other in list(st.orders.values()):
+                if other.position_id == closed_position.id:
+                    self._cancel(st, other, "position_closed", sim)
+            self._event(
+                st,
+                "position.closed",
+                {
+                    "symbol": closed_position.symbol,
+                    "realized_pnl": money.money_text(closed_position.realized),
+                },
+                sim,
+                o.id,
+                closed_position.id,
+            )
+        if o.oco_group:
+            for other in list(st.orders.values()):
+                if other.oco_group == o.oco_group and other.id != o.id:
+                    self._cancel(st, other, "oco_sibling_filled", sim)
+        if opened is not None:
+            self._event(
+                st,
+                "position.opened"
+                if opened.quantity == open_qty and opened.opened_sim == sim
+                else "position.changed",
+                {
+                    "symbol": opened.symbol,
+                    "direction": "long" if opened.long else "short",
+                    "quantity": money.text(opened.quantity),
+                    "avg_entry_price": money.text(opened.avg_price),
+                },
+                sim,
+                o.id,
+                opened.id,
+            )
+            if o.sl_ticks is not None or o.tp_ticks is not None:
+                sl_cur, tp_cur = self._protection(st, opened)
+                self._apply_protection(
+                    st,
+                    opened,
+                    o.sl_ticks
+                    if o.sl_ticks is not None
+                    else (sl_cur.stop_ticks if sl_cur else None),
+                    o.tp_ticks
+                    if o.tp_ticks is not None
+                    else (tp_cur.limit_ticks if tp_cur else None),
+                    o.trailing if o.sl_ticks is not None else (sl_cur.trailing if sl_cur else None),
+                    sim,
+                    q.seq,
+                )
+        live = st.positions.get(o.symbol)
+        if live is not None:
+            self._sync_protection_qty(st, live, sim)
+        elif pos is not None and closed_position is None:
+            self._sync_protection_qty(st, pos, sim)
+
+    def _insert_execution(
+        self,
+        st: AccountState,
+        o: Order,
+        exec_id: str,
+        qty: Decimal,
+        price: int,
+        comm: Decimal,
+        q: Quote,
+        position_id: str,
+        realized: Decimal,
+        reason: ExitReason,
+    ) -> None:
+        ref = o.ref_ticks
+        if o.type is OrderType.STOP and o.stop_ticks is not None:
+            ref = o.stop_ticks
+        elif o.type in (OrderType.LIMIT, OrderType.STOP_LIMIT):
+            ref = o.limit_ticks
+        slip = None if ref is None else (price - ref) * o.side.sign
+        e = Execution(
+            id=exec_id,
+            order_id=o.id,
+            account_id=st.account.id,
+            period_id=st.account.period_id,
+            symbol=o.symbol,
+            side=o.side,
+            quantity=qty,
+            price_ticks=price,
+            commission=comm,
+            sim_t=q.t,
+            quote_seq=q.seq,
+            position_id=position_id,
+            realized=realized,
+            slippage_ticks=slip,
+            reason=reason.value if o.role is not OrderRole.ENTRY else "entry",
+            created_at=self.wall(),
+        )
+        self.store.insert_execution(e)
+        inst = self._inst(st, o.symbol)
+        self._event(st, "execution", execution_json(e, inst), q.t, o.id, position_id)
+
+    def _sync_protection_qty(self, st: AccountState, pos: Position, sim: int) -> None:
+        """Protective orders always cover exactly the open quantity, never more."""
+        for o in st.orders.values():
+            protective = o.role in (OrderRole.STOP_LOSS, OrderRole.TAKE_PROFIT)
+            if o.position_id == pos.id and protective and o.quantity != pos.quantity:
+                o.quantity = pos.quantity
+                o.updated_sim, o.updated_at = sim, self.wall()
+                self.store.save_order(o)
+                self._event(
+                    st,
+                    "order.modified",
+                    {"quantity": money.text(o.quantity), "reason": "position size changed"},
+                    sim,
+                    o.id,
+                    pos.id,
+                )
+            if o.position_id == pos.id and o.role is OrderRole.CLOSE and o.remaining > pos.quantity:
+                o.quantity = o.filled_qty + pos.quantity
+                self.store.save_order(o)
+
+    # ======================================================== margin & liquidation
+    def _check_margin(self, st: AccountState, q: Quote) -> None:
+        """Margin policy.
+
+        * margin level = equity / used margin x 100;
+        * below 100% (equity < used margin): margin call. A warning event, and only orders
+          that reduce positions are accepted;
+        * equity below the maintenance margin (by default 50% of used margin): stop-out.
+          Working entry orders are cancelled first, then positions are closed one at a time,
+          the one with the largest unrealized loss first, at the current quote, until equity
+          is back above maintenance or nothing is left;
+        * if the balance ends below zero, a practice account gets an auditable
+          "negative_balance_protection" adjustment back to zero.
+        """
+        if not st.positions:
+            if st.account.status is AccountStatus.MARGIN_CALL:
+                self._set_status(st, AccountStatus.ACTIVE, q.t, "no open positions")
+            return
+        m = self.metrics(st)
+        if m["used_margin"] <= 0:
+            return
+        if m["equity"] < m["maintenance_margin"]:
+            self._liquidate(st, q, m)
+            return
+        if m["equity"] < m["used_margin"]:
+            if st.account.status is not AccountStatus.MARGIN_CALL:
+                self._set_status(st, AccountStatus.MARGIN_CALL, q.t, "equity below used margin")
+                self._event(
+                    st,
+                    "margin.warning",
+                    {
+                        "margin_level": str(m["margin_level"]),
+                        "equity": money.money_text(m["equity"]),
+                        "used_margin": money.money_text(m["used_margin"]),
+                        "message": "Margin call: equity is below the margin in use. New risk is "
+                        "blocked; positions are closed automatically if equity falls below the "
+                        "maintenance margin.",
+                    },
+                    q.t,
+                )
+        elif st.account.status is AccountStatus.MARGIN_CALL:
+            self._set_status(st, AccountStatus.ACTIVE, q.t, "margin restored")
+
+    def _set_status(self, st: AccountState, status: AccountStatus, sim: int, why: str) -> None:
+        st.account.status = status
+        self.store.save_account(st.account)
+        self._event(st, "account.status", {"status": status.value, "reason": why}, sim)
+
+    def _liquidate(self, st: AccountState, q: Quote, m: dict[str, Any]) -> None:
+        sim = q.t
+        start_equity = m["equity"]
+        closed: list[dict[str, Any]] = []
+        for o in list(st.orders.values()):
+            if o.role is OrderRole.ENTRY:
+                self._cancel(st, o, "liquidation", sim)
+        while st.positions:
+            m = self.metrics(st)
+            if m["equity"] >= m["maintenance_margin"]:
+                break
+
+            def loss(p: Position) -> Decimal:
+                return self._unrealized(st, p) or money.ZERO
+
+            worst = min(st.positions.values(), key=lambda p: (loss(p), p.opened_sim))
+            pq = self._quote(st, worst.symbol)
+            if pq is None:
+                break
+            before = st.balance
+            self._close_now(st, worst, worst.quantity, pq, ExitReason.LIQUIDATION, "liquidation")
+            closed.append(
+                {
+                    "position_id": worst.id,
+                    "symbol": worst.symbol,
+                    "quantity": money.text(worst.initial_qty),
+                    "price": self._inst(st, worst.symbol).fmt(
+                        calc.close_price_ticks(worst.side, pq.bid, pq.ask)
+                    ),
+                    "realized_with_costs": money.money_text(st.balance - before),
+                }
+            )
+        nbp = None
+        if st.balance < 0 and st.account.type is AccountType.PRACTICE:
+            nbp = -st.balance
+            self._post(
+                st,
+                LedgerType.NEGATIVE_BALANCE_PROTECTION,
+                nbp,
+                sim,
+                key=f"nbp:{st.account.id}:{st.ledger_seq + 1}",
+                meta={"note": "practice accounts can't go below zero"},
+            )
+        after = self.metrics(st)
+        self._event(
+            st,
+            "liquidation",
+            {
+                "reason": "equity fell below the maintenance margin",
+                "equity_before": money.money_text(start_equity),
+                "positions_closed": closed,
+                "negative_balance_protection": money.money_text(nbp) if nbp else None,
+                "equity_after": money.money_text(after["equity"]),
+                "policy": "largest unrealized loss first, at the current quote",
+            },
+            sim,
+        )
+        status = AccountStatus.ACTIVE if not st.positions else st.account.status
+        if after["used_margin"] > 0 and after["equity"] < after["used_margin"]:
+            status = AccountStatus.MARGIN_CALL
+        if status is not st.account.status:
+            self._set_status(st, status, sim, "after liquidation")
+
+    # ================================================================ history
+    def orders(
+        self, user_id: str, account_id: str, period: str | None, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        st = self._owned(user_id, account_id)
+        reg = self.instruments[st.account.market_id]
+        out = []
+        for o in self.store.orders(account_id, period, limit, offset):
+            inst = reg.get(o.symbol)
+            if inst is not None:
+                out.append(order_json(o, inst))
+        return out
+
+    def order_detail(self, user_id: str, account_id: str, order_id: str) -> dict[str, Any]:
+        st = self._owned(user_id, account_id)
+        for o in self.store.orders(account_id, None, 100_000):
+            if o.id == order_id:
+                return order_json(o, self._inst(st, o.symbol)) | {
+                    "history": self.store.order_events(order_id)
+                }
+        raise not_found("order")
+
+    def executions(
+        self, user_id: str, account_id: str, period: str | None, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        st = self._owned(user_id, account_id)
+        reg = self.instruments[st.account.market_id]
+        return [
+            execution_json(e, inst)
+            for e in self.store.executions(account_id, period, limit, offset)
+            if (inst := reg.get(e.symbol)) is not None
+        ]
+
+    def trades(
+        self, user_id: str, account_id: str, period: str | None, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        st = self._owned(user_id, account_id)
+        reg = self.instruments[st.account.market_id]
+        return [
+            trade_json(t, inst)
+            for t in self.store.trades(account_id, period, limit, offset)
+            if (inst := reg.get(t.symbol)) is not None
+        ]
+
+    def ledger(
+        self, user_id: str, account_id: str, period: str | None, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        self._owned(user_id, account_id)
+        return [ledger_json(e) for e in self.store.ledger(account_id, period, limit, offset)]
+
+    def events(self, user_id: str, account_id: str, after: int, limit: int) -> list[dict[str, Any]]:
+        self._owned(user_id, account_id)
+        return self.store.events(account_id, after, limit)
+
+    def periods(self, user_id: str, account_id: str) -> list[dict[str, Any]]:
+        self._owned(user_id, account_id)
+        return self.store.periods(account_id)
+
+    def reconcile(self, user_id: str, account_id: str) -> dict[str, Any]:
+        """Rebuild the balance from the ledger and compare with the live account."""
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            rebuilt = self.store.ledger_sum(account_id, st.account.period_id)
+            trades = self.store.trades(account_id, st.account.period_id, 1_000_000)
+            execs = self.store.executions(account_id, st.account.period_id, 1_000_000)
+            gross = sum((t.gross for t in trades), money.ZERO)
+            comm = sum((e.commission for e in execs), money.ZERO)
+            expected = st.account.initial_balance + gross - comm
+            ledger_adjust = sum(
+                (
+                    e.amount
+                    for e in self.store.ledger(account_id, st.account.period_id, 1_000_000)
+                    if e.type in (LedgerType.ADJUSTMENT, LedgerType.NEGATIVE_BALANCE_PROTECTION)
+                ),
+                money.ZERO,
+            )
+            expected += ledger_adjust
+            return {
+                "balance": money.money_text(st.balance),
+                "ledger_sum": money.money_text(rebuilt),
+                "from_trades_and_fills": money.money_text(expected),
+                "balanced": rebuilt == st.balance == expected,
+            }

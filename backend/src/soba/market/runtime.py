@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -66,6 +66,9 @@ def quote_topic(market_id: str, symbol: str) -> tuple[str, ...]:
     return ("quotes", market_id, symbol)
 
 
+TickListener = Callable[[str, str, list[Tick]], None]
+
+
 class MarketRuntime:
     def __init__(
         self,
@@ -102,6 +105,21 @@ class MarketRuntime:
         self._books = {s.symbol: OrderFlowBook(config.history_limit) for s in config.instruments}
         self._sim_now = config.genesis_ms
         self._task: asyncio.Task[None] | None = None
+        self._tick_listeners: list[TickListener] = []
+
+    def add_tick_listener(self, fn: TickListener) -> None:
+        """Call ``fn(market_id, symbol, ticks)`` with every batch of new live ticks, in order.
+
+        The broker uses this to evaluate orders on every tick (not on coalesced updates, which
+        could skip the price that should have triggered a stop). Pre-roll history is not passed
+        on: those prices were generated before anyone could trade on them.
+        """
+        self._tick_listeners.append(fn)
+
+    @property
+    def instance(self) -> str:
+        """Identity of this run of the market. Same id + genesis + seed = the same price series."""
+        return f"{self.config.market_id}:{self.config.genesis_ms}:{self.seed_commitment[:12]}"
 
     # ----------------------------------------------------------------- reads
     @property
@@ -199,6 +217,11 @@ class MarketRuntime:
                             CandleUpdate(mid, symbol, tf, forming, False),
                         )
                 hub.publish_latest(quote_topic(mid, symbol), QuoteUpdate(mid, symbol, ticks[-1]))
+                for listener in self._tick_listeners:
+                    try:
+                        listener(mid, symbol, ticks)
+                    except Exception:  # a broker bug must not stop the market
+                        log.exception("tick listener failed on %s %s", mid, symbol)
         if reached > self._sim_now:
             self._sim_now = reached
         return total
