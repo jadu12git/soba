@@ -18,6 +18,7 @@ const CSS = `
   .drw-ctx button:hover { background:rgba(255,255,255,.08); }
   .drw-ctx button:focus-visible { outline:2px solid #ff7a1a; outline-offset:-2px; }
   .drw-ctx button.on { color:#ff7a1a; }
+  .drw-ctx button.txt { width:auto; padding:0 8px; color:#ff7a1a; font-weight:600; white-space:nowrap; }
   .drw-ctx svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
   .drw-ctx .sw { width:16px; height:16px; border-radius:4px; border:1px solid rgba(255,255,255,.3); }
   .drw-ctx .sep { width:1px; height:18px; background:#2e3442; margin:0 2px; }
@@ -46,7 +47,7 @@ const ICON = {
   gear: '<circle cx="14" cy="14" r="3.5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/>',
 };
 
-export function createContextToolbar(wrap, { controller, store, prefs, editText, openSettings, showGuide }) {
+export function createContextToolbar(wrap, { controller, store, prefs, editText, openSettings, showGuide, prepareOrder }) {
   if (!document.getElementById("drawings-ctx-css")) {
     const s = document.createElement("style"); s.id = "drawings-ctx-css"; s.textContent = CSS; document.head.appendChild(s);
   }
@@ -97,6 +98,13 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
     const isText = d.type === "text";
 
     if (list.length === 1) bar.appendChild(button(svg(ICON.gear), "Settings", () => openSettings(d.id)));
+    // Long / Short position: hand the plan to the order ticket. It only FILLS the ticket; you
+    // still check and submit the order yourself. Drawings never place orders.
+    if (list.length === 1 && prepareOrder && (d.type === "longPosition" || d.type === "shortPosition")) {
+      const b = button("Prepare order", "Prepare an order from this plan (opens the order ticket, sends nothing)", () => prepareOrder(d));
+      b.classList.add("txt");
+      bar.appendChild(b);
+    }
     if (list.length === 1 && showGuide) bar.appendChild(button(svg(ICON.help), `About the ${tool.name.toLowerCase()} tool`, () => showGuide(d.type)));
     // Color
     if (!caps.noStyle && !caps.noColor) bar.appendChild(button(`<span class="sw" style="background:${esc(d.style.color)}"></span>`, isText ? "Text color" : "Color", (b) => openPop(b, (p) => {

@@ -1,0 +1,224 @@
+// Trading model: pure functions, no DOM, no network. Tested in backend/tests/js/trading.test.mjs.
+//
+// The SERVER is the source of truth for every number about money: fill prices, balances, P&L and
+// margin. This file only formats what the server sent, keeps the page's copy of the account in
+// step with the server's events, and works out where things go on the chart.
+
+/** "1234.5" -> "$1,234.50" (always two decimals; the server already rounded). */
+export function fmtMoney(v, currency = "USD") {
+  if (v === null || v === undefined || v === "") return "–";
+  const x = Number(v);
+  if (!Number.isFinite(x)) return "–";
+  const s = Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (x < 0 ? "-" : "") + (currency === "USD" ? `$${s}` : `${s} ${currency}`);
+}
+
+/** Signed money with an explicit + so profit and loss never rely on colour alone. */
+export function fmtSigned(v, currency = "USD") {
+  const x = Number(v);
+  if (!Number.isFinite(x)) return "–";
+  return (x > 0 ? "+" : "") + fmtMoney(v, currency);
+}
+
+/** "profit" / "loss" / "flat" for styling AND for a text label. */
+export function pnlTone(v) {
+  const x = Number(v);
+  return !Number.isFinite(x) || x === 0 ? "flat" : x > 0 ? "profit" : "loss";
+}
+
+/** Price string on the instrument's grid: 4800 with tick 0.1 -> "4800.0". */
+export function fmtPrice(p, precision) {
+  if (p === null || p === undefined || p === "") return "–";
+  return Number(p).toFixed(precision);
+}
+
+/** Snap a dragged price to the tick grid and format it the way the server expects. */
+export function snapPrice(price, tick, precision) {
+  if (!(tick > 0) || !Number.isFinite(price)) return null;
+  const n = Math.round(price / tick);
+  return (n * tick).toFixed(precision);
+}
+
+/** Sim ms -> "2026-12-16 09:41:05 UTC". */
+export function fmtSimTime(ms) {
+  if (!Number.isFinite(ms)) return "–";
+  return new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+}
+
+export function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "–";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+const TYPE_NAMES = { market: "market", limit: "limit", stop: "stop", stop_limit: "stop-limit" };
+
+/** "Buy 2 SBX limit @ 4795.0" (plain words for notifications, tables and screen readers). */
+export function describeOrder(o) {
+  const side = o.side === "buy" ? "Buy" : "Sell";
+  const role = o.role === "stop_loss" ? "Stop loss" : o.role === "take_profit" ? "Take profit" : o.role === "close" ? "Close" : null;
+  const price = o.type === "limit" ? o.limit_price : o.type === "stop" ? o.stop_price : o.type === "stop_limit" ? `${o.stop_price} → ${o.limit_price}` : null;
+  const head = role ? `${role}: ${side.toLowerCase()} ${o.quantity} ${o.symbol}` : `${side} ${o.quantity} ${o.symbol} ${TYPE_NAMES[o.type] ?? o.type}`;
+  return price ? `${head} @ ${price}` : head;
+}
+
+/** A new idempotency key for one click on a submit button. */
+export function newKey(rand = Math.random) {
+  return "k" + Date.now().toString(36) + Math.floor(rand() * 1e12).toString(36);
+}
+
+// ---- The page's copy of the account ----------------------------------------------------------
+
+export function emptyAccount() {
+  return { account: null, positions: [], orders: [], eventSeq: 0, stale: true };
+}
+
+/** A snapshot from the server replaces everything: it is the authoritative state. */
+export function applySnapshot(_state, snap) {
+  return {
+    account: snap.account ?? null,
+    positions: snap.positions ?? [],
+    orders: snap.orders ?? [],
+    eventSeq: snap.event_seq ?? snap.account?.event_seq ?? 0,
+    stale: false,
+  };
+}
+
+/**
+ * Note an event. Events carry the account's gap-free sequence number: a duplicate (seq already
+ * seen) is ignored, and a gap means something was missed, so the caller must fetch a fresh
+ * snapshot. Returns { state, gap, duplicate }.
+ */
+export function noteEvent(state, ev) {
+  if (ev.seq <= state.eventSeq) return { state, gap: false, duplicate: true };
+  if (ev.seq !== state.eventSeq + 1) return { state: { ...state, stale: true }, gap: true, duplicate: false };
+  return { state: { ...state, eventSeq: ev.seq }, gap: false, duplicate: false };
+}
+
+// ---- Chart objects ----------------------------------------------------------------------------
+
+/**
+ * Which horizontal lines to draw for the selected instrument. Positions, protective orders and
+ * pending orders come only from the server's state, never from drawings or strategies.
+ * Each line: { key, kind, price, label, draggable, ref }.
+ */
+export function tradingLines(state, symbol) {
+  const out = [];
+  for (const p of state.positions) {
+    if (p.symbol !== symbol) continue;
+    const dir = p.direction === "long" ? "Long" : "Short";
+    out.push({ key: `pos:${p.id}`, kind: "position", price: +p.avg_entry_price, label: `${dir} ${p.quantity} · ${fmtSigned(p.unrealized_pnl)}`, draggable: false, ref: p, tone: pnlTone(p.unrealized_pnl) });
+  }
+  for (const o of state.orders) {
+    if (o.symbol !== symbol) continue;
+    if (o.role === "stop_loss") {
+      out.push({ key: `ord:${o.id}`, kind: "stop_loss", price: +o.stop_price, label: o.trailing ? `Trailing stop ${o.quantity}` : `Stop loss ${o.quantity}`, draggable: !o.trailing, ref: o });
+    } else if (o.role === "take_profit") {
+      out.push({ key: `ord:${o.id}`, kind: "take_profit", price: +o.limit_price, label: `Take profit ${o.quantity}`, draggable: true, ref: o });
+    } else if (o.role === "entry" && o.type !== "market") {
+      const priceField = o.type === "stop" ? "stop_price" : o.type === "stop_limit" && o.status !== "triggered" ? "stop_price" : "limit_price";
+      const side = o.side === "buy" ? "Buy" : "Sell";
+      out.push({ key: `ord:${o.id}`, kind: "pending", price: +o[priceField], label: `${side} ${TYPE_NAMES[o.type]} ${o.remaining_quantity}`, draggable: true, ref: o, field: priceField });
+    }
+  }
+  return out;
+}
+
+/** The line under the pointer (within `tol` pixels), preferring draggable lines. */
+export function lineAt(lines, y, priceToY, tol = 6) {
+  let best = null, bestD = Infinity;
+  for (const l of lines) {
+    const ly = priceToY(l.price);
+    if (ly === null || ly === undefined) continue;
+    const d = Math.abs(ly - y) - (l.draggable ? 0.5 : 0);
+    if (d <= tol && d < bestD) { best = l; bestD = d; }
+  }
+  return best;
+}
+
+/** What a finished drag asks the server to do. */
+export function dragRequest(line, price) {
+  if (line.kind === "stop_loss") return { kind: "protection", positionId: line.ref.position_id, body: { stop_loss: price } };
+  if (line.kind === "take_profit") return { kind: "protection", positionId: line.ref.position_id, body: { take_profit: price } };
+  if (line.kind === "pending") return { kind: "order", orderId: line.ref.id, body: { [line.field]: price } };
+  return null;
+}
+
+const TF_MS = { "1m": 60e3, "5m": 300e3, "15m": 900e3, "30m": 1800e3, "1h": 3600e3, "4h": 14400e3, "1d": 86400e3 };
+
+/**
+ * Chart markers for actual simulated fills, placed on the bar that contains each fill. Lightweight
+ * Charts wants them sorted by time. Text says what happened so colour isn't the only signal.
+ */
+export function fillMarkers(executions, symbol, tf, colors = { buy: "#26a69a", sell: "#ef5350" }) {
+  const ms = TF_MS[tf] ?? 60e3;
+  return executions
+    .filter((e) => e.symbol === symbol)
+    .map((e) => {
+      const buy = e.side === "buy";
+      const exit = e.reason !== "entry";
+      return {
+        time: Math.floor(e.sim_t / ms) * ms / 1000,
+        position: buy ? "belowBar" : "aboveBar",
+        shape: buy ? "arrowUp" : "arrowDown",
+        color: buy ? colors.buy : colors.sell,
+        text: `${exit ? "Close" : buy ? "Buy" : "Sell"} ${e.quantity} @ ${e.price}`,
+        id: e.id,
+      };
+    })
+    .sort((a, b) => a.time - b.time);
+}
+
+// ---- Tables -----------------------------------------------------------------------------------
+
+/** Sort rows by a column; numbers compare as numbers, everything else as text. */
+export function sortRows(rows, key, dir = "asc") {
+  const sign = dir === "desc" ? -1 : 1;
+  const val = (r) => {
+    const v = r[key];
+    const n = typeof v === "number" ? v : v !== null && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : null;
+    return n ?? (v ?? "");
+  };
+  return [...rows].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (typeof x === "number" && typeof y === "number") return (x - y) * sign;
+    return String(x).localeCompare(String(y)) * sign;
+  });
+}
+
+/** Keep rows where any of `keys` contains the search text (case-insensitive). */
+export function filterRows(rows, query, keys) {
+  const q = (query ?? "").trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter((r) => keys.some((k) => String(r[k] ?? "").toLowerCase().includes(q)));
+}
+
+/** Plain-words notification for a trading event (null = not worth a notification). */
+export function eventMessage(ev) {
+  const d = ev.data ?? {};
+  switch (ev.type) {
+    case "order":
+      if (d.to === "rejected") return { level: "warn", text: `Order rejected: ${d.reason ?? d.reject_code}` };
+      if (d.to === "triggered") return { level: "info", text: `${d.symbol} ${d.side} stop triggered at ${d.trigger_price}` };
+      if (d.to === "cancelled" && d.reason && !["user", "oco_sibling_filled", "position_closed", "protection_removed"].includes(d.reason)) return { level: "info", text: `${d.symbol} order cancelled: ${d.reason.replaceAll("_", " ")}` };
+      if (d.to === "expired") return { level: "info", text: `${d.symbol} order expired` };
+      return null;
+    case "execution": {
+      const what = d.reason === "entry" ? "Filled" : d.reason === "stop_loss" ? "Stop loss filled" : d.reason === "take_profit" ? "Take profit filled" : d.reason === "trailing_stop" ? "Trailing stop filled" : d.reason === "liquidation" ? "Liquidated" : "Closed";
+      return { level: d.reason === "liquidation" ? "warn" : "info", text: `${what}: ${d.side} ${d.quantity} ${d.symbol} @ ${d.price}` };
+    }
+    case "trade.closed":
+      return { level: "info", text: `${d.symbol} trade closed: ${fmtSigned(d.net_pnl)} net` };
+    case "margin.warning":
+      return { level: "warn", text: d.message ?? "Margin call" };
+    case "liquidation":
+      return { level: "warn", text: `Positions closed by the margin policy. Equity now ${fmtMoney(d.equity_after)}.` };
+    default:
+      return null;
+  }
+}
