@@ -105,6 +105,7 @@ export function addTrading(chart, LC, opts) {
     guide: (t) => GUIDES[t] ?? "",
     simNow: () => quote?.t ?? null,
     quote: () => quote,
+    say: (text, level) => say(text, level),
     // How far prices typically move per bar on the chart you're looking at (for default SL/TP).
     range: () => { try { return barRange(opts.getSeries()?.data?.() ?? []); } catch { return null; } },
     onChange: () => {
@@ -124,6 +125,7 @@ export function addTrading(chart, LC, opts) {
     draftPreview: () => ticket.preview,
     onDraftDrag: (field, price) => ticket.setField(field, price),
     draftBounds: () => ticket.bounds(),
+    onPillAction: (line, action) => { if (action === "submit") ticket.submitNow(); },
     pillObstacles: () => [...opts.wrap.querySelectorAll(".trd-quick")],
     onPillCancel: (line) => pillCancel(line).catch((err) => say(`Not done: ${err.message}`, "warn")),
     onDragRequest: async (req) => {

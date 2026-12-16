@@ -6,7 +6,7 @@
 // only asks again (debounced) whenever you change a field.
 
 import { preTradeChecks, preTradeHtml } from "./coach.js";
-import { fmtMoney, newKey, defaultBracket, keepSide, wrongSide, fmtPrice } from "./model.js";
+import { fmtMoney, newKey, defaultBracket, keepSide, wrongSide, fmtPrice, entryTypeFor } from "./model.js";
 
 const TYPES = [["market", "Market"], ["limit", "Limit"], ["stop", "Stop"], ["stop_limit", "Stop limit"]];
 const TIFS = [["gtc", "Good till cancelled"], ["gtd", "Good till (simulated) time"], ["ioc", "Immediate or cancel"], ["fok", "Fill or kill"]];
@@ -53,6 +53,7 @@ export function createTicket(wrap, ctx) {
   const f = el.querySelector("form");
   const $ = (s) => el.querySelector(s);
   let side = "buy", source = "ticket", timer = 0, inflight = false, previewSeq = 0, lastPreview = null, plan = null;
+  let sent = false;          // the last press sent an order: close the ticket afterwards
   let reviewedFor = null;   // Learning Assist: the order (as JSON) whose review you've seen once
   const needsReview = () => ctx.learning() && preTradeChecks(lastPreview).some((c) => c.level === "warn") && reviewedFor !== JSON.stringify(body());
 
@@ -166,6 +167,7 @@ export function createTicket(wrap, ctx) {
     if (needsReview()) {
       // First press with open points: point at the review instead of sending. A second press sends.
       reviewedFor = JSON.stringify(body());
+      ctx.say?.(`Have a look at the pre-trade review in the order ticket, then press ${side === "buy" ? "Buy" : "Sell"} again to send it.`);
       $(".result").textContent = "Have a look at the pre-trade review above. Press the button again to send this order as it is.";
       $(".result").className = "result";
       $(".review")?.scrollIntoView?.({ block: "nearest" });
@@ -181,10 +183,16 @@ export function createTicket(wrap, ctx) {
       $(".result").textContent = o.status === "rejected" ? `Rejected: ${o.reject_message}` : `Sent. Order ${o.id} is ${o.status}; you'll see the fill when it happens.`;
       $(".result").className = `result ${o.status === "rejected" ? "bad" : "ok"}`;
       ctx.onSubmitted?.(r);
+      if (o.status !== "rejected") {
+        // Done: the draft lines go away and only the real order / position stays on the chart.
+        ctx.say?.(`Sent: ${side} ${o.quantity ?? ""} ${o.symbol ?? ctx.symbol()} (${o.type ?? f.type.value}).`.replace(/\s+/g, " "));
+        sent = true;
+      }
     } catch (err) {
       $(".result").textContent = err.message; $(".result").className = "result bad";
     } finally {
-      inflight = false; plan = null; updateButton(); schedule();
+      inflight = false; plan = null;
+      if (sent) { sent = false; close(); } else { updateButton(); schedule(); }
     }
   }
 
@@ -247,6 +255,34 @@ export function createTicket(wrap, ctx) {
     schedule();
   }
   $(".onchart").onclick = () => setOnChart(true);
+  /**
+   * The entry line was dragged to `price`: pick the order type that waits for that price (limit
+   * or stop; market at the current price) and move the SL / TP along with it, so the risk and
+   * reward stay the same distance away.
+   */
+  function moveEntry(price) {
+    const inst = ctx.instrument(), q = ctx.quote?.();
+    if (el.hidden || !inst || !q) return;
+    const old = entryPrice();
+    const p = +price;
+    if (!Number.isFinite(p) || p <= 0) return;
+    if (f.type.value === "stop_limit") {
+      // keep the type; the limit keeps its distance from the trigger
+      const d = p - +f.stop_price.value;
+      f.stop_price.value = fmtPrice(p, inst.precision);
+      if (f.limit_price.value) f.limit_price.value = fmtPrice(+f.limit_price.value + d, inst.precision);
+    } else {
+      const t = entryTypeFor(side, fmtPrice(p, inst.precision), q.bid, q.ask);
+      f.type.value = t;
+      if (t === "limit") f.limit_price.value = fmtPrice(p, inst.precision);
+      if (t === "stop") f.stop_price.value = fmtPrice(p, inst.precision);
+    }
+    const d = old === null || old === "" ? 0 : p - +old;
+    for (const k of ["stop_loss", "take_profit"]) {
+      if (f[k].value.trim() && d) f[k].value = fmtPrice(+f[k].value + d, inst.precision);
+    }
+    schedule();
+  }
   /** After a side or entry change: if the stop or target is now on the wrong side, start them again. */
   function fixBracket() {
     const e = entryPrice();
@@ -270,10 +306,17 @@ export function createTicket(wrap, ctx) {
         stop_loss: f.stop_loss.value.trim(), take_profit: f.take_profit.value.trim() };
     },
     get preview() { return lastPreview; },
+    /** The Buy / Sell badge on the chart: the same as pressing the ticket's button. */
+    submitNow() {
+      if (el.hidden) return;
+      if (!lastPreview?.valid) { ctx.say?.(lastPreview?.message ? `Can't place this order: ${lastPreview.message}` : "Still checking this order with the server…", "warn"); return; }
+      submit({ preventDefault() {} });
+    },
     /** Where the stop / target may go: the entry price the clamp uses, and the side. */
     bounds() { return el.hidden ? null : { side, entry: entryPrice() }; },
     /** A draft line was dragged on the chart: put the price in the ticket and re-check it. */
     setField(name, value) {
+      if (name === "entry") { moveEntry(value); return; }
       if (el.hidden || !f[name]) return;
       const inst = ctx.instrument(), e = entryPrice();
       if ((name === "stop_loss" || name === "take_profit") && value !== "" && inst && e !== null && e !== "") {
