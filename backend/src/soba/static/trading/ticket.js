@@ -5,6 +5,7 @@
 // real order. Nothing is worked out here, so the ticket and the broker can't disagree. The page
 // only asks again (debounced) whenever you change a field.
 
+import { preTradeChecks, preTradeHtml } from "./coach.js";
 import { fmtMoney, newKey } from "./model.js";
 
 const TYPES = [["market", "Market"], ["limit", "Limit"], ["stop", "Stop"], ["stop_limit", "Stop limit"]];
@@ -51,6 +52,8 @@ export function createTicket(wrap, ctx) {
   const f = el.querySelector("form");
   const $ = (s) => el.querySelector(s);
   let side = "buy", source = "ticket", timer = 0, inflight = false, previewSeq = 0, lastPreview = null, plan = null;
+  let reviewedFor = null;   // Learning Assist: the order (as JSON) whose review you've seen once
+  const needsReview = () => ctx.learning() && preTradeChecks(lastPreview).some((c) => c.level === "warn") && reviewedFor !== JSON.stringify(body());
 
   function show(sel, on) { const n = $(sel); if (n) n.hidden = !on; }
   function setSide(s) {
@@ -135,7 +138,7 @@ export function createTicket(wrap, ctx) {
         ${row("Equity at risk", p.risk_pct_of_equity ? `${p.risk_pct_of_equity}%` : undefined)}
         ${row("Free margin after", fmtMoney(p.free_margin_after))}
       </dl>
-      ${p.warnings?.length ? `<ul class="warn">${p.warnings.map((w) => `<li>${esc(w.message)}</li>`).join("")}</ul>` : ""}`;
+      ${ctx.learning() ? preTradeHtml(preTradeChecks(p)) : p.warnings?.length ? `<ul class="warn">${p.warnings.map((w) => `<li>${esc(w.message)}</li>`).join("")}</ul>` : ""}`;
     if (f.sizing.value !== "qty") $(".go").dataset.qty = p.quantity;
     updateButton();
   }
@@ -147,11 +150,21 @@ export function createTicket(wrap, ctx) {
     const qty = f.sizing.value === "qty" ? f.quantity.value : (lastPreview?.quantity ?? "?");
     const t = TYPES.find(([v]) => v === f.type.value)?.[1].toLowerCase();
     go.textContent = inflight ? "Sending…" : `${side === "buy" ? "Buy" : "Sell"} ${qty || "?"} ${ctx.symbol()} (${t})`;
+    if (!inflight && lastPreview?.valid && reviewedFor === JSON.stringify(body())) go.textContent = `Reviewed: ${go.textContent}`;
   }
 
   async function submit(e) {
     e.preventDefault();
     if (inflight || !lastPreview?.valid) return;
+    if (needsReview()) {
+      // First press with open points: point at the review instead of sending. A second press sends.
+      reviewedFor = JSON.stringify(body());
+      $(".result").textContent = "Have a look at the pre-trade review above. Press the button again to send this order as it is.";
+      $(".result").className = "result";
+      $(".review")?.scrollIntoView?.({ block: "nearest" });
+      updateButton();
+      return;
+    }
     const aid = ctx.accountId();
     inflight = true; updateButton();
     const key = newKey();   // one click = one order, even if the request is retried

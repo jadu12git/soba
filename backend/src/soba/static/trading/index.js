@@ -6,6 +6,7 @@
 //   chart-layer.js  position / order lines you can drag, and fill markers
 //   panel.js        the trading panel under the chart
 //   history.js      the Performance tab and the order detail view
+//   coach.js        Learning Assist: pre-trade review, post-trade review, journal, practice rules
 //
 //   import { addTrading } from "/static/trading/index.js";
 //   const trading = addTrading(chart, LC, {
@@ -31,6 +32,7 @@ import { createTicket, esc } from "./ticket.js";
 import { createChartLayer } from "./chart-layer.js";
 import { createPanel } from "./panel.js";
 import { orderDetailHtml } from "./history.js";
+import { tradeReview, tradeReviewHtml, loadJournal, saveJournalEntry, riskRulesHtml, parseRiskRules } from "./coach.js";
 
 const GUIDES = {
   market: "Market order: fills at the next available price (buys at the ask, sells at the bid). The fill can differ from the price you see now.",
@@ -119,6 +121,9 @@ export function addTrading(chart, LC, opts) {
     closeAll: async () => { await client.closeAll(accountId()); say("Close orders sent for all positions."); },
     resetDialog: () => resetDialog(),
     orderDetail: (id) => orderDetail(id),
+    journal: () => loadJournal(),
+    reviewTrade: (t, done) => reviewTrade(t, done),
+    riskDialog: () => riskDialog(),
     downloadCsv: async (period) => {
       const r = await fetch(`/v1/accounts/${accountId()}/trades.csv?period=${encodeURIComponent(period || st.account?.period_id || "")}`, { headers: { Authorization: `Bearer ${client.token}` } });
       const blob = await r.blob();
@@ -143,6 +148,26 @@ export function addTrading(chart, LC, opts) {
       st = applySnapshot(st, snap); layer.setExecutions([]); panel.periodsChanged(); renderAll();
       say("Practice account reset. Your earlier trades are kept in the archived period.");
     }, "Reset");
+  }
+  function reviewTrade(t, done) {
+    if (!t) return;
+    const box = dialog(tradeReviewHtml(t, tradeReview(t), loadJournal()[t.id]), (b) => {
+      saveJournalEntry(t.id, { note: b.querySelector("[name=note]").value, rating: b.querySelector("[name=rating]").value });
+      done?.();
+    }, "Save to journal");
+    box.querySelector(".box").classList.add("wide");
+  }
+  function riskDialog() {
+    const a = st.account;
+    if (!a) return;
+    dialog(riskRulesHtml(a.risk_settings ?? {}), async (box) => {
+      const values = {};
+      for (const i of box.querySelectorAll("input")) values[i.name] = i.type === "checkbox" ? i.checked : i.value;
+      const summary = await client.riskSettings(accountId(), parseRiskRules(values));
+      st = { ...st, account: { ...st.account, ...summary } };
+      renderAll();
+      say("Practice rules saved.");
+    }, "Save");
   }
   async function orderDetail(id) {
     const aid = accountId();
@@ -298,7 +323,10 @@ export function addTrading(chart, LC, opts) {
     st = r.state;
     if (r.gap) { resync(); return; }   // something was missed: the server's snapshot is the truth
     if (ev.type === "execution") layer.addExecution(ev.data);
-    if (client.prefs.notify) { const m = eventMessage(ev); if (m) say(m.text, m.level); }
+    if (client.prefs.notify) {
+      const m = eventMessage(ev);
+      if (m) say(ev.type === "trade.closed" && learning() ? `${m.text}. Review it in the Trades tab.` : m.text, m.level);
+    }
     if (["execution", "ledger", "order", "account.reset"].includes(ev.type)) {
       clearTimeout(historyTimer);
       historyTimer = setTimeout(() => panel.historyChanged(), 400);
@@ -435,6 +463,15 @@ const CSS = `
 .trd-modal label{display:flex;flex-direction:column;gap:2px}
 .trd-modal .btns{display:flex;justify-content:flex-end;gap:8px}.trd-modal .ok{background:#ff7a1a;color:#1b1b1b;border-color:#ff7a1a;font-weight:600}
 .trd-modal .err{color:#ff8a80}
+.trd-ticket .review{border:1px solid #2e3442;border-radius:8px;padding:6px 8px;margin-top:6px}
+.trd-ticket .review h4{margin:0 0 4px;font-size:12px;display:flex;gap:6px;align-items:center}
+.trd-ticket .review ul,.trd-modal ul.coach{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.trd-ticket .review li.ok span{color:#26a69a}.trd-ticket .review li.warn span{color:#ff7a1a;font-weight:700}
+.trd-ticket .review .tag,.trd-modal .tag{font-size:10px;padding:1px 6px;border-radius:9px;font-weight:600}
+.trd-ticket .review .tag.warn{background:rgba(255,122,26,.18);color:#ffb27a}.trd-ticket .review .tag.ok{background:rgba(38,166,154,.18);color:#7fd8cf}
+.trd-modal ul.coach li{padding-left:10px;border-left:3px solid #4a5160}.trd-modal ul.coach li.ok{border-color:#26a69a}.trd-modal ul.coach li.warn{border-color:#ff7a1a}.trd-modal ul.coach li.info{border-color:#5c8dff}
+.trd-modal textarea{background:#0f1115;color:#e6e8eb;border:1px solid #2e3442;border-radius:5px;padding:5px 7px;font:inherit;resize:vertical}
+.trd-modal label.chk{flex-direction:row;align-items:center;gap:6px}
 .trd-modal select{background:#0f1115;color:#e6e8eb;border:1px solid #2e3442;border-radius:5px;padding:5px 7px;font:inherit}
 .trd-modal .box.wide{max-width:min(620px,94vw);max-height:86vh;overflow:auto}
 .trd-modal h4{margin:6px 0 0;font-size:13px;color:#c9ced6}

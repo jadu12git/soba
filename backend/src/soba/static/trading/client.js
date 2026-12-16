@@ -102,6 +102,7 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     protect: (aid, pid, body) => req("PATCH", `/v1/accounts/${aid}/positions/${pid}/protection`, body),
     close: (aid, pid, quantity) => req("POST", `/v1/accounts/${aid}/positions/${pid}/close`, quantity ? { quantity } : {}),
     closeAll: (aid, symbol) => req("POST", `/v1/accounts/${aid}/positions/close-all`, { confirm: true, ...(symbol ? { symbol } : {}) }),
+    riskSettings: (aid, body) => req("PUT", `/v1/accounts/${aid}/risk-settings`, body),
     reset: (aid, body) => req("POST", `/v1/accounts/${aid}/reset`, { confirm: true, ...body }),
     snapshot: (aid) => req("GET", `/v1/accounts/${aid}`),
     list: (aid, what, query = "") => req("GET", `/v1/accounts/${aid}/${what}${query}`),
