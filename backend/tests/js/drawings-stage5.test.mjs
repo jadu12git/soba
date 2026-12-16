@@ -19,6 +19,7 @@ import "../../src/soba/static/drawings/tools-structure.js";
 import "../../src/soba/static/drawings/tools-patterns.js";
 import "../../src/soba/static/drawings/tools-shapes.js";
 import "../../src/soba/static/drawings/tools-notes.js";
+import "../../src/soba/static/drawings/tools-advanced.js";
 
 const ds = (...zs) => zs.map((z, i) => ({ id: String.fromCharCode(97 + i), z }));   // a, b, c... with these z
 const order = (list, z) => [...list].map((d) => ({ ...d, z: z.get(d.id) ?? d.z })).sort((a, b) => a.z - b.z).map((d) => d.id).join("");

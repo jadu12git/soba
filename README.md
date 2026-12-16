@@ -202,6 +202,8 @@ soba/
         toolbar.js, context-toolbar.js, index.js   the toolbars and wiring
         object-tree.js, favorites-bar.js, shortcuts-dialog.js   managing drawings, favorites, shortcuts
         manage.js         layer order, groups, timeframe visibility and shortcut rules (no DOM, tested)
+        learning.js, learning-ui.js   Learning Assist: tool guides, step hints, Review my analysis
+        tools-advanced.js Fib channel and time zones, regression trend, Gann box and fan
     tests/js/             JavaScript tests for static/ (run with node --test)
     tests/                pytest tests, one file per module
 ```

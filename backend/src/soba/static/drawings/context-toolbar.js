@@ -27,6 +27,7 @@ const CSS = `
   .drw-ctx .pop .chip { width:22px; height:22px; min-width:0; padding:0; border-radius:5px; border:2px solid transparent; }
   .drw-ctx .pop .chip.on { border-color:#fff; }
   .drw-ctx .pop label { display:flex; align-items:center; gap:8px; width:100%; padding:4px 2px; color:#8b93a1; }
+  @media (pointer: coarse) { .drw-ctx > button, .drw-ctx .pop > button { height:38px; min-width:38px; } }
   .drw-ctx .pop input[type=range] { flex:1; accent-color:#ff7a1a; }
 `;
 const svg = (inner) => `<svg viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
@@ -41,10 +42,11 @@ const ICON = {
   smaller: '<path d="M5 20 10 8l5 12M7 16h6M15 13h8"/>',
   star: '<path d="M14 4l2.9 6.2 6.6.7-5 4.5 1.4 6.6L14 18.6 8.1 22l1.4-6.6-5-4.5 6.6-.7z"/>',
   mid: '<path d="M4 9h20M4 19h20"/><path d="M4 14h20" stroke-dasharray="2 2.5"/>',
+  help: '<circle cx="14" cy="14" r="10"/><path d="M11 11a3 3 0 1 1 4 2.8c-.7.3-1 .9-1 1.6v.6M14 19.5v.5"/>',
   gear: '<circle cx="14" cy="14" r="3.5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/>',
 };
 
-export function createContextToolbar(wrap, { controller, store, prefs, editText, openSettings }) {
+export function createContextToolbar(wrap, { controller, store, prefs, editText, openSettings, showGuide }) {
   if (!document.getElementById("drawings-ctx-css")) {
     const s = document.createElement("style"); s.id = "drawings-ctx-css"; s.textContent = CSS; document.head.appendChild(s);
   }
@@ -95,6 +97,7 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
     const isText = d.type === "text";
 
     if (list.length === 1) bar.appendChild(button(svg(ICON.gear), "Settings", () => openSettings(d.id)));
+    if (list.length === 1 && showGuide) bar.appendChild(button(svg(ICON.help), `About the ${tool.name.toLowerCase()} tool`, () => showGuide(d.type)));
     // Color
     if (!caps.noStyle && !caps.noColor) bar.appendChild(button(`<span class="sw" style="background:${esc(d.style.color)}"></span>`, isText ? "Text color" : "Color", (b) => openPop(b, (p) => {
       for (const c of PALETTE) {

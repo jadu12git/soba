@@ -13,7 +13,9 @@
 
 import { getTool } from "./registry.js";
 
-const HANDLE_R = 5;
+// Bigger handles on touch screens, where a fingertip is far less precise than a mouse.
+const COARSE = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+const HANDLE_R = COARSE ? 9 : 5;
 
 export function createDrawingLayer({ coords, getModel, getApi }) {
   let series = null;

@@ -350,7 +350,10 @@ export function createSettingsPanel(wrap, { controller, store, prefs, getApi, ge
       `<p class="info">How it's sized: each ${esc(t.unit)} loses ${esc(M(p.unitRisk))} if the stop is hit (the stop distance × ${t.multiplier} per point, plus spread and commission). ` +
       `${p.budget !== null ? `Your risk budget of ${esc(M(p.budget))} ÷ ${esc(M(p.unitRisk))}, rounded down to steps of ${t.qtyStep}, gives the size.` : ""} ` +
       `A wider stop means a smaller size for the same risk. Estimates only: simulated fills can differ when the spread changes or orders slip. ` +
-      `Reward to risk describes this plan's shape, not how likely it is to work.</p>`;
+      `Reward to risk describes this plan's shape, not how likely it is to work.</p>` +
+      (prefs.get().learning && p.rr ? `<h5>Learning Assist</h5><p class="info">With reward to risk ${p.rr.toFixed(2)}, you'd need to win more than ` +
+        `${(100 / (1 + p.rr)).toFixed(0)}% of trades planned like this just to break even (before costs). Ask yourself: is the stop where your idea is ` +
+        `proven wrong, or just where the loss feels small? Would you take this same risk ten times in a row?</p>` : "");
     return box;
   }
 
