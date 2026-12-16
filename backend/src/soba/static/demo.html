@@ -127,9 +127,9 @@ function subscribe() {
   state.quoteSub = "q" + (++state.subId);
   send({ op:"subscribe", channel:"candles", id: state.candleSub, market: state.market, symbol: state.symbol, tf: state.tf, history: 1000 });
   send({ op:"subscribe", channel:"quotes", id: state.quoteSub, market: state.market, symbol: state.symbol });
+  drawings.refresh();
   view.setTimeframe(state.tf);
   indicators.refresh();
-  drawings.refresh();
   syncOrderFlow(true);
 }
 
