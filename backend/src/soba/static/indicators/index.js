@@ -14,6 +14,7 @@
 //     getTimeframe: () => "1m",
 //     getChartKind: () => "time",      // "price" for Renko / Line Break (indicators hide there)
 //     subscribeCandles: (tf, { snapshot, candle }) => unsubscribe,   // for multi-timeframe indicators
+//     subscribeOrderflow: (tf, { snapshot, footprint }) => unsubscribe, // for the volume profile
 //   });
 //   indicators.setSnapshot(candles, forming);   // pass along the SAME messages the chart gets
 //   indicators.onCandle(candle, isFinal);
@@ -27,6 +28,7 @@ import { createIndicatorState } from "./state.js";
 import { createIndicatorRenderer } from "./renderer.js";
 import { createLibraryPanel } from "./library-panel.js";
 import { createSettingsDialog } from "./settings-dialog.js";
+import { createFootprintStore } from "../order-flow.js";
 
 const CSS = `
   .ind-open { display:flex; align-items:center; gap:6px; height:30px; padding:0 10px 0 8px; border-radius:6px; background:transparent;
@@ -82,9 +84,38 @@ export function addIndicators(chart, LC, opts) {
       queueMicrotask(() => { if (f.refs <= 0 && feeds.get(tf) === f) { f.stop?.(); feeds.delete(tf); } });
     },
   };
+  // Order flow (simulated volume at each price) for indicators that need it, like the volume
+  // profile: one subscription per timeframe, only while such an indicator is on the chart.
+  const flows = new Map();
+  const flowApi = {
+    acquire(tf) {
+      let f = flows.get(tf);
+      if (!f) {
+        f = { store: createFootprintStore(), rowSize: null, refs: 0, stop: null };
+        const entry = f;
+        f.stop = opts.subscribeOrderflow?.(tf, {
+          snapshot(msg) { entry.rowSize = Number(msg.row_size) || null; entry.store.load(msg.footprints ?? []); if (msg.forming) entry.store.put(msg.forming); renderer?.flowChanged(); },
+          footprint(fp) {
+            entry.store.put(fp);
+            // Keep memory bounded: the server only keeps the latest 1000 candles of order flow too.
+            if (entry.store.size > 1200) { const all = entry.store.all(); entry.store.trimBefore(all[all.length - 1000].time); }
+            renderer?.flowChanged();
+          },
+        }) ?? null;
+        flows.set(tf, f);
+      }
+      f.refs++;
+      return f;
+    },
+    release(tf) {
+      const f = flows.get(tf);
+      if (!f || --f.refs > 0) return;
+      queueMicrotask(() => { if (f.refs <= 0 && flows.get(tf) === f) { f.stop?.(); flows.delete(tf); } });
+    },
+  };
   let renderer = null;
   renderer = createIndicatorRenderer(chart, LC, {
-    engine, state, wrap: opts.wrap, feeds: feedApi,
+    engine, state, wrap: opts.wrap, feeds: feedApi, flows: flowApi,
     getTimeframe: opts.getTimeframe, getChartKind: opts.getChartKind,
     onSettings: (uid) => settings.open(uid),
     onDocs: (id) => library.open("all", id),
@@ -118,5 +149,7 @@ export function addIndicators(chart, LC, opts) {
     state, engine,
     /** Higher-timeframe feeds currently subscribed (for checks and tests). */
     get feedTimeframes() { return [...feeds.keys()]; },
+    /** Order-flow feeds currently subscribed (for checks and tests). */
+    get flowTimeframes() { return [...flows.keys()]; },
   };
 }

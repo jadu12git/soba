@@ -34,6 +34,9 @@ All indicator code lives in `backend/src/soba/static/indicators/`, one file per 
 | `math.js` | Streaming building blocks (SMA, EMA, Wilder RMA, WMA, rolling stdev, price sources). Each has `push(x)` (commit a closed candle) and `peek(x)` (what the value would be if this candle closed now, without changing anything). | no |
 | `registry.js` | Categories, the indicator definition format, validation of definitions and of user parameters, search. | no |
 | `trend.js`, `momentum.js`, `volatility.js`, ... | Indicator definitions, one file per category. | no |
+| `swings.js` | Swing points with their confirmation time, and the BOS / CHoCH / MSS structure tracker shared by the stage 3 indicators. | no |
+| `structure.js`, `levels.js`, `patterns.js`, `profile.js` | Stage 3 definitions. They return shapes from `objects(forming)` as well as (or instead of) one value per candle. | no |
+| `objects-layer.js` | Draws those shapes on the price pane (a Lightweight Charts series primitive). | yes |
 | `engine.js` | Candle store (duplicate / stale / out-of-order protection) and one "run" per applied indicator: history once, then O(1) per live update. | no |
 | `state.js` | Applied instances, panes, favorites, recents, saved in the browser under a versioned key, with every field re-validated on load. | no |
 | `renderer.js` | Draws instances on the existing chart: overlays on the price pane, other indicators in extra panes of the **same** chart, legends with controls. | yes |
@@ -60,7 +63,7 @@ crosshair are shared by construction and cannot drift.
 | 1 | Core infrastructure | Registry, library dialog (search, categories, favorites, recents, applied, docs), instances (many per indicator), overlay + separate panes (resize, collapse, reorder, remove, move between panes), legends with value, settings dialog (inputs, style, timeframe visibility, reset, validation), persistence. First indicators to prove both modes: SMA, EMA, WMA, Bollinger Bands, RSI, MACD. | merged (PR 9) |
 | 2a | Standard indicators | All remaining trend, momentum and volatility indicators, and the volume indicators that need only OHLCV (Volume, Volume MA, VWAP, OBV, A/D, CMF, Volume Oscillator, PVT, Relative Volume). Drawing support for dots, lines shifted ahead/behind (Ichimoku), shaded fills between lines, and lines with breaks. 47 indicators in total. | PR 10 |
 | 2b | Order flow on candles + multi-timeframe | **Engine extension:** every candle now carries `bv`, its simulated buy volume (the sum of its ticks' `buy_volume`; prices and ticks unchanged, older clients ignore the field). Volume Delta and Cumulative Volume Delta. Multi-timeframe: any indicator (except session/shift based ones) can be calculated on a higher timeframe through one extra candle subscription per timeframe on the same WebSocket; a chart candle shows only the last higher-timeframe value that had closed by its own close, and the live value is optional and marked provisional. | same PR as 2a (PR 10) |
-| 3 | Advanced analysis | Swings with confirmation time, HH/HL/LH/LL, BOS, CHoCH/MSS, FVG, order blocks, liquidity sweeps, equal highs/lows, premium/discount, supply/demand, previous period and session highs/lows, auto S/R, pivots, auto Fibonacci, candlestick patterns, volume profile, anchored VWAP. Each subjective concept gets an explicit, configurable rule and a doc page. | |
+| 3 | Advanced analysis | Swings with confirmation time, HH/HL/LH/LL, BOS, CHoCH/MSS, FVG, order blocks, liquidity sweeps, equal highs/lows, premium/discount, supply/demand, previous period highs/lows, auto S/R, pivots, auto Fibonacci, 21 candlestick patterns, volume profile (from the real simulated order flow), anchored VWAP. 13 indicators, 62 in total. Each subjective concept has one explicit, configurable rule, written in [STRUCTURE.md](STRUCTURE.md). Shapes (boxes, levels, labels) are drawn by `objects-layer.js`. | PR 12 |
 | 4 | Metrics | Market metrics (returns, volatility with a defined simulated-time annualisation, z-score, correlation between instruments, spread, pressure...). Trading-performance metrics as a pure library tested on fixtures, wired to real trade history once trading exists. | |
 | 5 | Strategies | Strategy registry, versioned JSON strategy format (no user code is ever executed), the 11 built-in templates, chart markers for hypothetical trades, clearly separate from real trades. | |
 | 6 | Strategy Tester | Server-side event-driven backtester: signals at candle close fill at the **next** tick's bid/ask plus slippage, commission, margin; stop and target in the same candle resolved with tick data. Reports, trade list linked to the chart, equity and drawdown curves. | |
@@ -75,6 +78,11 @@ crosshair are shared by construction and cannot drift.
   connected when the account ledger exists.
 * **Server-side saving of indicator layouts and templates:** needs user accounts (Phase 3). Until
   then they are saved in the browser, like the chart type and timeframe pickers.
-* **Drawing tools:** not built yet, so there is nothing to regress; indicators do not depend on them.
+* **Drawing tools:** built separately (`static/drawings/`); indicators do not depend on them.
+  Click-to-anchor VWAP needs a drawing tool, so Stage 3's anchored VWAP uses rule-based anchors
+  (latest swing, highest/lowest of N candles, N candles ago).
+* **Session highs/lows by exchange session (Asia/London/New York):** Soba's markets trade 24/7 on
+  a simulated clock with no exchange sessions, so "sessions" are fixed slices of simulated UTC
+  (1h, 4h, 1d, 1w), the same as the VWAP anchors and TPO.
 * **Bid-ask spread history as a metric:** the quote channel only sends the current quote; Stage 4
   will add it from candles or a small spread aggregate on the server.

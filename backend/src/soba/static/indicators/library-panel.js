@@ -87,6 +87,7 @@ const INFO = '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" 
 const TRASH = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.8 10h6.4L13 5"/></svg>';
 const SEARCH = '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12.2 12.2L16 16"/></svg>';
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const NEED_LABELS = { ohlc: "open/high/low/close", volume: "volume", buyVolume: "buy volume", volumeAtPrice: "volume at each price" };
 
 function addStylesOnce() {
   if (document.getElementById("indicators-library-css")) return;
@@ -173,9 +174,9 @@ export function createLibraryPanel(state, opts = {}) {
     return `<div class="indlib-doc" role="region" aria-label="About ${esc(d.name)}">${esc(d.doc)}
       <dl><dt>Draws</dt><dd>${d.plot === "overlay" ? "On the price chart" : "In its own pane under the chart"}: ${d.outputs.map((o) => esc(o.title)).join(", ")}</dd>
       <dt>Settings</dt><dd>${inputs}</dd>
-      <dt>Data</dt><dd>Simulated market candles (${d.needs.join(", ").replace("ohlc", "open/high/low/close")}) from Soba's engine, never prices of a chart type like Heikin Ashi</dd>
+      <dt>Data</dt><dd>Simulated market ${d.needs.includes("volumeAtPrice") ? "order flow and candles" : "candles"} (${d.needs.map((n) => NEED_LABELS[n] ?? n).join(", ")}) from Soba's engine, never prices of a chart type like Heikin Ashi</dd>
       <dt>Warm-up</dt><dd>First value after ${d.warmup(p)} candles with default settings; before that it shows nothing</dd>
-      <dt>Repainting</dt><dd>A closed candle's value never changes. The forming candle's value moves with price and is shown in italics until the candle closes.</dd></dl></div>`;
+      <dt>Repainting</dt><dd>${d.repaint === "none" ? "A closed candle's value never changes. The forming candle's value moves with price and is shown in italics until the candle closes." : esc(d.repaintNote)}</dd></dl></div>`;
   }
 
   function emptyHtml() {

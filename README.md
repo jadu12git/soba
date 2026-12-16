@@ -179,7 +179,11 @@ soba/
       static/indicators/  the Indicators button, library, legends and indicator panes
         math.js           streaming SMA / EMA / RMA / WMA / stdev (push = candle closed, peek = forming)
         registry.js       what an indicator definition contains, settings checks, search
-        trend.js, momentum.js, volatility.js, volume.js   the indicator definitions (49 so far)
+        trend.js, momentum.js, volatility.js, volume.js   the standard indicator definitions
+        swings.js         swing highs/lows (with confirmation time) and BOS / CHoCH structure
+        structure.js, levels.js, patterns.js, profile.js   stage 3: market structure, S/R levels,
+                          candlestick patterns, volume profile (62 indicators so far)
+        objects-layer.js  draws boxes, levels and labels (shapes) on the price chart
         engine.js         candles in, indicator values out (shares the chart's candle messages)
         mtf.js            multi-timeframe: line up higher-timeframe values with no look-ahead
         state.js          applied indicators, panes, favorites, templates (saved in the browser)
@@ -197,7 +201,9 @@ soba/
 ```
 
 The indicator roadmap (what is built in each stage and what is blocked) is in
-[`docs/indicators/PLAN.md`](docs/indicators/PLAN.md). The drawing tools roadmap is in
+[`docs/indicators/PLAN.md`](docs/indicators/PLAN.md), and the exact rules of the market structure
+indicators (swings, BOS/CHoCH, fair value gaps, order blocks...) are in
+[`docs/indicators/STRUCTURE.md`](docs/indicators/STRUCTURE.md). The drawing tools roadmap is in
 [`docs/drawings/PLAN.md`](docs/drawings/PLAN.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
