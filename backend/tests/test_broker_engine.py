@@ -506,3 +506,41 @@ def test_practice_risk_rules_warn_or_enforce() -> None:
     assert r["order"]["status"] == "rejected" and r["order"]["reject_code"] == "risk_limit"
     r = s.order(aid, symbol="SBX", side="buy", type="limit", quantity=1, limit_price="4790.0")
     assert "no_stop_loss" in {w["code"] for w in r["warnings"]}
+
+
+def test_trailing_setting_on_a_pending_entry_does_not_move_its_trigger(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Found by the randomised invariant test: the entry order carries the trailing setting for
+    # the stop loss it will create, and it used to be "trailed" itself while pending.
+    s = Sim()
+    aid = s.account()
+    s.tick("SBX", "4800.0", "4800.2")
+    stop = s.order(
+        aid,
+        symbol="SBX",
+        side="buy",
+        type="stop",
+        quantity=1,
+        stop_price="4810.0",
+        stop_loss="4790.0",
+        trailing=("ticks", "20"),
+    )["order"]
+    limit = s.order(
+        aid,
+        symbol="SBX",
+        side="buy",
+        type="limit",
+        quantity=1,
+        limit_price="4780.0",
+        stop_loss="4770.0",
+        trailing=("ticks", "20"),
+    )["order"]
+    with caplog.at_level("ERROR"):
+        s.tick("SBX", "4795.0", "4795.2")
+        s.tick("SBX", "4799.0", "4799.2")
+    assert not caplog.records  # the limit entry used to fail with an AssertionError each tick
+    orders = {o["id"]: o for o in s.snap(aid)["orders"]}
+    assert orders[stop["id"]]["stop_price"] == "4810.0"  # still waiting at its own trigger
+    assert orders[stop["id"]]["status"] == "pending"
+    assert orders[limit["id"]]["status"] == "pending"

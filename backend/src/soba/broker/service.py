@@ -202,6 +202,25 @@ class Broker:
         for acc in self.store.load_accounts():
             self._load_account(acc)
         self._settle_stale_instances()
+        self._restore_marks()
+
+    def _marked_keys(self) -> set[tuple[str, str]]:
+        """(market, symbol) pairs whose price matters to some account."""
+        keys = {k for k, holders in self.holders.items() if holders}
+        return keys | {k for k, book in self.book.items() if book}
+
+    def _restore_marks(self) -> None:
+        """After a restart, value open positions at the last saved price until the first live
+        tick arrives (instead of showing no price at all). The restored quote is marked old
+        (received at wall time 0), so it can't be traded on, and has sequence -1, so the first
+        live tick of the restarted market always replaces it."""
+        for mid, sym in self._marked_keys():
+            if self.quotes.get(mid, sym) is not None:
+                continue
+            m = self.store.mark(self.markets[mid].instance, sym)
+            if m is not None:
+                _seq, t, bid, ask = m
+                self.quotes.update(Quote(mid, sym, -1, t, bid, ask, (bid + ask) // 2, 0))
 
     def _load_account(self, acc: Account) -> AccountState:
         old = self.accounts.get(acc.id)
@@ -212,13 +231,22 @@ class Broker:
         st.ledger_seq = seq
         st.event_seq = self.store.max_event_seq(acc.id)
         st.order_seq = self.store.max_order_seq(acc.id)
-        for e in self.store.ledger(acc.id, acc.period_id, limit=1_000_000):
+        entries = self.store.ledger(acc.id, acc.period_id, limit=1_000_000)  # newest first
+        # Today's realized result (for the daily loss rule) must survive a restart too: it is
+        # rebuilt from the ledger entries of the simulated day of the latest entry.
+        st.day = entries[0].sim_t // DAY_MS if entries else -1
+        for e in entries:
+            today = e.sim_t // DAY_MS == st.day
             if e.type is LedgerType.REALIZED_PNL:
                 st.realized += e.amount
             elif e.type is LedgerType.COMMISSION:
                 st.commissions -= e.amount
             elif e.type is LedgerType.FINANCING:
                 st.financing -= e.amount
+            else:
+                continue
+            if today:
+                st.day_realized += e.amount
         for p in self.store.open_positions(acc.id):
             st.positions[p.symbol] = p
         for o in self.store.working_orders(acc.id):
@@ -1693,14 +1721,13 @@ class Broker:
             self._flush()
 
     def save_marks(self) -> None:
-        """Persist the latest quote of instruments that someone holds (for the market-reset
-        policy). Throttled: never more than once every few seconds, never per tick."""
+        """Persist the latest quote of instruments that someone holds or has working orders in
+        (for the market-reset policy and to value accounts right after a restart). Throttled:
+        never more than once every few seconds, never per tick."""
         with self.lock:
             self._last_mark_save = self.wall()
             with self.store.tx():
-                for (mid, sym), holders in self.holders.items():
-                    if not holders:
-                        continue
+                for mid, sym in self._marked_keys():
                     q = self.quotes.get(mid, sym)
                     if q is not None:
                         inst = self.markets[mid].instance
@@ -1798,7 +1825,9 @@ class Broker:
                     RejectCode.IOC_UNFILLED if o.tif is TimeInForce.IOC else RejectCode.FOK_UNFILLED
                 )
                 self._cancel(st, o, code.value, q.t)
-            elif o.trailing is not None:
+            elif o.trailing is not None and o.role is OrderRole.STOP_LOSS:
+                # Only a protective stop trails. An entry order also carries ``trailing``, but
+                # that is the setting for the stop loss it creates when it fills.
                 self._trail(st, o, q, inst)
             return
         reason = {
