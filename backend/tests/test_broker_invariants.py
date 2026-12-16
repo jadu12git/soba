@@ -27,9 +27,24 @@ import pytest
 
 from soba.broker.errors import BrokerError
 from soba.broker.store import Store
-from tests.brokerkit import USER, Sim
+from soba.market.depth import Depth, Level, build_depth
+from tests.brokerkit import USER, FakeMarket, Sim
 
 SYMBOLS = ("SBX", "OREX", "KITE")
+
+
+class ThinBookMarket(FakeMarket):
+    """The real depth model, made ten times thinner, so partial fills happen all the time."""
+
+    def depth(self, symbol: str, seq: int, bid: int, ask: int) -> Depth:
+        spec = self.specs[symbol]
+        step = spec.trading.quantity_step
+        d = build_depth(spec, b"invariants" * 4, seq, bid, ask)
+
+        def thin(levels: tuple[Level, ...]) -> tuple[Level, ...]:
+            return tuple(Level(lv.price, max(step, (lv.size / 10 // step) * step)) for lv in levels)
+
+        return Depth(seq, thin(d.bids), thin(d.asks))
 
 
 class Walk:
@@ -131,18 +146,23 @@ def check(sim: Sim, aid: str) -> dict[str, object]:
         step = sim.market.specs[p["symbol"]].trading.quantity_step
         assert q > 0 and q % step == 0, p
         open_ids.add(p["id"])
+    qty = {p["id"]: Decimal(p["quantity"]) for p in snap["positions"]}
     for o in snap["orders"]:
         if o["role"] in ("stop_loss", "take_profit"):
             assert o["position_id"] in open_ids, o
+            assert Decimal(o["remaining_quantity"]) == qty[o["position_id"]], o
     seqs = [e["seq"] for e in sim.store.events(aid, 0, 1_000_000)]
     assert seqs == list(range(1, len(seqs) + 1))
     return snap
 
 
+@pytest.mark.parametrize("book", ["touch", "thin"])
 @pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
-def test_random_trading_keeps_the_books_straight(seed: int, tmp_path: Path) -> None:
+def test_random_trading_keeps_the_books_straight(seed: int, book: str, tmp_path: Path) -> None:
     rng = random.Random(seed)
-    sim = Sim(Store(tmp_path / "b.db"))
+    # "touch": unlimited size at the best price; "thin": a real but thin order book
+    market = ThinBookMarket() if book == "thin" else FakeMarket()
+    sim = Sim(Store(tmp_path / "b.db"), market)
     aid = sim.account(
         balance=str(rng.choice((2000, 10000, 50000))), leverage=rng.choice((5, 20, 100))
     )

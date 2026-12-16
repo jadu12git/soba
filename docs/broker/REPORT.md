@@ -13,7 +13,7 @@ server says.
 | 4 | Trading interface: ticket, Buy/Sell, chart lines and markers, bottom panel | 18 | Done |
 | 5 | History, performance statistics, periods, order detail, catch-up after reconnect | 19 | Done |
 | 6 | Learning Assist: pre-trade review, post-trade review, journal, practice rules | 20 | Done |
-| 7 | Advanced execution: order book depth, partial fills, size impact | – | **Not built** (see below) |
+| 7 | Advanced execution: order book depth, partial fills, size impact | 23 | Done (added later; see "Stage 7, added later") |
 | 8 | Validation sweep, accessibility, phone layout, this report | 21 | Done |
 
 ## What a user can do
@@ -93,12 +93,20 @@ bottom of the chart.
 * **Statistics** from closed trades only, after costs; drawdown is the closed-trade drawdown.
 * **Coach never blocks**: it only adds a second press; only the user's own enforced rules block.
 
+## Stage 7, added later
+
+Stage 7 was first left out because the engine had no depth, and the spec forbids a made-up book
+that the market doesn't stand behind. PR 23 adds the book to the **market engine** itself
+(seeded and deterministic, thinner when the spread is wide), and the broker fills against it:
+orders walk the levels, the rest stays `partially_filled`, IOC and FOK use the real book, and
+liquidity is shared between accounts on the same quote. The rules are in
+[PLAN.md](PLAN.md#execution-model). Verified by `tests/test_broker_depth.py` (hand-worked cases)
+and by running the invariant test against a deliberately thin book, so partial fills happen all
+the time while the ledger, positions and protection must still reconcile.
+
 ## Not built, and why
 
-* **Stage 7 (order book depth, partial fills, size impact).** The market engine produces one
-  bid and one ask per tick with no depth. Any partial fill or size impact would be invented, and
-  the spec forbids fabricated books. This needs a simulated order book in the market engine
-  first; the broker already has the `partially_filled` state and per-fill records ready for it.
+* **More commission models** (tiers, maker/taker) from stage 7.
 * **Hedging accounts, financing/swaps, floating FX, competitions, real sign-up**: see the list
   in [PLAN.md](PLAN.md#not-supported-yet-and-why).
 * **Journal on the server**: the trade journal is kept in the browser until user accounts exist.
@@ -107,7 +115,5 @@ bottom of the chart.
 
 ## Suggested next steps
 
-1. A simulated order book in the market engine (depth per level, seeded like the prices), then
-   stage 7 on top of it.
-2. Real user accounts, which moves the journal and settings to the server.
-3. A Postgres store behind the same `Store` interface (Phase 2 of the roadmap).
+1. Real user accounts, which moves the journal and settings to the server.
+2. A Postgres store behind the same `Store` interface (Phase 2 of the roadmap).

@@ -44,9 +44,34 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: executions unique per (order, quote, price level)
 
-SCHEMA = """
+EXECUTIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS {name} (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL,
+  quantity TEXT NOT NULL,
+  price_ticks INTEGER NOT NULL,
+  commission TEXT NOT NULL,
+  sim_t INTEGER NOT NULL,
+  quote_seq INTEGER NOT NULL,
+  position_id TEXT REFERENCES positions(id),
+  realized TEXT NOT NULL,
+  slippage_ticks INTEGER,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  -- the same market event can never fill the same order twice at the same price level
+  -- (an order can fill at several levels of the simulated book on one quote)
+  UNIQUE (order_id, quote_seq, price_ticks)
+);
+"""
+
+SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 
 CREATE TABLE IF NOT EXISTS users (
@@ -163,27 +188,9 @@ CREATE TABLE IF NOT EXISTS positions (
 CREATE UNIQUE INDEX IF NOT EXISTS positions_one_open
   ON positions(account_id, symbol) WHERE status = 'open';
 
-CREATE TABLE IF NOT EXISTS executions (
-  id TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL REFERENCES orders(id),
-  account_id TEXT NOT NULL REFERENCES accounts(id),
-  period_id TEXT NOT NULL REFERENCES account_periods(id),
-  symbol TEXT NOT NULL,
-  side TEXT NOT NULL,
-  quantity TEXT NOT NULL,
-  price_ticks INTEGER NOT NULL,
-  commission TEXT NOT NULL,
-  sim_t INTEGER NOT NULL,
-  quote_seq INTEGER NOT NULL,
-  position_id TEXT REFERENCES positions(id),
-  realized TEXT NOT NULL,
-  slippage_ticks INTEGER,
-  reason TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  -- the same market event can never fill the same order twice
-  UNIQUE (order_id, quote_seq)
-);
-CREATE INDEX IF NOT EXISTS executions_account ON executions(account_id, sim_t);
+"""
+    + EXECUTIONS_TABLE.format(name="executions")
+    + """CREATE INDEX IF NOT EXISTS executions_account ON executions(account_id, sim_t);
 
 CREATE TABLE IF NOT EXISTS trades (
   id TEXT PRIMARY KEY,
@@ -264,6 +271,7 @@ CREATE TABLE IF NOT EXISTS marks (
   PRIMARY KEY (instance, symbol)
 );
 """
+)
 
 
 def _d(v: Any) -> Decimal:
@@ -303,6 +311,30 @@ class Store:
                 self._db.execute("INSERT INTO schema_version VALUES (?)", (SCHEMA_VERSION,))
             elif row[0] > SCHEMA_VERSION:
                 raise RuntimeError("database was created by a newer version of SOBA")
+            elif row[0] < 2:
+                self._upgrade_to_2()
+
+    def _upgrade_to_2(self) -> None:
+        """Version 2 lets one order fill at several book levels on the same quote. SQLite can't
+        change a table constraint, so the executions table is rebuilt (the documented way:
+        new table, copy, drop, rename; foreign key checks off meanwhile)."""
+        self._db.execute("PRAGMA foreign_keys = OFF")
+        try:
+            self._db.executescript(
+                "BEGIN;"
+                + EXECUTIONS_TABLE.format(name="executions_v2")
+                + "INSERT INTO executions_v2 SELECT * FROM executions;"
+                "DROP TABLE executions;"
+                "ALTER TABLE executions_v2 RENAME TO executions;"
+                "CREATE INDEX IF NOT EXISTS executions_account ON executions(account_id, sim_t);"
+                "UPDATE schema_version SET version = 2;"
+                "COMMIT;"
+            )
+        except Exception:
+            self._db.execute("ROLLBACK")
+            raise
+        finally:
+            self._db.execute("PRAGMA foreign_keys = ON")
 
     def close(self) -> None:
         self._db.close()

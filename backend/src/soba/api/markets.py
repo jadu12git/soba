@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Request
 from soba import ENGINE_VERSION, __version__
 from soba.api.problems import Problem
 from soba.market.candles import Timeframe
+from soba.market.depth import depth_json
 from soba.market.instruments import InstrumentSpec
 from soba.market.registry import MarketRegistry
 from soba.market.runtime import MarketRuntime
@@ -116,6 +117,22 @@ def get_orderflow(
             footprint_json(f, fmt) for f in rt.footprints(symbol, timeframe, closed, size)
         ],
         "forming": footprint_json(forming, fmt) if forming is not None else None,
+        "simulated": True,
+    }
+
+
+@router.get("/markets/{market_id}/instruments/{symbol}/depth")
+def get_depth(request: Request, market_id: str, symbol: str) -> dict[str, object]:
+    """The simulated order book behind the latest quote (sizes in quantity units)."""
+    rt = _market(request, market_id)
+    spec = _instrument(rt, symbol)
+    tick = rt.last_tick(symbol)
+    return {
+        "market": rt.market_id,
+        "symbol": symbol,
+        "depth": None
+        if tick is None
+        else depth_json(rt.depth(symbol, tick.seq, tick.bid, tick.ask), spec),
         "simulated": True,
     }
 

@@ -30,6 +30,9 @@ class TradingSpec:
     base_currency        what one unit is (a currency, coin, barrel...; "" for index points)
     quote_currency       currency prices are quoted in; converted to ``currency`` at a fixed
                          simulated rate when they differ (see soba.broker.instruments)
+    depth_touch          typical size available at the best bid / ask in the simulated order
+                         book (soba.market.depth); orders bigger than that walk the book
+    depth_levels         price levels per side in the simulated order book
     """
 
     contract_multiplier: Decimal = Decimal("1")
@@ -44,6 +47,8 @@ class TradingSpec:
     maintenance_ratio: Decimal = Decimal("0.5")
     base_currency: str = ""
     quote_currency: str = "USD"
+    depth_touch: Decimal = Decimal("10")
+    depth_levels: int = 10
 
     def __post_init__(self) -> None:
         if self.contract_multiplier <= 0 or self.quantity_step <= 0 or self.min_quantity <= 0:
@@ -58,6 +63,8 @@ class TradingSpec:
             raise ValueError("maximum quantity must be a multiple of the step, >= the minimum")
         if not 0 < self.maintenance_ratio <= 1:
             raise ValueError("maintenance ratio must be in (0, 1]")
+        if self.depth_touch < self.quantity_step or not 1 <= self.depth_levels <= 50:
+            raise ValueError("depth needs at least one quantity step and 1 to 50 levels")
 
     @property
     def max_leverage(self) -> Decimal:
@@ -79,6 +86,8 @@ class TradingSpec:
             "maintenance_ratio": str(self.maintenance_ratio),
             "base_currency": self.base_currency,
             "quote_currency": self.quote_currency,
+            "depth_touch": format(self.depth_touch.normalize(), "f"),
+            "depth_levels": self.depth_levels,
         }
 
 
@@ -134,6 +143,7 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             commission_per_unit=Decimal("2"),
             margin_rate=Decimal("0.05"),
             max_quantity=Decimal("100"),
+            depth_touch=Decimal("2"),
         ),
     ),
     InstrumentSpec(
@@ -150,6 +160,7 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             commission_per_unit=Decimal("0.00003"),
             margin_rate=Decimal("0.02"),
             max_quantity=Decimal("10000000"),
+            depth_touch=Decimal("100000"),
             base_currency="ARC",
             quote_currency="ZND",
         ),
@@ -175,6 +186,7 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             commission_rate=Decimal("0.001"),
             margin_rate=Decimal("0.5"),
             max_quantity=Decimal("100"),
+            depth_touch=Decimal("0.15"),
             base_currency="KITE",
         ),
     ),
@@ -192,6 +204,7 @@ DEFAULT_INSTRUMENTS: tuple[InstrumentSpec, ...] = (
             commission_per_unit=Decimal("2.5"),
             margin_rate=Decimal("0.1"),
             max_quantity=Decimal("100"),
+            depth_touch=Decimal("4"),
             base_currency="bbl",
         ),
     ),

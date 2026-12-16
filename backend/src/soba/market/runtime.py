@@ -16,6 +16,7 @@ from typing import Any, Protocol
 
 from soba.market.candles import ALL_TIMEFRAMES, Candle, CandleAggregator, Timeframe
 from soba.market.clock import SimClock
+from soba.market.depth import Depth, build_depth, derive_depth_key
 from soba.market.engine import PriceProcess, Tick
 from soba.market.instruments import InstrumentSpec
 from soba.market.orderflow import Footprint, OrderFlowBook, auto_row
@@ -90,12 +91,15 @@ class MarketRuntime:
         market_seed = derive_market_seed(master_secret, config.market_id)
         self.seed_commitment = seed_commitment(market_seed)
         self.specs = {s.symbol: s for s in config.instruments}
+        seeds = {
+            s.symbol: derive_instrument_seed(market_seed, s.symbol) for s in config.instruments
+        }
         self._processes = {
-            s.symbol: PriceProcess(
-                s, derive_instrument_seed(market_seed, s.symbol), config.genesis_ms
-            )
+            s.symbol: PriceProcess(s, seeds[s.symbol], config.genesis_ms)
             for s in config.instruments
         }
+        # Simulated order book depth: keyed from each instrument's secret seed (see depth.py).
+        self._depth_keys = {sym: derive_depth_key(seed) for sym, seed in seeds.items()}
         self._aggs = {
             s.symbol: CandleAggregator(ALL_TIMEFRAMES, config.history_limit)
             for s in config.instruments
@@ -130,6 +134,10 @@ class MarketRuntime:
     def sim_now_ms(self) -> int:
         """Simulated time up to which ticks have been generated and published."""
         return self._sim_now
+
+    def depth(self, symbol: str, seq: int, bid: int, ask: int) -> Depth:
+        """The simulated order book behind a quote that already happened."""
+        return build_depth(self.specs[symbol], self._depth_keys[symbol], seq, bid, ask)
 
     def last_tick(self, symbol: str) -> Tick | None:
         return self._aggs[symbol].last_tick

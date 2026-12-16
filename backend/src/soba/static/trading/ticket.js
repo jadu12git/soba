@@ -20,6 +20,7 @@ export function createTicket(wrap, ctx) {
   el.innerHTML = `
     <header><h2>Order ticket <small class="sym"></small></h2><button type="button" class="x" aria-label="Close order ticket">×</button></header>
     <div class="quote" aria-live="off"><div><span>Bid</span><b class="bid">–</b></div><div><span>Spread</span><b class="spr">–</b></div><div><span>Ask</span><b class="ask">–</b></div></div>
+    <div class="book-slot"></div>
     <div class="sides" role="group" aria-label="Direction">
       <button type="button" class="side sell" data-side="sell" aria-pressed="false">Sell</button>
       <button type="button" class="side buy" data-side="buy" aria-pressed="true">Buy</button>
@@ -129,6 +130,8 @@ export function createTicket(wrap, ctx) {
       <h3>Estimates <small>(the fill can differ)</small></h3>
       <dl>
         ${row(`Price (${p.price_basis})`, p.estimated_price)}
+        ${row("Average fill from the book", p.book_avg_price && p.book_avg_price !== p.estimated_price ? `${p.book_avg_price} (${p.book_levels} levels)` : undefined)}
+        ${row("Fills right now", p.book_fill_now && p.book_fill_now !== p.quantity ? `${p.book_fill_now} of ${p.quantity}` : undefined)}
         ${row("Quantity", `${p.quantity} ${p.quantity_unit}${p.quantity === "1" ? "" : "s"}`)}
         ${row("Exposure", fmtMoney(p.notional))}
         ${row("Margin needed", fmtMoney(p.margin_required))}

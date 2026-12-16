@@ -84,6 +84,13 @@ from soba.market.instruments import InstrumentSpec
 log = logging.getLogger(__name__)
 
 
+def _price_text(x: Decimal, decimals: int) -> str:
+    """An average price: at least the instrument's decimals, up to two more when needed."""
+    whole, _, frac = format(x, "f").partition(".")
+    frac = frac.rstrip("0").ljust(decimals, "0")
+    return f"{whole}.{frac}" if frac else whole
+
+
 def _money_or_none(x: Decimal | None) -> str | None:
     return None if x is None else money.money_text(x)
 
@@ -199,6 +206,8 @@ class Broker:
         self.holders: dict[tuple[str, str], set[str]] = {}
         self._outbox: list[tuple[str, Any, bool]] = []
         self._last_mark_save = 0
+        # Simulated depth of the latest quote per (market, symbol), as it is used up by fills.
+        self._depth: dict[tuple[str, str], tuple[int, dict[bool, list[list[Any]]]]] = {}
         self.stats = {"ticks": 0, "fills": 0, "duplicate_ticks": 0}
         self._load()
 
@@ -1139,6 +1148,9 @@ class Broker:
             est["risk_reward"] = str((reward / loss).quantize(Decimal("0.01")))
 
         warnings = self._risk_review(st, inst, side, qty, inc, ref_price, sl, loss, base, sim)
+        warnings = warnings + self._book_estimate(
+            st, inst, req.symbol, side, otype, limit, qty, quote, est
+        )
         est["warnings"] = [{"code": c, "message": m} for c, m in warnings]
         if warnings and (acc.risk.enforce or acc.type is not AccountType.PRACTICE):
             blocking = [m for c, m in warnings if c.startswith("limit_")]
@@ -1856,7 +1868,135 @@ class Broker:
             OrderRole.CLOSE: ExitReason.MANUAL,
             OrderRole.ENTRY: ExitReason.OPPOSITE_ORDER,
         }[o.role]
-        self._fill(st, o, price, q, reason)
+        self._fill_from_book(st, o, q, reason, price)
+
+    # ------------------------------------------------------------- order book
+    def _book_estimate(
+        self,
+        st: AccountState,
+        inst: BrokerInstrument,
+        symbol: str,
+        side: Side,
+        otype: OrderType,
+        limit: int | None,
+        qty: Decimal,
+        quote: Quote,
+        est: dict[str, Any],
+    ) -> list[tuple[str, str]]:
+        """For an order that would trade now: what the current book gives it (average price,
+        how much fills now, how many levels). Adds to ``est``; returns warnings."""
+        if otype not in (OrderType.MARKET, OrderType.LIMIT):
+            return []
+        levels = self._liquidity(st, symbol, side is Side.BUY, quote)
+        if not levels:
+            return []
+        buy = side is Side.BUY
+        lim = limit if otype is OrderType.LIMIT else None
+        left, filled, cost, used = qty, money.ZERO, money.ZERO, 0
+        for price, size in levels:
+            if left <= 0 or (lim is not None and (price > lim if buy else price < lim)):
+                break
+            take = min(left, size)
+            if take <= 0:
+                continue
+            filled += take
+            cost += take * price
+            left -= take
+            used += 1
+        if filled == 0:
+            return []
+        avg_ticks = cost / filled
+        est["book_avg_price"] = _price_text(
+            (avg_ticks * inst.tick_size).quantize(inst.tick_size / 100),
+            inst.spec.price_format.decimals,
+        )
+        est["book_fill_now"] = money.text(filled)
+        est["book_levels"] = used
+        if filled < qty:
+            rest = "waits for the next prices" if otype is OrderType.MARKET else "keeps working"
+            return [
+                (
+                    "thin_book",
+                    f"Only {money.text(filled)} can fill now at the prices on offer; "
+                    f"the rest ({money.text(qty - filled)}) {rest}.",
+                )
+            ]
+        if used > 1:
+            return [
+                (
+                    "size_impact",
+                    f"This size uses {used} price levels: expected average "
+                    f"{est['book_avg_price']} instead of {inst.fmt(levels[0][0])}.",
+                )
+            ]
+        return []
+
+    def _liquidity(
+        self, st: AccountState, symbol: str, buy: bool, q: Quote
+    ) -> list[list[Any]] | None:
+        """What is left to trade against on this quote, best price first, as [price, size]
+        pairs shared by every account (one account's fill uses up depth for the next). None
+        when the market has no depth model (test fixtures): unlimited size at the best price."""
+        market = self.markets[st.account.market_id]
+        depth_fn = getattr(market, "depth", None)
+        if depth_fn is None:
+            return None
+        key = (st.account.market_id, symbol)
+        cur = self._depth.get(key)
+        if cur is None or cur[0] != q.seq:
+            d = depth_fn(symbol, q.seq, q.bid, q.ask)
+            cur = (
+                q.seq,
+                {
+                    True: [[lv.price, lv.size] for lv in d.asks],
+                    False: [[lv.price, lv.size] for lv in d.bids],
+                },
+            )
+            self._depth[key] = cur
+        return cur[1][buy]
+
+    def _fill_from_book(
+        self, st: AccountState, o: Order, q: Quote, reason: ExitReason, best: int
+    ) -> None:
+        """Fill ``o`` against the simulated order book: level by level from the best price, up
+        to its limit price (if any), as far as the depth goes. What can't fill now stays
+        working (partially filled) and tries again on the next quote; IOC cancels the rest;
+        FOK fills completely or not at all."""
+        levels = self._liquidity(st, o.symbol, o.side is Side.BUY, q)
+        if levels is None:
+            self._fill(st, o, best, q, reason)
+            return
+        buy = o.side is Side.BUY
+        limit = o.limit_ticks if o.type in (OrderType.LIMIT, OrderType.STOP_LIMIT) else None
+        usable = [
+            lv
+            for lv in levels
+            if lv[1] > 0 and (limit is None or (lv[0] <= limit if buy else lv[0] >= limit))
+        ]
+        want = o.remaining
+        if o.reduce_only:
+            pos = st.positions.get(o.symbol)
+            want = min(want, pos.quantity) if pos is not None else want
+        if o.tif is TimeInForce.FOK and sum((lv[1] for lv in usable), money.ZERO) < want:
+            self._cancel(st, o, RejectCode.FOK_UNFILLED.value, q.t)
+            return
+        for lv in usable:
+            if o.id not in st.orders or o.remaining <= 0:
+                break
+            pos = st.positions.get(o.symbol)
+            left = o.remaining
+            if o.reduce_only and pos is not None:
+                left = min(left, pos.quantity)
+            take = min(left, lv[1])
+            if take <= 0:
+                break
+            before = o.filled_qty
+            self._fill(st, o, lv[0], q, reason, take)
+            lv[1] -= o.filled_qty - before
+            if o.filled_qty == before:  # cancelled (margin, no position): stop
+                break
+        if o.id in st.orders and o.tif is TimeInForce.IOC and o.remaining > 0:
+            self._cancel(st, o, RejectCode.IOC_UNFILLED.value, q.t)
 
     def _executable(self, st: AccountState, o: Order, q: Quote) -> int | None:
         """Price at which ``o`` fills on quote ``q``, or None if it doesn't (yet)."""
@@ -1869,7 +2009,7 @@ class Broker:
             ok = px <= o.limit_ticks if buy else px >= o.limit_ticks
             return px if ok else None
         assert o.stop_ticks is not None
-        if o.status is not OrderStatus.TRIGGERED:
+        if o.status not in (OrderStatus.TRIGGERED, OrderStatus.PARTIALLY_FILLED):
             hit = px >= o.stop_ticks if buy else px <= o.stop_ticks
             if not hit:
                 return None
@@ -1904,11 +2044,20 @@ class Broker:
             o.updated_sim, o.updated_at = q.t, self.wall()
             self.store.save_order(o)
 
-    def _fill(self, st: AccountState, o: Order, price: int, q: Quote, reason: ExitReason) -> None:
-        """Apply one fill: position, ledger, execution, trade records, order state, OCO."""
+    def _fill(
+        self,
+        st: AccountState,
+        o: Order,
+        price: int,
+        q: Quote,
+        reason: ExitReason,
+        qty: Decimal | None = None,
+    ) -> None:
+        """Apply one fill of ``qty`` (default: all that's left) at ``price``: position, ledger,
+        execution, trade records, order state, OCO. Less than the rest = a partial fill."""
         inst = self._inst(st, o.symbol)
         sim = q.t
-        qty = o.remaining
+        qty = o.remaining if qty is None else min(qty, o.remaining)
         pos = st.positions.get(o.symbol)
         if o.reduce_only:
             if pos is None or pos.side is o.side or (o.position_id and pos.id != o.position_id):
@@ -2093,21 +2242,24 @@ class Broker:
             px if prev_filled == 0 else calc.weighted_avg(prev_filled, o.avg_fill or px, qty, px)
         )
         o.filled_qty += qty
-        if o.reduce_only and o.filled_qty < o.quantity:
-            # a protective/close order clipped to what was left of the position is complete
+        if o.reduce_only and o.filled_qty < o.quantity and o.symbol not in st.positions:
+            # a protective/close order whose position is now closed is complete
             o.quantity = o.filled_qty
+        done = o.filled_qty >= o.quantity
         self._transition(
             st,
             o,
-            OrderStatus.FILLED,
+            OrderStatus.FILLED if done else OrderStatus.PARTIALLY_FILLED,
             sim,
             extra={
                 "fill_price": inst.fmt(price),
                 "fill_quantity": money.text(qty),
                 "execution_id": exec_id,
+                "remaining": money.text(o.remaining),
             },
         )
-        self._drop(st, o)
+        if done:
+            self._drop(st, o)
         self.stats["fills"] += 1
 
         # protection: closed position -> cancel its protective orders; OCO siblings
@@ -2126,7 +2278,7 @@ class Broker:
                 o.id,
                 closed_position.id,
             )
-        if o.oco_group:
+        if o.oco_group and done:
             for other in list(st.orders.values()):
                 if other.oco_group == o.oco_group and other.id != o.id:
                     self._cancel(st, other, "oco_sibling_filled", sim)
@@ -2212,8 +2364,9 @@ class Broker:
         """Protective orders always cover exactly the open quantity, never more."""
         for o in st.orders.values():
             protective = o.role in (OrderRole.STOP_LOSS, OrderRole.TAKE_PROFIT)
-            if o.position_id == pos.id and protective and o.quantity != pos.quantity:
-                o.quantity = pos.quantity
+            # (a partly filled stop keeps what it already filled: it covers filled + open)
+            if o.position_id == pos.id and protective and o.remaining != pos.quantity:
+                o.quantity = o.filled_qty + pos.quantity
                 o.updated_sim, o.updated_at = sim, self.wall()
                 self.store.save_order(o)
                 self._event(

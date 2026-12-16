@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from soba.market.depth import Depth
 from soba.market.instruments import InstrumentSpec
 from soba.market.runtime import MarketRuntime
 
@@ -31,3 +32,6 @@ class RuntimeMarket:
 
     def paused(self) -> bool:
         return self.runtime.clock.paused
+
+    def depth(self, symbol: str, seq: int, bid: int, ask: int) -> Depth:
+        return self.runtime.depth(symbol, seq, bid, ask)

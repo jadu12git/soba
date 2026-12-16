@@ -7,6 +7,7 @@ import {
   fmtMoney, fmtSigned, pnlTone, snapPrice, fmtDuration, describeOrder, emptyAccount, applySnapshot, noteEvent,
   tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath, draftLines, defaultBracket,
 } from "../../src/soba/static/trading/model.js";
+import { ladderModel } from "../../src/soba/static/trading/depth.js";
 import { performanceHtml, orderDetailHtml } from "../../src/soba/static/trading/history.js";
 import { createClient, loadSaved } from "../../src/soba/static/trading/client.js";
 
@@ -252,4 +253,30 @@ test("a chart order starts with a stop at max(20 spreads, 0.3%) and a target at 
   assert.deepEqual(defaultBracket("buy", "4800.0", { tick: "0.1", precision: 1, spread: "0.2" }), { stop_loss: "4785.6", take_profit: "4828.8" });
   assert.deepEqual(defaultBracket("sell", "100.00", { tick: "0.01", precision: 2, spread: "0.05" }), { stop_loss: "101.00", take_profit: "98.00" });
   assert.equal(defaultBracket("buy", null, { tick: "0.1", precision: 1 }), null);
+});
+
+test("order book ladder: asks on top, running totals from the touch, bars scaled to the biggest level", () => {
+  const depth = {
+    asks: [{ price: "4800.2", size: "3" }, { price: "4800.3", size: "6" }, { price: "4800.4", size: "1.5" }],
+    bids: [{ price: "4800.0", size: "2" }, { price: "4799.9", size: "4" }, { price: "4799.8", size: "12" }],
+  };
+  const m = ladderModel(depth, 2);
+  assert.deepEqual(m.asks.map((r) => [r.price, r.cum, r.level, r.pct]), [["4800.3", 9, 1, 100], ["4800.2", 3, 0, 50]]);
+  assert.deepEqual(m.bids.map((r) => [r.price, r.cum, r.level, r.pct]), [["4800.0", 2, 0, 33], ["4799.9", 6, 1, 67]]);
+  assert.ok(Math.abs(m.spread - 0.2) < 1e-9);
+  assert.deepEqual(ladderModel(null), { asks: [], bids: [], spread: null });
+});
+
+test("client asks the market's depth endpoint", async () => {
+  const calls = [];
+  const fetchImpl = async (path, init) => {
+    calls.push([init.method, path]);
+    if (path === "/v1/auth/guest") return new Response(JSON.stringify({ token: "t" }), { status: 201 });
+    return new Response(JSON.stringify({ depth: null }), { status: 200 });
+  };
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const c = createClient({ fetchImpl, storage });
+  await c.depth("global", "SBX");
+  assert.deepEqual(calls.at(-1), ["GET", "/v1/markets/global/instruments/SBX/depth"]);
 });

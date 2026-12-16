@@ -90,11 +90,29 @@ def test_quote(client: TestClient, fake_wall: FakeWall) -> None:
     assert len(q["bid"].split(".")[1]) == 5
 
 
+def test_depth(client: TestClient) -> None:
+    body = client.get("/v1/markets/global/instruments/SBX/depth").json()
+    quote = client.get("/v1/markets/global/instruments/SBX/quote").json()["quote"]
+    d = body["depth"]
+    assert body["simulated"] is True
+    assert len(d["bids"]) == len(d["asks"]) == 10
+    # Level 0 is the touch: best bid and ask are the quote's own prices.
+    assert d["bids"][0]["price"] == quote["bid"]
+    assert d["asks"][0]["price"] == quote["ask"]
+    bids = [Decimal(x["price"]) for x in d["bids"]]
+    asks = [Decimal(x["price"]) for x in d["asks"]]
+    assert bids == sorted(bids, reverse=True) and asks == sorted(asks)
+    assert all(Decimal(x["size"]) > 0 for x in d["bids"] + d["asks"])
+    again = client.get("/v1/markets/global/instruments/SBX/depth").json()["depth"]
+    assert again == d  # same tick, same book
+
+
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
         ("/v1/markets/nope/instruments", 404, "unknown_market"),
         ("/v1/markets/global/instruments/NOPE/quote", 404, "unknown_symbol"),
+        ("/v1/markets/global/instruments/NOPE/depth", 404, "unknown_symbol"),
         ("/v1/markets/global/instruments/SBX/candles?tf=2m", 422, "unknown_timeframe"),
         ("/v1/markets/global/instruments/SBX/candles?limit=0", 422, "invalid_request"),
         ("/v1/markets/global/instruments/SBX/candles?limit=5000", 422, "invalid_request"),
