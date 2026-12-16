@@ -21,6 +21,8 @@
   #draw-toolbar { display:flex; }
   .chart-wrap { position:relative; flex:1; min-width:0; }
   #chart { position:absolute; inset:0; }
+  #trade-panel { display:flex; flex-direction:column; }
+  .chart-note { color:var(--muted); font-size:11px; align-self:center; }
   footer { padding:6px 14px; color:var(--muted); font-size:12px; background:var(--panel); display:flex; gap:18px; flex-wrap:wrap; }
 </style>
 </head>
@@ -36,6 +38,7 @@
     <div><span>Bid</span><b id="bid">-</b></div>
     <div><span>Ask</span><b id="ask">-</b></div>
     <div><span>Spread</span><b id="spread">-</b></div>
+    <span class="chart-note" title="Candles use the mid price between bid and ask. Buys fill at the ask, sells at the bid.">Chart: mid price</span>
   </div>
 </header>
 <div class="workspace">
@@ -44,6 +47,7 @@
     <div id="chart"></div>
   </div>
 </div>
+<div id="trade-panel"></div>
 <footer>
   <div id="status">Connecting…</div>
   <div id="simtime"></div>
@@ -59,6 +63,7 @@ import { createChartSeries } from "/static/chart-series.js";
 import { getChartType } from "/static/chart-types.js";
 import { addIndicators } from "/static/indicators/index.js";
 import { addDrawings } from "/static/drawings/index.js";
+import { addTrading } from "/static/trading/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, quoteSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{} };
@@ -78,7 +83,7 @@ const chart = LC.createChart($("chart"), {
 const tickSize = () => +(state.instruments[state.symbol]?.tick_size ?? 0.01);
 let view = null;
 const typePicker = addChartTypePicker($("ct-picker"), {
-  onChange: (type, options) => { view.setType(type, options); syncOrderFlow(); indicators.refresh(); drawings.refresh(); },
+  onChange: (type, options) => { view.setType(type, options); syncOrderFlow(); indicators.refresh(); drawings.refresh(); trading.refresh(); },
   getInfo: () => view?.info ?? "",
   tickSize,
 });
@@ -113,7 +118,26 @@ const drawings = addDrawings(chart, {
   getChartKind: () => getChartType(view.type)?.kind ?? "time",
   getInstrument: () => { const i = state.instruments[state.symbol]; return { tickSize: +(i?.tick_size ?? 0.01), precision: i?.precision ?? 2, trading: i?.trading }; },
   getSpread: () => state.spread ?? 0,
+  onPrepareOrder: (plan) => trading.prepareOrder(plan),
 });
+
+// Trading (order ticket, Buy/Sell on the chart, position and order lines, the panel underneath)
+// lives in static/trading/. It trades a VIRTUAL practice account on the server; every price,
+// balance and P&L comes from the server. Changing chart type, timeframe, indicators or drawings
+// never changes an order or a position.
+const trading = addTrading(chart, LC, {
+  wrap: document.querySelector(".chart-wrap"),
+  chartEl: $("chart"),
+  panelHost: $("trade-panel"),
+  getSeries: () => view.series,
+  getChartKind: () => getChartType(view.type)?.kind ?? "time",
+  getTimeframe: () => state.tf,
+  getMarket: () => state.market,
+  getSymbol: () => state.symbol,
+  send,
+});
+// Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators };
 
 async function getJSON(path) {
   let r;
@@ -174,6 +198,7 @@ function subscribe() {
     for (const [tf, e] of extraFlows) sendFlow(tf, e);
   });
   syncOrderFlow(true);
+  trading.refresh();
 }
 
 // Footprint, TPO and session volume profile also need the simulated order flow (buy/sell volume at
@@ -192,6 +217,7 @@ function syncOrderFlow(force = false) {
 
 function onMessage(ev) {
   const m = JSON.parse(ev.data);
+  if (trading.onMessage(m)) return;   // account updates have their own sequence checks
   if (m.id && m.seq !== undefined) {
     const prev = state.seq[m.id];
     if (prev !== undefined && m.seq !== prev + 1) { $("seqinfo").textContent = "Gap detected, resubscribing"; subscribe(); return; }
@@ -224,6 +250,7 @@ function onMessage(ev) {
     $("bid").textContent = q.bid; $("ask").textContent = q.ask; $("spread").textContent = q.spread;
     state.spread = +q.spread;
     view.setQuote(+q.bid, +q.ask);
+    trading.onQuote(q);
   } else if (m.type === "error") {
     $("status").textContent = "Server error: " + m.code + " " + m.message;
   }
@@ -234,7 +261,7 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
   // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; subscribe(); };
+  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.quoteSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; subscribe(); trading.onWsOpen(); };
   ws.onmessage = onMessage;
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; setTimeout(connect, 1500); };
 }

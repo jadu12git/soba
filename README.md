@@ -199,6 +199,7 @@ soba/
         state.js          applied indicators, panes, favorites, templates (saved in the browser)
         renderer.js, library-panel.js, settings-dialog.js, index.js   drawing and dialogs
       static/drawings/    the drawing toolbar on the left of the chart and everything you draw
+      static/trading/     order ticket, Buy/Sell bar, position lines and the bottom trading panel
         coords.js         time + price <-> screen pixels (drawings never store pixels)
         geometry.js       line, channel, measurement and magnet maths
         registry.js       the tool list and toolbar groups; tools-*.js define the tools

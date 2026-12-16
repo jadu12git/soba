@@ -11,17 +11,17 @@ It is built in **stages, one pull request per stage or pair of stages**.
 
 | Stage | What | Status |
 |---|---|---|
-| 1 | Financial foundation: instrument specs, accounts, ledger, bid/ask quotes, money rules, storage | **This PR** |
-| 2 | Core execution: order state machine, market/limit/stop, fills, netting positions, P&L | **This PR** |
-| 3 | Risk and protection: SL/TP (OCO), brackets, trailing stops, sizing, margin, liquidation | **This PR** (backend) |
-| 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel | Next PR |
+| 1 | Financial foundation: instrument specs, accounts, ledger, bid/ask quotes, money rules, storage | Done (PR 17) |
+| 2 | Core execution: order state machine, market/limit/stop, fills, netting positions, P&L | Done (PR 17) |
+| 3 | Risk and protection: SL/TP (OCO), brackets, trailing stops, sizing, margin, liquidation | Done (PR 17, backend) |
+| 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel, position management | **This PR** |
 | 5 | History screens, live account sync in the page, reset UI | After 4 |
 | 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review | After 5 (backend data is ready) |
 | 7 | Advanced execution: liquidity, partial fills, more commission models | Blocked, see "Not supported yet" |
 | 8 | Validation sweep: accessibility, responsive, final report | Last |
 
-Stages 1 to 3 are backend only: the page doesn't show trading yet. Everything is reachable
-through the REST API (`/docs` on a running server) and covered by tests.
+Stages 1 to 3 are the backend. Stage 4 puts trading on the demo page (see "Trading interface").
+Everything is also reachable through the REST API (`/docs` on a running server) and covered by tests.
 
 ## What existed before (inspected first)
 
@@ -243,6 +243,23 @@ send `Authorization: Bearer <token>`. Only a hash is stored. Trading routes are 
 "token":...}` returns a snapshot, then `account_event` messages (each with the account's gap-free
 `event.seq`) and coalesced `account` summaries. After a reconnect: subscribe again (the snapshot
 is the truth) and fetch `/events?after=<last seq>` for what happened meanwhile.
+
+## Trading interface (`backend/src/soba/static/trading/`)
+
+The page only shows what the server says. It never computes fills, balances or P&L itself.
+
+| File | Job |
+|---|---|
+| `model.js` | pure helpers: formatting, account state from snapshot + events (gap detection), chart lines, fill markers, table sort/filter, notification text |
+| `client.js` | REST client: guest token (renewed on 401), one account per market, idempotency keys, saved prefs (`soba.trading.v1`) |
+| `ticket.js` | order ticket: side, type, quantity or risk-based size, limit/stop, SL/TP, trailing, time in force; the estimates come from `/orders/preview` |
+| `chart-layer.js` | price lines for the position, SL, TP and pending orders; fill markers; drag a line to ask the server to move it (a rejected move snaps back with the reason) |
+| `panel.js` | bottom panel: account, positions, orders, trades, history, fills, ledger; resize, collapse, search, sort, CSV, close/half/break-even/protect/modify/cancel, close all, reset |
+| `index.js` | wires it into the page: quick Buy/Sell bar, opt-in one-click trading (with a warning), toasts, account WebSocket channel, resync on a sequence gap, Shift+B / Shift+S |
+
+The Long/Short Position drawing gets a **Prepare order** button: it fills the ticket (limit or
+stop depending on where the entry is versus the current price) and never sends on its own.
+Charts show the mid price; the ticket shows bid and ask, and fills happen there.
 
 ## Concurrency and integrity
 

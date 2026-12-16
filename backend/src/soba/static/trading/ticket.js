@@ -1,0 +1,210 @@
+// The order ticket: a panel on the right of the chart for building one order.
+//
+// Every estimate (fill price, margin, costs, loss at the stop, reward at the target, risk as a
+// share of equity) comes from the server's preview endpoint, the same code that will check the
+// real order. Nothing is worked out here, so the ticket and the broker can't disagree. The page
+// only asks again (debounced) whenever you change a field.
+
+import { fmtMoney, newKey } from "./model.js";
+
+const TYPES = [["market", "Market"], ["limit", "Limit"], ["stop", "Stop"], ["stop_limit", "Stop limit"]];
+const TIFS = [["gtc", "Good till cancelled"], ["gtd", "Good till (simulated) time"], ["ioc", "Immediate or cancel"], ["fok", "Fill or kill"]];
+
+export function createTicket(wrap, ctx) {
+  const el = document.createElement("section");
+  el.className = "trd-ticket";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", "Order ticket");
+  el.hidden = true;
+  el.innerHTML = `
+    <header><h2>Order ticket <small class="sym"></small></h2><button type="button" class="x" aria-label="Close order ticket">×</button></header>
+    <div class="quote" aria-live="off"><div><span>Bid</span><b class="bid">–</b></div><div><span>Spread</span><b class="spr">–</b></div><div><span>Ask</span><b class="ask">–</b></div></div>
+    <div class="sides" role="group" aria-label="Direction">
+      <button type="button" class="side sell" data-side="sell" aria-pressed="false">Sell</button>
+      <button type="button" class="side buy" data-side="buy" aria-pressed="true">Buy</button>
+    </div>
+    <form novalidate>
+      <label>Order type <select name="type">${TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+      <p class="guide" aria-live="polite"></p>
+      <label>Size by <select name="sizing">
+        <option value="qty">Quantity</option><option value="risk_amount">Money at risk ($)</option><option value="risk_percent">% of equity at risk</option>
+      </select></label>
+      <label class="qty">Quantity <span class="unit"></span><input name="quantity" inputmode="decimal" autocomplete="off"></label>
+      <label class="riskv" hidden>Risk <input name="risk" inputmode="decimal" autocomplete="off"></label>
+      <label class="limit" hidden>Limit price <input name="limit_price" inputmode="decimal" autocomplete="off"></label>
+      <label class="stop" hidden>Stop (trigger) price <input name="stop_price" inputmode="decimal" autocomplete="off"></label>
+      <fieldset><legend>Protection</legend>
+        <label>Stop loss <input name="stop_loss" inputmode="decimal" autocomplete="off" placeholder="none"></label>
+        <label>Take profit <input name="take_profit" inputmode="decimal" autocomplete="off" placeholder="none"></label>
+        <label>Trailing stop <select name="trail_mode"><option value="">Off</option><option value="ticks">Ticks</option><option value="price">Price distance</option><option value="percent">Percent</option></select></label>
+        <label class="trailv" hidden>Trailing distance <input name="trail_value" inputmode="decimal" autocomplete="off"></label>
+      </fieldset>
+      <label>Time in force <select name="tif">${TIFS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+      <label class="gtd" hidden>Expires after (simulated minutes) <input name="gtd_min" inputmode="numeric" value="60"></label>
+      <div class="est" aria-live="polite"></div>
+      <button type="submit" class="go buy">Buy</button>
+      <p class="result" role="status"></p>
+    </form>`;
+  wrap.appendChild(el);
+  for (const ev of ["pointerdown", "mousedown", "touchstart", "wheel", "keydown"]) el.addEventListener(ev, (e) => e.stopPropagation());
+
+  const f = el.querySelector("form");
+  const $ = (s) => el.querySelector(s);
+  let side = "buy", source = "ticket", timer = 0, inflight = false, previewSeq = 0, lastPreview = null, plan = null;
+
+  function show(sel, on) { const n = $(sel); if (n) n.hidden = !on; }
+  function setSide(s) {
+    side = s;
+    for (const b of el.querySelectorAll(".side")) b.setAttribute("aria-pressed", String(b.dataset.side === s));
+    $(".go").className = `go ${s}`;
+    schedule();
+  }
+  function layout() {
+    const t = f.type.value;
+    show(".limit", t === "limit" || t === "stop_limit");
+    show(".stop", t === "stop" || t === "stop_limit");
+    show(".qty", f.sizing.value === "qty");
+    show(".riskv", f.sizing.value !== "qty");
+    show(".trailv", !!f.trail_mode.value);
+    show(".gtd", f.tif.value === "gtd");
+    const g = ctx.learning() ? ctx.guide(t) : "";
+    $(".guide").textContent = g; $(".guide").hidden = !g;
+  }
+
+  function body() {
+    const v = (n) => (f[n].value ?? "").trim();
+    const b = { symbol: ctx.symbol(), side, type: f.type.value, tif: f.tif.value, source };
+    if (f.sizing.value === "qty") b.quantity = v("quantity");
+    else b.sizing = { mode: f.sizing.value, value: v("risk") };
+    if (f.type.value === "limit" || f.type.value === "stop_limit") b.limit_price = v("limit_price");
+    if (f.type.value === "stop" || f.type.value === "stop_limit") b.stop_price = v("stop_price");
+    if (v("stop_loss")) b.stop_loss = v("stop_loss");
+    if (v("take_profit")) b.take_profit = v("take_profit");
+    if (f.trail_mode.value && v("trail_value")) b.trailing = { mode: f.trail_mode.value, value: v("trail_value") };
+    if (f.tif.value === "gtd") b.expire_at = Math.round((ctx.simNow() ?? 0) + Math.max(1, +v("gtd_min") || 0) * 60000);
+    if (plan) b.plan = plan;
+    for (const k of Object.keys(b)) if (b[k] === "") delete b[k];
+    return b;
+  }
+
+  function schedule() {
+    layout();
+    clearTimeout(timer);
+    timer = setTimeout(preview, 250);
+  }
+
+  async function preview() {
+    if (el.hidden) return;
+    const aid = ctx.accountId();
+    const seq = ++previewSeq;
+    const est = $(".est");
+    if (!aid) { est.textContent = "Connecting your practice account…"; return; }
+    try {
+      const p = await ctx.client.preview(aid, body());
+      if (seq !== previewSeq) return;   // an older answer arriving late
+      lastPreview = p;
+      renderPreview(p);
+    } catch (e) {
+      if (seq !== previewSeq) return;
+      lastPreview = null;
+      est.innerHTML = `<p class="bad">${esc(e.message)}</p>`;
+      updateButton();
+    }
+  }
+
+  function renderPreview(p) {
+    const est = $(".est");
+    if (!p.valid) {
+      est.innerHTML = `<p class="bad"><b>Can't place this order:</b> ${esc(p.message)}</p>`;
+      updateButton();
+      return;
+    }
+    const row = (k, v) => (v === undefined || v === null ? "" : `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`);
+    est.innerHTML = `
+      <h3>Estimates <small>(the fill can differ)</small></h3>
+      <dl>
+        ${row(`Price (${p.price_basis})`, p.estimated_price)}
+        ${row("Quantity", `${p.quantity} ${p.quantity_unit}${p.quantity === "1" ? "" : "s"}`)}
+        ${row("Exposure", fmtMoney(p.notional))}
+        ${row("Margin needed", fmtMoney(p.margin_required))}
+        ${row("Commission (entry)", fmtMoney(p.commission_entry))}
+        ${row("Spread cost", fmtMoney(p.spread_cost))}
+        ${row("Loss at stop", p.loss_at_stop ? fmtMoney(p.loss_at_stop) : "no stop loss")}
+        ${row("Reward at target", p.reward_at_target ? fmtMoney(p.reward_at_target) : undefined)}
+        ${row("Reward : risk", p.risk_reward)}
+        ${row("Equity at risk", p.risk_pct_of_equity ? `${p.risk_pct_of_equity}%` : undefined)}
+        ${row("Free margin after", fmtMoney(p.free_margin_after))}
+      </dl>
+      ${p.warnings?.length ? `<ul class="warn">${p.warnings.map((w) => `<li>${esc(w.message)}</li>`).join("")}</ul>` : ""}`;
+    if (f.sizing.value !== "qty") $(".go").dataset.qty = p.quantity;
+    updateButton();
+  }
+
+  function updateButton() {
+    const go = $(".go");
+    const ok = lastPreview?.valid && !inflight;
+    go.disabled = !ok;
+    const qty = f.sizing.value === "qty" ? f.quantity.value : (lastPreview?.quantity ?? "?");
+    const t = TYPES.find(([v]) => v === f.type.value)?.[1].toLowerCase();
+    go.textContent = inflight ? "Sending…" : `${side === "buy" ? "Buy" : "Sell"} ${qty || "?"} ${ctx.symbol()} (${t})`;
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (inflight || !lastPreview?.valid) return;
+    const aid = ctx.accountId();
+    inflight = true; updateButton();
+    const key = newKey();   // one click = one order, even if the request is retried
+    try {
+      const r = await ctx.client.submit(aid, body(), key);
+      const o = r.order;
+      $(".result").textContent = o.status === "rejected" ? `Rejected: ${o.reject_message}` : `Sent. Order ${o.id} is ${o.status}; you'll see the fill when it happens.`;
+      $(".result").className = `result ${o.status === "rejected" ? "bad" : "ok"}`;
+      ctx.onSubmitted?.(r);
+    } catch (err) {
+      $(".result").textContent = err.message; $(".result").className = "result bad";
+    } finally {
+      inflight = false; plan = null; updateButton(); schedule();
+    }
+  }
+
+  f.addEventListener("input", schedule);
+  f.addEventListener("change", schedule);
+  f.addEventListener("submit", submit);
+  for (const b of el.querySelectorAll(".side")) b.onclick = () => setSide(b.dataset.side);
+  $(".x").onclick = () => close();
+  el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+
+  function open(pre = {}) {
+    const inst = ctx.instrument();
+    el.hidden = false;
+    $(".sym").textContent = `${ctx.symbol()} · simulated`;
+    $(".unit").textContent = inst?.quantity_unit ? `(${inst.quantity_unit}s, step ${inst.quantity_step})` : "";
+    if (pre.side) setSide(pre.side);
+    source = pre.source ?? "ticket";
+    plan = pre.plan ?? null;
+    f.type.value = pre.type ?? f.type.value ?? "market";
+    if (!f.quantity.value || pre.quantity) f.quantity.value = pre.quantity ?? inst?.min_quantity ?? "1";
+    for (const k of ["limit_price", "stop_price", "stop_loss", "take_profit"]) if (pre[k] !== undefined) f[k].value = pre[k] ?? "";
+    if (pre.sizing) { f.sizing.value = pre.sizing.mode; f.risk.value = pre.sizing.value; }
+    $(".result").textContent = pre.note ?? "";
+    $(".result").className = "result";
+    lastPreview = null;   // nothing can be sent until the server has checked this exact order
+    $(".est").textContent = "Checking with the server…";
+    updateButton();
+    schedule();
+    (pre.focus === false ? null : f.quantity)?.focus();
+  }
+  function close() { el.hidden = true; ctx.onClose?.(); }
+
+  return {
+    el, open, close,
+    get open_() { return !el.hidden; },
+    setQuote(q) { if (!q) return; $(".bid").textContent = q.bid; $(".ask").textContent = q.ask; $(".spr").textContent = q.spread; },
+    refresh() { if (!el.hidden) schedule(); },
+  };
+}
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}

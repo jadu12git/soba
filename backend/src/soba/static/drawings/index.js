@@ -28,6 +28,7 @@
 //     getChartKind: () => "time",                         // "price" (Renko, Line Break): drawings hide
 //     getInstrument: () => ({ tickSize: 0.1, precision: 1, trading: {...} }),   // trading = the server's spec
 //     getSpread: () => 1.2,                               // latest ask - bid (position cost estimates)
+//     onPrepareOrder: (plan) => {},                       // optional: "Prepare order" on Long/Short positions
 //   });
 //   drawings.setSnapshot(candles, forming);   // pass along the SAME candle messages the chart gets
 //   drawings.onCandle(candle, isFinal);
@@ -231,7 +232,17 @@ export function addDrawings(chart, opts) {
     // Closed candles only: the last one is still forming, so the review never sees it.
     getClosedCandles: () => candles.slice(0, -1),
   });
-  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id), showGuide: (type) => learningUi.showGuide(type, { force: true }) });
+  const prepareOrder = opts.onPrepareOrder
+    ? (d) => {
+        const plan = planFor(d, getApi());
+        opts.onPrepareOrder({
+          side: d.type === "longPosition" ? "long" : "short",
+          entry: d.anchors[0].p, stop: d.anchors[1]?.p, target: d.anchors[2]?.p,
+          qty: plan.qty, loss: plan.loss, valid: plan.valid,
+        });
+      }
+    : null;
+  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id), showGuide: (type) => learningUi.showGuide(type, { force: true }), prepareOrder });
 
   // Screen readers: say what got selected and what you can do with it (visually hidden).
   const sr = document.createElement("div");
