@@ -16,9 +16,9 @@ It is built in **stages, one pull request per stage or pair of stages**.
 | 3 | Risk and protection: SL/TP (OCO), brackets, trailing stops, sizing, margin, liquidation | Done (PR 17, backend) |
 | 4 | Trading interface: order ticket, Buy/Sell, chart lines and markers, bottom panel, position management | Done (PR 18) |
 | 5 | History screens, performance statistics, catching up after a reconnect, reset options | Done (PR 19) |
-| 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review, practice rules | **This PR** |
+| 6 | Learning Assist: order-type guide, pre-trade review, sizing UI, post-trade review, practice rules | Done (PR 20) |
 | 7 | Advanced execution: liquidity, partial fills, more commission models | Blocked, see "Not supported yet" |
-| 8 | Validation sweep: accessibility, responsive, final report | Last |
+| 8 | Validation sweep: randomised invariant test, accessibility, phone layout, final report | **This PR**: [REPORT.md](REPORT.md) |
 
 Stages 1 to 3 are the backend. Stage 4 puts trading on the demo page (see "Trading interface").
 Everything is also reachable through the REST API (`/docs` on a running server) and covered by tests.

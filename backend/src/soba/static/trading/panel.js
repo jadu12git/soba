@@ -44,7 +44,7 @@ export function createPanel(host, ctx) {
   el.className = "trd-panel";
   el.setAttribute("aria-label", "Trading panel (simulated account)");
   el.innerHTML = `
-    <div class="grip" role="separator" aria-orientation="horizontal" aria-label="Resize trading panel" tabindex="0"></div>
+    <div class="grip" role="separator" aria-orientation="horizontal" aria-label="Resize trading panel (arrow keys)" tabindex="0" aria-valuemin="120" aria-valuemax="${Math.round(window.innerHeight * 0.7)}" aria-valuenow="240"></div>
     <div class="bar">
       <div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}">${l}<span class="n"></span></button>`).join("")}</div>
       <div class="acct" aria-live="polite"></div>
@@ -67,6 +67,9 @@ export function createPanel(host, ctx) {
   function setHeight(h) {
     const px = Math.max(120, Math.min(window.innerHeight * 0.7, h));
     el.style.setProperty("--h", `${px}px`);
+    const grip = el.querySelector(".grip");
+    grip.setAttribute("aria-valuenow", String(Math.round(px)));
+    grip.setAttribute("aria-valuemax", String(Math.round(window.innerHeight * 0.7)));
     return px;
   }
   setHeight(prefs.panelHeight ?? 240);

@@ -55,7 +55,7 @@ const CSS = `
     padding:5px 9px; min-width:36px; }
   .tfp-quick:hover { background:rgba(255,255,255,.08); }
   .tfp-quick.recent { color:#a9b0bc; font-style:italic; }        /* recently used, not a favorite */
-  .tfp-quick[aria-pressed="true"] { background:var(--tfp-orange); color:#fff; font-style:normal; }
+  .tfp-quick[aria-pressed="true"] { background:var(--tfp-orange); color:#1b1b1b; font-style:normal; }
   .tfp-toggle { display:grid; place-items:center; width:28px; height:30px; border-radius:6px;
     background:transparent; border:1px solid transparent; color:#e6e8eb; padding:0; }
   .tfp-toggle:hover, .tfp-toggle[aria-expanded="true"] { background:rgba(255,255,255,.08); }
@@ -73,7 +73,7 @@ const CSS = `
   .tfp-edit { display:grid; place-items:center; width:30px; height:30px; border-radius:8px; padding:0;
     background:transparent; border:1px solid transparent; color:#5b6270; }
   .tfp-edit:hover { background:var(--tfp-orange-soft); color:var(--tfp-orange-dark); }
-  .tfp-edit[aria-pressed="true"] { background:var(--tfp-orange); color:#fff; }
+  .tfp-edit[aria-pressed="true"] { background:var(--tfp-orange); color:#1b1b1b; }
   .tfp-edit svg { width:16px; height:16px; }
   .tfp-search { width:100%; box-sizing:border-box; padding:8px 10px; border-radius:8px; font:inherit;
     border:1px solid #d9dce2; background:#fafafa; color:#1d1f24; outline:none; }
@@ -86,7 +86,7 @@ const CSS = `
   .tfp-item { position:relative; padding:8px 0; border-radius:8px; border:1px solid #e4e6eb;
     background:#f5f6f8; color:#1d1f24; }
   .tfp-item:hover { border-color:var(--tfp-orange); background:var(--tfp-orange-soft); }
-  .tfp-item.current { background:var(--tfp-orange); border-color:var(--tfp-orange); color:#fff; font-weight:600; }
+  .tfp-item.current { background:var(--tfp-orange); border-color:var(--tfp-orange); color:#1b1b1b; font-weight:600; }
   .tfp-item.match { box-shadow:0 0 0 2px var(--tfp-orange); }      /* what Enter will open */
   /* The star sits on the tile's top-right corner. Filled orange = favorite. Hollow stars only show
      on hover, keyboard focus, or in edit mode, so the list stays calm. */

@@ -419,14 +419,14 @@ export function addTrading(chart, LC, opts) {
 const CSS = `
 .trd-quick{position:absolute;top:8px;right:70px;z-index:6;display:flex;align-items:stretch;gap:4px;background:rgba(23,26,33,.92);border:1px solid #2e3442;border-radius:8px;padding:4px;font-variant-numeric:tabular-nums}
 .trd-quick .q{display:flex;flex-direction:column;align-items:center;min-width:78px;padding:3px 10px;border-radius:6px;border:1px solid transparent;color:#fff;cursor:pointer;font:inherit}
-.trd-quick .q span{font-size:10px;text-transform:uppercase;letter-spacing:.06em;opacity:.9}
+.trd-quick .q span{font-size:10px;text-transform:uppercase;letter-spacing:.06em}
 .trd-quick .q b{font-size:14px}
-.trd-quick .sell{background:#b23a37}.trd-quick .buy{background:#1f7f75}
+.trd-quick .sell{background:#b23a37}.trd-quick .buy{background:#1a7068}
 .trd-quick .q:focus-visible,.trd-ticket :focus-visible,.trd-panel :focus-visible{outline:2px solid #ff7a1a;outline-offset:1px}
 .trd-quick .mid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .trd-quick .qty{width:72px;text-align:center;background:#0f1115;color:#e6e8eb;border:1px solid #2e3442;border-radius:4px;padding:2px}
 .trd-quick .spr{color:#8b93a1;font-size:11px}
-.trd-quick .oc{display:flex;align-items:center;gap:4px;color:#8b93a1;font-size:11px;padding:0 4px;cursor:pointer}
+.trd-quick .oc{white-space:nowrap;display:flex;align-items:center;gap:4px;color:#8b93a1;font-size:11px;padding:0 4px;cursor:pointer}
 .trd-quick.busy .q{opacity:.6;pointer-events:none}
 .trd-ticket{position:absolute;top:60px;right:64px;bottom:8px;z-index:8;width:300px;overflow:auto;background:#171a21;border:1px solid #2e3442;border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13px}
 .trd-ticket header{display:flex;justify-content:space-between;align-items:center}
@@ -437,7 +437,7 @@ const CSS = `
 .trd-ticket .sides{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
 .trd-ticket .side{padding:8px;border-radius:6px;border:1px solid #2e3442;background:#222733;color:#e6e8eb;font-weight:600;cursor:pointer}
 .trd-ticket .side.sell[aria-pressed=true]{background:#b23a37;border-color:#b23a37}
-.trd-ticket .side.buy[aria-pressed=true]{background:#1f7f75;border-color:#1f7f75}
+.trd-ticket .side.buy[aria-pressed=true]{background:#1a7068;border-color:#1a7068}
 .trd-ticket form{display:flex;flex-direction:column;gap:6px}
 .trd-ticket label{display:flex;flex-direction:column;gap:2px;color:#c9ced6}
 .trd-ticket label .unit{color:#8b93a1;font-size:11px}
@@ -452,7 +452,7 @@ const CSS = `
 .trd-ticket .warn{margin:6px 0 0;padding-left:18px;color:#f5b942;font-size:12px}
 .trd-ticket .bad{color:#ff8a80;margin:0}.trd-ticket .ok{color:#8fd6c9}
 .trd-ticket .go{padding:9px;border-radius:6px;border:0;color:#fff;font-weight:700;cursor:pointer}
-.trd-ticket .go.buy{background:#1f7f75}.trd-ticket .go.sell{background:#b23a37}.trd-ticket .go:disabled{opacity:.5;cursor:not-allowed}
+.trd-ticket .go.buy{background:#1a7068}.trd-ticket .go.sell{background:#b23a37}.trd-ticket .go:disabled{opacity:.5;cursor:not-allowed}
 .trd-ticket .result{margin:0;font-size:12px;min-height:1em}
 .trd-toasts{position:absolute;right:64px;bottom:34px;z-index:9;display:flex;flex-direction:column;gap:6px;max-width:340px;pointer-events:none}
 .trd-toast{background:#222733;border:1px solid #2e3442;border-left:3px solid #ff7a1a;border-radius:6px;padding:6px 10px;font-size:12px;color:#e6e8eb}
