@@ -200,6 +200,8 @@ soba/
         layer.js          paints drawings inside the chart (a Lightweight Charts primitive)
         controller.js     clicks and drags -> drawings; selecting, moving, reshaping
         toolbar.js, context-toolbar.js, index.js   the toolbars and wiring
+        object-tree.js, favorites-bar.js, shortcuts-dialog.js   managing drawings, favorites, shortcuts
+        manage.js         layer order, groups, timeframe visibility and shortcut rules (no DOM, tested)
     tests/js/             JavaScript tests for static/ (run with node --test)
     tests/                pytest tests, one file per module
 ```

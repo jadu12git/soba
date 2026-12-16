@@ -1,11 +1,14 @@
-// Tool settings panel: opened with the gear on the context toolbar. A tool lists its fields with
-// `fields(d)` (see tools-fib.js and tools-position.js); this file turns them into inputs.
+// Drawing settings panel: opened with the gear on the context toolbar (or by double-clicking a
+// drawing in the Object Tree). Tabs: the tool's own Settings (a tool lists them with `fields(d)`,
+// see tools-fib.js and tools-position.js), Style (with named presets), Coordinates (exact time
+// and price of every point) and Visibility (which timeframes it shows on).
 //
 // Field types:
 //   number    { key, label, min, step }   step "tick" = the instrument's tick, "spec" = its quantity step
 //   select    { key, label, options: [[value, label], ...] }
 //   checkbox  { key, label }
 //   text      { key, label }                 a short line of text (labels)
+//   color, time (UTC text), presets, tfs      used by the Style / Coordinates / Visibility tabs
 //   levels    { key, label, presets }     Fibonacci level editor with presets
 //   info      { text }                    a sentence of explanation
 //   plan      {}                          the position plan breakdown (Long / Short)
@@ -18,6 +21,7 @@ import { planFor } from "./tools-position.js";
 import { fmtMoney, fmtQty } from "./risk.js";
 import { esc } from "./toolbar.js";
 import { roundToTick } from "./coords.js";
+import { TIMEFRAMES, visibleOn, sanitizeTfs, fmtUtc, parseUtc, pickStyle } from "./manage.js";
 
 const CSS = `
   .drw-set { position:absolute; z-index:8; width:320px; max-height:calc(100% - 20px); overflow:auto; padding:10px 12px;
@@ -41,6 +45,12 @@ const CSS = `
   .drw-set table { width:100%; border-collapse:collapse; }
   .drw-set td { padding:2px 0; } .drw-set td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
   .drw-set .warn { background:rgba(245,185,66,.14); border-left:3px solid #f5b942; padding:6px 8px; margin:6px 0; border-radius:4px; line-height:1.4; }
+  .drw-set .tabs { display:flex; gap:2px; margin:8px 0 6px; border-bottom:1px solid #2e3442; }
+  .drw-set .tabs button { padding:6px 8px; border:none; border-bottom:2px solid transparent; background:transparent; color:#8b93a1; font:inherit; cursor:pointer; }
+  .drw-set .tabs button[aria-selected="true"] { color:#ff7a1a; border-bottom-color:#ff7a1a; }
+  .drw-set .tfs { display:grid; grid-template-columns:repeat(4, 1fr); }
+  .drw-set input[type=color] { width:40px; height:26px; padding:0; border:1px solid #2e3442; border-radius:6px; background:none; }
+  .drw-set input[aria-invalid="true"] { border-color:#ef5350; }
   .drw-set .bad { background:rgba(239,83,80,.14); border-left-color:#ef5350; }
 `;
 
@@ -54,7 +64,7 @@ function setPath(obj, path, value) {
 }
 const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
-export function createSettingsPanel(wrap, { controller, store, prefs, getApi }) {
+export function createSettingsPanel(wrap, { controller, store, prefs, getApi, getTimeframe }) {
   if (!document.getElementById("drawings-set-css")) {
     const s = document.createElement("style"); s.id = "drawings-set-css"; s.textContent = CSS; document.head.appendChild(s);
   }
@@ -68,9 +78,10 @@ export function createSettingsPanel(wrap, { controller, store, prefs, getApi }) 
     if (had) wrap.querySelector(".drw-ctx button")?.focus();
   }
 
-  function open(id) {
+  function open(id, startTab = null) {
     close();
     openId = id;
+    tab = startTab;
     panel = document.createElement("div");
     panel.className = "drw-set";
     panel.setAttribute("role", "dialog");
@@ -82,29 +93,80 @@ export function createSettingsPanel(wrap, { controller, store, prefs, getApi }) 
     panel.querySelector("input, select, button")?.focus();
   }
 
+  // Tabs: the tool's own settings (if it has any), Style, Coordinates, Visibility.
+  let tab = null;
+  function tabsFor(tool) {
+    return [...(tool.fields ? [["settings", "Settings"]] : []), ["style", "Style"], ["coords", "Coordinates"], ["vis", "Visibility"]];
+  }
+
+  function fieldsFor(d, tool, api) {
+    const caps = tool.caps ?? {};
+    if (tab === "settings") return tool.fields(d);
+    if (tab === "style") {
+      const f = [];
+      if (!caps.noStyle && !caps.noColor) f.push({ key: "style.color", type: "color", label: "Color" });
+      if (!caps.noStyle && !caps.noLine && d.style.width !== undefined && d.type !== "text" && d.type !== "symbol") {
+        f.push({ key: "style.width", type: "select", label: "Line width", num: true, options: (caps.widths ?? [1, 2, 3, 4]).map((w) => [w, `${w} px`]) });
+        if (!caps.noDash) f.push({ key: "style.dash", type: "select", label: "Line style", options: [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]] });
+      }
+      if (caps.fill) {
+        f.push({ key: "style.fill", type: "checkbox", label: "Background fill" });
+        f.push({ key: "style.fillOpacity", type: "number", label: "Fill opacity (0 to 1)", min: 0, max: 1, step: 0.05 });
+      }
+      if (caps.fontSize) {
+        f.push({ key: "style.fontSize", type: "number", label: "Text size", min: 9, max: 48, step: 1 });
+        f.push({ key: "style.bold", type: "checkbox", label: "Bold" });
+      }
+      if (caps.size) f.push({ key: "style.size", type: "number", label: "Size", min: 12, max: 96, step: 4 });
+      f.push({ type: "presets" });
+      return f;
+    }
+    if (tab === "coords") {
+      if (tool.moveBy) return [{ type: "info", text: "This note is pinned to the screen, not to a time and price. Drag it to move it." }];
+      const f = [{ type: "info", text: "Times are simulated UTC, like the chart. Prices round to the instrument's tick." }];
+      d.anchors.forEach((a, i) => {
+        const n = d.anchors.length > 1 ? ` ${i + 1}` : "";
+        f.push({ key: `anchors.${i}.t`, type: "time", label: `Point${n} time` });
+        f.push({ key: `anchors.${i}.p`, type: "number", label: `Point${n} price`, step: "tick" });
+      });
+      return f;
+    }
+    return [{ type: "tfs" }, { key: "visible", type: "checkbox", label: "Visible", always: true }];
+  }
+
   let sig = "";
   function render() {
     if (!panel) return;
     const d = store.get(openId), tool = d && getTool(d.type);
-    if (!d || !tool?.fields) { close(); return; }
+    if (!d || !tool) { close(); return; }
     const api = getApi();
-    const fields = tool.fields(d);
+    const tabs = tabsFor(tool);
+    if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
+    const fields = fieldsFor(d, tool, api);
     // Same fields as last time: update the values in place, so the input you're typing in (or
     // tabbing to) keeps its focus. Only a different set of fields rebuilds the panel.
-    const nextSig = JSON.stringify([d.id, fields.map((f) => [f.type, f.key]), fields.some((f) => f.type === "levels") ? getPath(d, "settings.levels") : 0]);
+    const nextSig = JSON.stringify([d.id, tab, d.locked, fields.map((f) => [f.type, f.key]), fields.some((f) => f.type === "levels") ? getPath(d, "settings.levels") : 0,
+      tab === "style" ? Object.keys(prefs.get().stylePresets?.[d.type] ?? {}) : 0]);
     if (nextSig === sig) {
       for (const el of panel.querySelectorAll("[data-key]")) {
         if (el === document.activeElement || el.dataset.key.startsWith("lv")) continue;
         const v = getPath(d, el.dataset.key);
-        if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? "";
+        if (el.type === "checkbox") el.checked = el.dataset.tf ? visibleOn(d, el.dataset.tf) : !!v;
+        else el.value = el.dataset.fmt === "utc" ? fmtUtc(v) : v ?? "";
       }
       const old = panel.querySelector(".plan");
       if (old) old.replaceWith(planView(d, api));
       return;
     }
     sig = nextSig;
-    panel.innerHTML = `<div class="hd"><span>${esc(tool.name)} settings</span><button type="button" aria-label="Close">×</button></div>`;
+    panel.innerHTML = `<div class="hd"><span>${esc(tool.name)}</span><button type="button" aria-label="Close">×</button></div>` +
+      `<label class="f">Name <input type="text" maxlength="80" data-key="name" placeholder="${esc(tool.name)}" value="${esc(d.name ?? "")}"></label>` +
+      `<div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join("")}</div>`;
     panel.querySelector(".hd button").onclick = close;
+    const name = panel.querySelector('[data-key="name"]');
+    name.onchange = () => controller.updateIds([d.id], (x) => ({ ...x, name: name.value.trim().slice(0, 80) }), "Rename drawing", true);
+    for (const b of panel.querySelectorAll("[data-tab]")) b.onclick = () => { tab = b.dataset.tab; sig = ""; render(); panel.querySelector(`[data-tab="${tab}"]`)?.focus(); };
+    if (d.locked) { const w = document.createElement("div"); w.className = "warn"; w.textContent = "This drawing is locked. Unlock it (lock button on the bar above it) to change it."; panel.appendChild(w); }
     for (const f of fields) panel.appendChild(field(f, d, tool, api));
     // Sit at the top right of the chart, clear of the price scale.
     panel.style.right = "70px"; panel.style.top = "10px";
@@ -112,18 +174,21 @@ export function createSettingsPanel(wrap, { controller, store, prefs, getApi }) 
 
   function field(f, d, tool, api) {
     const box = document.createElement("div");
+    const set = (fn, label) => (f.always ? controller.updateIds([d.id], fn, label, true) : update(fn, label));
     if (f.type === "info") { box.className = "info"; box.textContent = f.text; return box; }
     if (f.type === "plan") return planView(d, api);
     if (f.type === "levels") return levelsEditor(f, d, tool);
+    if (f.type === "presets") return presetsRow(d);
+    if (f.type === "tfs") return tfsEditor(d);
     const val = getPath(d, f.key);
     if (f.type === "checkbox") {
       box.innerHTML = `<label class="c"><input type="checkbox" data-key="${esc(f.key)}" ${val ? "checked" : ""}> ${esc(f.label)}</label>`;
-      box.querySelector("input").onchange = (e) => update((x) => setPath(x, f.key, e.target.checked), f.label);
+      box.querySelector("input").onchange = (e) => set((x) => setPath(x, f.key, e.target.checked), f.label);
       return box;
     }
     if (f.type === "select") {
-      box.innerHTML = `<label class="f">${esc(f.label)} <select data-key="${esc(f.key)}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
-      box.querySelector("select").onchange = (e) => update((x) => setPath(x, f.key, e.target.value), f.label);
+      box.innerHTML = `<label class="f">${esc(f.label)} <select data-key="${esc(f.key)}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+      box.querySelector("select").onchange = (e) => update((x) => setPath(x, f.key, f.num ? +e.target.value : e.target.value), f.label);
       return box;
     }
     if (f.type === "text") {
@@ -132,19 +197,85 @@ export function createSettingsPanel(wrap, { controller, store, prefs, getApi }) 
       input.onchange = () => update((x) => setPath(x, f.key, input.value.slice(0, 80)), f.label);
       return box;
     }
+    if (f.type === "color") {
+      box.innerHTML = `<label class="f">${esc(f.label)} <input type="color" data-key="${esc(f.key)}" value="${esc(/^#[0-9a-f]{6}$/i.test(val ?? "") ? val : "#ff7a1a")}"></label>`;
+      box.querySelector("input").onchange = (e) => update((x) => setPath(x, f.key, e.target.value), "Change color");
+      return box;
+    }
+    if (f.type === "time") {
+      box.innerHTML = `<label class="f">${esc(f.label)} <input type="text" data-key="${esc(f.key)}" data-fmt="utc" value="${esc(fmtUtc(val))}" placeholder="YYYY-MM-DD HH:MM"></label>`;
+      const input = box.querySelector("input");
+      input.onchange = () => {
+        const t = parseUtc(input.value);
+        if (t === null) { input.setAttribute("aria-invalid", "true"); input.value = fmtUtc(val); return; }
+        input.removeAttribute("aria-invalid");
+        update((x) => setPath(x, f.key, t), "Move point");
+      };
+      return box;
+    }
     // number
     const step = f.step === "tick" ? api.tick : f.step === "spec" ? api.trading.qtyStep : f.step ?? "any";
-    box.innerHTML = `<label class="f">${esc(f.label)} <input type="number" data-key="${esc(f.key)}" value="${val ?? ""}" step="${step}" ${f.min !== undefined ? `min="${f.min}"` : ""}></label>`;
+    box.innerHTML = `<label class="f">${esc(f.label)} <input type="number" data-key="${esc(f.key)}" value="${val ?? ""}" step="${step}" ${f.min !== undefined ? `min="${f.min}"` : ""} ${f.max !== undefined ? `max="${f.max}"` : ""}></label>`;
     const input = box.querySelector("input");
     input.onchange = () => {
       let v = +input.value;
-      if (input.value === "" || !Number.isFinite(v) || (f.min !== undefined && v < f.min)) { input.setAttribute("aria-invalid", "true"); input.value = val ?? ""; return; }
+      if (input.value === "" || !Number.isFinite(v) || (f.min !== undefined && v < f.min) || (f.max !== undefined && v > f.max)) { input.setAttribute("aria-invalid", "true"); input.value = val ?? ""; return; }
+      input.removeAttribute("aria-invalid");
       if (f.step === "tick") v = roundToTick(v, api.tick);
       update((x) => setPath(x, f.key, v), f.label);
     };
     return box;
   }
 
+  // Timeframe checkboxes: which timeframes this drawing shows on.
+  function tfsEditor(d) {
+    const box = document.createElement("div");
+    box.innerHTML = `<h5>Show on timeframes</h5><div class="tfs">${TIMEFRAMES.map((t) => `<label class="c"><input type="checkbox" data-key="tfs" data-tf="${t}" ${visibleOn(d, t) ? "checked" : ""}> ${t}</label>`).join("")}</div>` +
+      `<div class="row"><button type="button" class="btn all">All</button><button type="button" class="btn only">Only this timeframe</button></div>` +
+      `<p class="info">A drawing hidden on this timeframe disappears from the chart until you switch to one it shows on. The Object Tree still lists it.</p>`;
+    const save = (tfs) => controller.updateIds([d.id], (x) => ({ ...x, tfs: sanitizeTfs(tfs) }), "Change timeframes", true);
+    for (const cb of box.querySelectorAll("[data-tf]")) {
+      cb.onchange = () => save([...box.querySelectorAll("[data-tf]")].filter((x) => x.checked).map((x) => x.dataset.tf));
+    }
+    box.querySelector(".all").onclick = () => save(null);
+    box.querySelector(".only").onclick = () => { const tf = getTimeframe?.(); if (tf) save([tf]); };
+    return box;
+  }
+
+  // Named styles for this tool: apply one, or save the current look under a name.
+  function presetsRow(d) {
+    const box = document.createElement("div");
+    const mine = prefs.get().stylePresets?.[d.type] ?? {};
+    box.innerHTML = `<h5>Style presets</h5><div class="row">` +
+      `<select aria-label="Apply a style preset"><option value="">Apply preset…</option>${Object.keys(mine).map((k) => `<option>${esc(k)}</option>`).join("")}</select>` +
+      `<button type="button" class="btn save">Save as preset</button>${Object.keys(mine).length ? '<button type="button" class="btn del">Delete preset…</button>' : ""}</div>`;
+    const sel = box.querySelector("select");
+    sel.onchange = () => { const s = mine[sel.value]; if (s) update((x) => ({ ...x, style: { ...x.style, ...s } }), `Apply style ${sel.value}`); };
+    const row = box.querySelector(".row");
+    box.querySelector(".save").onclick = () => {
+      row.innerHTML = `<input type="text" maxlength="40" placeholder="Preset name" aria-label="Preset name"><button type="button" class="btn">Save</button>`;
+      const name = row.querySelector("input");
+      name.focus();
+      const go = () => {
+        const n = name.value.trim();
+        if (!n) return;
+        const all = prefs.get().stylePresets ?? {};
+        prefs.set({ stylePresets: { ...all, [d.type]: { ...(all[d.type] ?? {}), [n]: pickStyle(store.get(d.id)?.style) } } });
+        sig = ""; render();
+      };
+      row.querySelector("button").onclick = go;
+      name.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    };
+    box.querySelector(".del")?.addEventListener("click", () => {
+      const n = sel.value;
+      if (!n) { sel.focus(); sel.setAttribute("aria-invalid", "true"); return; }
+      const all = prefs.get().stylePresets ?? {};
+      const rest = { ...(all[d.type] ?? {}) }; delete rest[n];
+      prefs.set({ stylePresets: { ...all, [d.type]: rest } });
+      sig = ""; render();
+    });
+    return box;
+  }
   function levelsEditor(f, d, tool) {
     const box = document.createElement("div");
     const levels = getPath(d, f.key) ?? [];

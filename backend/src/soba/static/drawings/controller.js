@@ -21,6 +21,7 @@ import { getTool } from "./registry.js";
 import { timeToLogical, logicalToTime, roundToTick } from "./coords.js";
 import { magnetPrice, simplifyPath } from "./geometry.js";
 import { newId, SCHEMA } from "./store.js";
+import { visibleOn } from "./manage.js";
 
 const DRAG_PX = 4;            // a press that moves less than this is a click, not a drag
 const ANCHOR_SNAP_PX = 8;     // magnet also snaps to other drawings' anchors this close
@@ -28,7 +29,7 @@ const WEAK_MAGNET_PX = 14;    // weak magnet: snap only when this close to open/
 const MAX_FREEHAND = 1500;    // points kept per brush stroke (storage allows 2000 anchors)
 const FREEHAND_STEP_PX = 2;   // a new brush point every 2 px of pointer movement
 
-export function createController({ chart, layer, coords, store, history, prefs, getScope, getBars, getTick, isEnabled, onState }) {
+export function createController({ chart, layer, coords, store, history, prefs, getScope, getBars, getTick, isEnabled, onState, getTimeframe = () => null }) {
   const el = chart.chartElement();
   let tool = prefs.get().cursor;          // active tool id
   let pending = null;                     // { type, anchors, settings } while placing
@@ -42,7 +43,8 @@ export function createController({ chart, layer, coords, store, history, prefs, 
   let hoverCursor = "";
 
   const scope = () => getScope();
-  const drawings = () => (scope() ? store.inScope(scope()) : []);
+  // Drawings on this chart: this scope, and shown on this timeframe (see "Visibility" in settings).
+  const drawings = () => (scope() ? store.inScope(scope()).filter((d) => visibleOn(d, getTimeframe())) : []);
   const isCursor = (id) => getTool(id)?.kind === "cursor";
   const P = () => prefs.get();
 
@@ -120,7 +122,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
       anchors: anchors.map((a) => ({ t: a.t, p: a.p })),
       style: { ...t.style, ...saved, ...(settings.__style ?? {}) },
       settings: { ...t.settings, ...Object.fromEntries(Object.entries(settings).filter(([k]) => k !== "__style")) },
-      name: "", visible: true, locked: false, z: store.maxZ(sc) + 1, group: null, created: now, modified: now,
+      name: "", visible: true, locked: false, z: store.maxZ(sc) + 1, group: null, tfs: null, created: now, modified: now,
       ...extra,
     };
   }
@@ -394,8 +396,10 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     const hit = P().hideAll ? null : layer.hitTest(p.x, p.y, e.pointerType === "touch" ? 12 : 6);
     if (hit) {
       take(e);
-      if (e.shiftKey || e.metaKey || e.ctrlKey) select([hit.d.id], true);
-      else if (!selected.has(hit.d.id)) select([hit.d.id]);
+      // A drawing in a group selects the whole group (Object Tree), so it moves together.
+      const ids = hit.d.group && !hit.handle ? drawings().filter((d) => d.group === hit.d.group).map((d) => d.id) : [hit.d.id];
+      if (e.shiftKey || e.metaKey || e.ctrlKey) select(ids, true);
+      else if (!selected.has(hit.d.id)) select(ids);
       startDrag(hit, p, e);
       return;
     }
@@ -516,6 +520,17 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     },
     get transient() { return transient; },
     removeSelected() { return remove([...selected].filter((id) => editable(store.get(id))), selected.size > 1 ? "Delete drawings" : "Delete drawing"); },
+    /**
+     * Change any drawings by id (Object Tree). Locked ones are skipped unless `evenLocked`
+     * (showing, hiding, locking and renaming work on locked drawings too). One undo step.
+     */
+    updateIds(ids, fn, label, evenLocked = false) {
+      const ok = ids.filter((id) => store.get(id) && (evenLocked || editable(store.get(id))));
+      if (!ok.length) return 0;
+      history.run(label, ok, () => { for (const id of ok) store.put({ ...fn(structuredClone(store.get(id))), modified: Date.now() }); });
+      changed();
+      return ok.length;
+    },
     /** Change the selected drawings (fn gets a copy and returns the new version). One undo step. */
     updateSelected(fn, label = "Change style") {
       const ids = [...selected].filter((id) => store.get(id) && (editable(store.get(id)) || label === "Unlock"));
@@ -535,7 +550,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
         const t = coords.xToTime(q.x + 20), p = coords.yToPrice(q.y + 20);
         return { t: t ?? a.t, p: p === null ? a.p : roundToTick(p, getTick()) };
       };
-      const copies = src.map((d, i) => ({ ...structuredClone(d), id: newId(), anchors: d.anchors.map(shift), locked: false, z: store.maxZ(scope()) + 1 + i, created: Date.now(), modified: Date.now() }));
+      const copies = src.map((d, i) => ({ ...structuredClone(d), id: newId(), anchors: d.anchors.map(shift), locked: false, group: null, z: store.maxZ(scope()) + 1 + i, created: Date.now(), modified: Date.now() }));
       history.run(copies.length > 1 ? "Duplicate drawings" : "Duplicate drawing", [], () => { for (const c of copies) store.put(c); return copies.map((c) => c.id); });
       selected = new Set(copies.map((c) => c.id));
       changed();

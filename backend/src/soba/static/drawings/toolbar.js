@@ -49,6 +49,14 @@ const CSS = `
     background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
   .drw-item:hover, .drw-item:focus-visible { background:rgba(255,255,255,.07); outline:none; }
   .drw-item.on { color:#ff7a1a; }
+  .drw-row { display:flex; align-items:center; gap:2px; }
+  .drw-row .drw-item { flex:1; min-width:0; }
+  .drw-favbtn { flex:none; width:26px; height:26px; display:grid; place-items:center; border:none; border-radius:6px; background:transparent; color:#4b5260; cursor:pointer; padding:0; }
+  .drw-favbtn svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; }
+  .drw-row:hover .drw-favbtn { color:#8b93a1; }
+  .drw-favbtn:hover, .drw-favbtn:focus-visible { color:#ff7a1a !important; outline:none; background:rgba(255,255,255,.07); }
+  .drw-favbtn.on { color:#ff7a1a !important; }
+  .drw-favbtn.on svg { fill:currentColor; }
   .drw-item svg { width:24px; height:24px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
   .drw-item .k { margin-left:auto; color:#8b93a1; font-size:11px; }
   .drw-item .d { display:block; color:#8b93a1; font-size:11px; }
@@ -71,6 +79,7 @@ const CSS = `
   @media (prefers-reduced-motion: reduce) { .drw-more { transition:none; } }
 `;
 
+const STAR = '<path d="M14 4l2.9 6.2 6.6.7-5 4.5 1.4 6.6L14 18.6 8.1 22l1.4-6.6-5-4.5 6.6-.7z"/>';
 const svg = (inner) => `<svg viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
 const CARET = '<svg viewBox="0 0 8 8" aria-hidden="true"><path d="M8 0v8H0z"/></svg>';
 export const MGMT_ICONS = {
@@ -80,6 +89,8 @@ export const MGMT_ICONS = {
   unlock: '<rect x="7" y="13" width="14" height="10" rx="2"/><path d="M10 13V9.5a4 4 0 0 1 7.8-1.2"/>',
   eye: '<path d="M3 14s4-7 11-7 11 7 11 7-4 7-11 7S3 14 3 14z"/><circle cx="14" cy="14" r="3"/>',
   eyeOff: '<path d="M3 14s4-7 11-7 11 7 11 7-4 7-11 7S3 14 3 14z"/><circle cx="14" cy="14" r="3"/><path d="M5 23 23 5"/>',
+  tree: '<path d="M5 6h4M5 14h4M5 22h4M12 6h11M15 14h8M15 22h8M7 6v16"/>',
+  keys: '<rect x="3" y="8" width="22" height="13" rx="2"/><path d="M7 12h1M11 12h1M15 12h1M19 12h1M7 16h1M10 17h8M20 16h1"/>',
   trash: '<path d="M6 8h16M11.5 8V5.5h5V8M8 8l1 15h10l1-15M12 12v7M16 12v7"/>',
 };
 
@@ -90,7 +101,7 @@ function addStylesOnce() {
   document.head.appendChild(s);
 }
 
-export function createToolbar(container, { controller, prefs, onRemove, counts, getSymbolChoice, setSymbolChoice }) {
+export function createToolbar(container, { controller, prefs, onRemove, counts, getSymbolChoice, setSymbolChoice, shortcutOf = (id) => getTool(id)?.shortcut, onObjectTree, onShortcuts, isTreeOpen = () => false }) {
   addStylesOnce();
   const bar = document.createElement("nav");
   bar.className = "drw-bar";
@@ -149,7 +160,7 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
 
   function menuKeys(e) {
     // Up/Down moves between items, Escape closes and returns focus to the toolbar button.
-    const items = [...menu.querySelectorAll(".drw-item, .drw-sym, input, .drw-confirm button")];
+    const items = [...menu.querySelectorAll(".drw-item, .drw-favbtn, .drw-sym, input, .drw-confirm button")];
     const i = items.indexOf(document.activeElement);
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); const o = menuOwner; closeMenu(); o?.querySelector(".drw-btn")?.focus(); }
     else if (e.key === "ArrowDown" || (e.key === "ArrowRight" && document.activeElement?.classList.contains("drw-sym"))) { e.preventDefault(); items[Math.min(items.length - 1, i + 1)]?.focus(); }
@@ -218,10 +229,28 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
           section = t.section;
           const h = document.createElement("h5"); h.textContent = section; m.appendChild(h);
         }
-        m.appendChild(item(svg(t.icon), t.name, {
-          keys: shortcutLabel(t.shortcut), desc: t.help ?? "", on: controller.tool === t.id,
+        const row = document.createElement("div");
+        row.className = "drw-row";
+        row.appendChild(item(svg(t.icon), t.name, {
+          keys: shortcutLabel(shortcutOf(t.id)), desc: t.help ?? "", on: controller.tool === t.id,
           onClick: () => { closeMenu(); controller.setTool(t.id); },
         }));
+        // The star adds the tool to the favorites bar (or takes it off).
+        const fav = prefs.get().favorites.includes(t.id);
+        const star = document.createElement("button");
+        star.type = "button"; star.className = `drw-favbtn${fav ? " on" : ""}`;
+        star.setAttribute("aria-pressed", String(fav));
+        star.setAttribute("aria-label", fav ? `Remove ${t.name} from favorites` : `Add ${t.name} to favorites`);
+        star.innerHTML = svg(STAR);
+        star.onclick = () => {
+          const f = prefs.get().favorites;
+          const on = !f.includes(t.id);
+          prefs.set({ favorites: on ? [...f, t.id].slice(0, 24) : f.filter((x) => x !== t.id), ...(on ? { favoritesBar: true } : {}) });
+          star.classList.toggle("on", on); star.setAttribute("aria-pressed", String(on));
+          star.setAttribute("aria-label", on ? `Remove ${t.name} from favorites` : `Add ${t.name} to favorites`);
+        };
+        row.appendChild(star);
+        m.appendChild(row);
       }
       m.addEventListener("keydown", menuKeys);
     });
@@ -302,6 +331,8 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
   const lock = mgmtButton("lock", () => prefs.set({ lockAll: !prefs.get().lockAll }));
   const hide = mgmtButton("hide", () => prefs.set({ hideAll: !prefs.get().hideAll }));
   const remove = mgmtButton("remove", (wrap) => openRemove(wrap), (wrap) => openRemove(wrap));
+  const tree = mgmtButton("tree", () => onObjectTree?.());
+  const keys = mgmtButton("keys", () => onShortcuts?.());
 
   function openRemove(wrap) {
     const c = counts();
@@ -343,6 +374,8 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
   bar.appendChild(document.createElement("hr"));
   for (const el of [magnet, sticky, lock, hide]) bar.appendChild(el);
   bar.appendChild(document.createElement("hr"));
+  bar.appendChild(tree);
+  bar.appendChild(keys);
   bar.appendChild(remove);
 
   /** Redraw icons and on/off states (after any tool or preference change). */
@@ -364,7 +397,7 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
       }
       main.innerHTML = icon;
       main.dataset.tip = name;
-      main.dataset.keys = shortcutLabel(getTool(id)?.shortcut);
+      main.dataset.keys = shortcutLabel(shortcutOf(id));
       main.setAttribute("aria-label", name);
       const active = controller.tool === id;
       main.classList.toggle("on", active);
@@ -380,6 +413,8 @@ export function createToolbar(container, { controller, prefs, onRemove, counts, 
     set(lock, p.lockAll, p.lockAll ? MGMT_ICONS.lock : MGMT_ICONS.unlock, p.lockAll ? "All drawings locked" : "Lock all drawings");
     set(hide, p.hideAll, p.hideAll ? MGMT_ICONS.eyeOff : MGMT_ICONS.eye, p.hideAll ? "Show all drawings" : "Hide all drawings");
     set(remove, false, MGMT_ICONS.trash, "Remove drawings");
+    set(tree, isTreeOpen(), MGMT_ICONS.tree, "Object Tree: every drawing on this chart");
+    set(keys, false, MGMT_ICONS.keys, "Keyboard shortcuts (?)");
   }
   refresh();
 

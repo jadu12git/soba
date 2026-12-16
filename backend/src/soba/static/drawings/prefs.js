@@ -10,7 +10,12 @@
 //   symbol       the symbol the Symbols tool stamps
 //   practiceBalance, practiceRisk, riskLimit   starting values for new Long / Short positions
 //   fibPresets   your saved Fibonacci level sets: { retracement: { name: [levels] }, extension: {...} }
+//   favorites    tool ids on the favorites bar; favoritesBar: show that bar
+//   shortcuts    your own tool shortcuts: { toolId: { code, alt, shift } | null (none) }
+//   stylePresets named styles per tool: { toolType: { name: style } }
 // Every value is checked when loaded, so a damaged or old entry falls back to the default.
+
+import { sanitizeShortcuts, sanitizeStylePresets } from "./manage.js";
 
 export const PREFS_KEY = "soba.drawingPrefs.v1";
 
@@ -18,6 +23,7 @@ export const DEFAULT_PREFS = {
   cursor: "cursor.cross", lastInGroup: {}, recent: [], magnet: "off", sticky: false, lockAll: false, hideAll: false,
   styles: {}, symbol: "arrowUp",
   practiceBalance: 10000, practiceRisk: 1, riskLimit: 2, fibPresets: { retracement: {}, extension: {} },
+  favorites: [], favoritesBar: true, shortcuts: {}, stylePresets: {},
 };
 
 export function sanitizePrefs(raw, isTool = () => true) {
@@ -46,6 +52,10 @@ export function sanitizePrefs(raw, isTool = () => true) {
         .filter(([k, v]) => k.length <= 40 && Array.isArray(v) && v.every((x) => typeof x === "number" && Number.isFinite(x))).slice(0, 30)) };
     }
   }
+  if (Array.isArray(r.favorites)) out.favorites = [...new Set(r.favorites.filter((v) => typeof v === "string" && isTool(v)))].slice(0, 24);
+  out.favoritesBar = r.favoritesBar !== false;
+  out.shortcuts = sanitizeShortcuts(r.shortcuts, isTool);
+  out.stylePresets = sanitizeStylePresets(r.stylePresets, isTool);
   return out;
 }
 
