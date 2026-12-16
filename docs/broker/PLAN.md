@@ -260,6 +260,16 @@ The page only shows what the server says. It never computes fills, balances or P
 | `coach.js` | Learning Assist: pre-trade review, post-trade review, trade journal, practice risk rules form |
 | `index.js` | wires it into the page: quick Buy/Sell bar, opt-in one-click trading (with a warning), toasts, account WebSocket channel, resync on a sequence gap, Shift+B / Shift+S |
 
+**Chart orders.** While the order ticket is open, its entry (for limit and stop orders), stop
+loss and take profit are drawn as dotted lines on the chart. Drag them to set the prices; nothing
+is sent until you press the ticket's button. The SL line shows the money you'd lose (and the % of
+equity), the TP line the money you'd make (and the reward:risk), both from the server's preview of
+that exact order, after commissions. Buy/Sell on the chart opens the ticket with a starting SL and
+TP to drag (stop at max(20 spreads, 0.3%), target at twice that; pref `chartBrackets`), and "Set
+SL/TP on chart" in the ticket does the same. Once you hold a position, its SL/TP lines show
+`pnl_at_stop_loss` / `pnl_at_take_profit` from the server: the result of closing the whole
+position there, after the exit commission.
+
 History tabs show the current account period by default. After a reset, the period box lets you
 open an earlier one (read only). Clicking an order number opens its detail. Reset asks for a new
 starting balance and leverage. When the page reconnects, or notices a gap in event numbers, it

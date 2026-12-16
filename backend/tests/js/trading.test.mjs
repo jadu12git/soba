@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fmtMoney, fmtSigned, pnlTone, snapPrice, fmtDuration, describeOrder, emptyAccount, applySnapshot, noteEvent,
-  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath,
+  tradingLines, lineAt, dragRequest, fillMarkers, sortRows, filterRows, eventMessage, catchUp, periodLabel, curvePath, draftLines, defaultBracket,
 } from "../../src/soba/static/trading/model.js";
 import { performanceHtml, orderDetailHtml } from "../../src/soba/static/trading/history.js";
 import { createClient, loadSaved } from "../../src/soba/static/trading/client.js";
@@ -218,4 +218,38 @@ test("client.reload picks up settings another tab saved", () => {
   assert.equal(b.prefs.notify, true);
   b.reload();
   assert.equal(b.prefs.notify, false);
+});
+
+test("stop loss and take profit lines show the server's result at that price", () => {
+  const st = {
+    positions: [{ ...STATE.positions[0], pnl_at_stop_loss: "-208.00", pnl_at_take_profit: "592.00" }],
+    orders: STATE.orders,
+  };
+  const lines = tradingLines(st, "SBX");
+  assert.equal(lines.find((l) => l.kind === "stop_loss").label, "Stop loss 2 · -$208.00");
+  assert.equal(lines.find((l) => l.kind === "take_profit").label, "Take profit 2 · +$592.00");
+});
+
+test("chart order: draft lines carry the server's $ at stop and target", () => {
+  const draft = { side: "buy", type: "limit", quantity: "2", entryField: "limit_price", entry: "4790.0", stop_loss: "4780.0", take_profit: "4810.0" };
+  const waiting = draftLines(draft, null);
+  assert.deepEqual(waiting.map((l) => [l.kind, l.price, l.field, l.label]), [
+    ["draft_entry", 4790, "limit_price", "Buy limit 2 (not sent)"],
+    ["draft_sl", 4780, "stop_loss", "SL …"],
+    ["draft_tp", 4810, "take_profit", "TP …"],
+  ]);
+  const p = { valid: true, quantity: "2", loss_at_stop: "204.00", risk_pct_of_equity: "2.04", reward_at_target: "396.00", risk_reward: "1.94" };
+  const lines = draftLines(draft, p);
+  assert.equal(lines[1].label, "SL -$204.00 · 2.04%");
+  assert.equal(lines[2].label, "TP +$396.00 · 1.94R");
+  // market order: no entry line; empty SL/TP: no line
+  assert.deepEqual(draftLines({ ...draft, type: "market", entryField: null, entry: "", take_profit: "" }, p).map((l) => l.kind), ["draft_sl"]);
+  assert.deepEqual(draftLines(null, p), []);
+  assert.deepEqual(dragRequest(lines[1], "4781.0"), { kind: "draft", field: "stop_loss", price: "4781.0" });
+});
+
+test("a chart order starts with a stop at max(20 spreads, 0.3%) and a target at twice that", () => {
+  assert.deepEqual(defaultBracket("buy", "4800.0", { tick: "0.1", precision: 1, spread: "0.2" }), { stop_loss: "4785.6", take_profit: "4828.8" });
+  assert.deepEqual(defaultBracket("sell", "100.00", { tick: "0.01", precision: 2, spread: "0.05" }), { stop_loss: "101.00", take_profit: "98.00" });
+  assert.equal(defaultBracket("buy", null, { tick: "0.1", precision: 1 }), null);
 });

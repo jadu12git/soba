@@ -13,6 +13,7 @@ export const DEFAULT_PREFS = {
   notify: true,             // trade notifications
   showLines: true,          // positions and orders on the chart
   showMarkers: true,        // fill markers on the chart
+  chartBrackets: true,      // Buy/Sell on the chart opens the ticket with SL/TP lines to drag
   panelHeight: 240,
   panelCollapsed: false,
   panelTab: "positions",

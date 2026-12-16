@@ -544,3 +544,21 @@ def test_trailing_setting_on_a_pending_entry_does_not_move_its_trigger(
     assert orders[stop["id"]]["stop_price"] == "4810.0"  # still waiting at its own trigger
     assert orders[stop["id"]]["status"] == "pending"
     assert orders[limit["id"]]["status"] == "pending"
+
+
+def test_positions_show_the_result_at_their_stop_loss_and_take_profit() -> None:
+    # What the chart prints on the SL and TP lines: close the whole position at that price,
+    # minus the exit commission (SBX: 10 per point, commission 2.00 per contract).
+    s = Sim()
+    aid = s.account()
+    s.tick("SBX", "4800.0", "4800.2")
+    s.order(aid, symbol="SBX", side="buy", type="market", quantity=2)
+    s.tick("SBX", "4800.0", "4800.2")  # long 2 @ 4800.2
+    pos = s.position(aid, "SBX")
+    assert pos is not None
+    assert pos["pnl_at_stop_loss"] is None and pos["pnl_at_take_profit"] is None
+    s.protect(aid, pos["id"], stop_loss="4790.0", take_profit="4830.0")
+    pos = s.position(aid, "SBX")
+    assert pos is not None
+    assert pos["pnl_at_stop_loss"] == "-208.00"  # (4790.0 - 4800.2) x 2 x 10 - 4.00
+    assert pos["pnl_at_take_profit"] == "592.00"  # (4830.0 - 4800.2) x 2 x 10 - 4.00

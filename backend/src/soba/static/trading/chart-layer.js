@@ -4,14 +4,21 @@
 // A drag only shows a PREVIEW. When you let go, the change goes to the server; the line keeps its
 // new place only if the server accepts it. If it says no, the line jumps back and the reason is
 // shown. Drawings are a separate system: deleting a drawing can never touch an order.
+//
+// Chart orders: while the order ticket is open, its entry, stop loss and take profit are drawn as
+// dotted "draft" lines. Dragging one changes the ticket (nothing is sent); the SL line shows the
+// money you'd lose and the TP line the money you'd make, as estimated by the server's preview.
 
-import { tradingLines, lineAt, dragRequest, fillMarkers, snapPrice, fmtPrice } from "./model.js";
+import { tradingLines, draftLines, lineAt, dragRequest, fillMarkers, snapPrice, fmtPrice } from "./model.js";
 
 const COLORS = {
   position: { profit: "#26a69a", loss: "#ef5350", flat: "#c9ced6" },
   stop_loss: "#ef5350",
   take_profit: "#26a69a",
   pending: "#ff7a1a",   // Soba orange: your working orders
+  draft_entry: "#ff7a1a",
+  draft_sl: "#ef5350",
+  draft_tp: "#26a69a",
 };
 
 export function createChartLayer(chart, LC, ctx) {
@@ -31,18 +38,27 @@ export function createChartLayer(chart, LC, ctx) {
 
   function lineStyle(l) {
     if (l.kind === "position") return { color: COLORS.position[l.tone] ?? COLORS.position.flat, lineStyle: LC.LineStyle.Solid, lineWidth: 2 };
+    if (l.kind.startsWith("draft_")) return { color: COLORS[l.kind], lineStyle: LC.LineStyle.SparseDotted, lineWidth: 2 };
     return { color: COLORS[l.kind], lineStyle: l.kind === "pending" ? LC.LineStyle.Dashed : LC.LineStyle.LargeDashed, lineWidth: l.draggable ? 2 : 1 };
   }
 
   function render() {
     attach();
     if (!series) return;
-    const want = ctx.prefs().showLines && ctx.getChartKind() === "time" ? tradingLines(ctx.state(), ctx.symbol()) : [];
+    const onTime = ctx.getChartKind() === "time";
+    const want = [
+      ...(ctx.prefs().showLines && onTime ? tradingLines(ctx.state(), ctx.symbol()) : []),
+      ...(onTime ? draftLines(ctx.draft?.(), ctx.draftPreview?.()) : []),
+    ];
     lines = want;
     const keep = new Set();
     for (const l of want) {
       keep.add(l.key);
-      if (drag?.line.key === l.key) continue;   // don't fight the user's drag
+      if (drag?.line.key === l.key) {
+        // don't fight the user's drag; a draft line still gets its new $ amount while you drag
+        if (l.kind.startsWith("draft_")) handles.get(l.key)?.line.applyOptions({ title: l.label });
+        continue;
+      }
       const opts = { price: l.price, title: l.label, axisLabelVisible: true, ...lineStyle(l) };
       const h = handles.get(l.key);
       if (h) h.line.applyOptions(opts);
@@ -84,6 +100,12 @@ export function createChartLayer(chart, LC, ctx) {
     const snapped = snapPrice(p, +inst.tick_size, inst.precision);
     if (snapped === null) return;
     drag.price = +snapped;
+    if (drag.line.kind.startsWith("draft_")) {
+      // Live: the ticket gets the price and asks the server again; the $ label follows.
+      handles.get(drag.line.key)?.line.applyOptions({ price: drag.price });
+      if (snapped !== drag.sent) { drag.sent = snapped; ctx.onDraftDrag?.(drag.line.field, snapped); }
+      return;
+    }
     handles.get(drag.line.key)?.line.applyOptions({ price: drag.price, title: `${drag.line.label} → ${snapped} (release to send)` });
   }
   async function onUp(e) {
@@ -96,6 +118,7 @@ export function createChartLayer(chart, LC, ctx) {
     const inst = ctx.instrument();
     if (d.price === d.start) { drag = null; render(); return; }
     const req = dragRequest(d.line, fmtPrice(d.price, inst.precision));
+    if (req?.kind === "draft") { ctx.onDraftDrag?.(req.field, req.price); drag = null; render(); return; }
     handles.get(d.line.key)?.line.applyOptions({ title: `${d.line.label} → ${fmtPrice(d.price, inst.precision)} (waiting for the server)` });
     try {
       await ctx.onDragRequest(req);

@@ -6,7 +6,7 @@
 // only asks again (debounced) whenever you change a field.
 
 import { preTradeChecks, preTradeHtml } from "./coach.js";
-import { fmtMoney, newKey } from "./model.js";
+import { fmtMoney, newKey, defaultBracket } from "./model.js";
 
 const TYPES = [["market", "Market"], ["limit", "Limit"], ["stop", "Stop"], ["stop_limit", "Stop limit"]];
 const TIFS = [["gtc", "Good till cancelled"], ["gtd", "Good till (simulated) time"], ["ioc", "Immediate or cancel"], ["fok", "Fill or kill"]];
@@ -34,7 +34,7 @@ export function createTicket(wrap, ctx) {
       <label class="riskv" hidden>Risk <input name="risk" inputmode="decimal" autocomplete="off"></label>
       <label class="limit" hidden>Limit price <input name="limit_price" inputmode="decimal" autocomplete="off"></label>
       <label class="stop" hidden>Stop (trigger) price <input name="stop_price" inputmode="decimal" autocomplete="off"></label>
-      <fieldset><legend>Protection</legend>
+      <fieldset><legend>Protection <button type="button" class="onchart" title="Put a stop loss and a take profit on the chart, then drag them">Set SL/TP on chart</button></legend>
         <label>Stop loss <input name="stop_loss" inputmode="decimal" autocomplete="off" placeholder="none"></label>
         <label>Take profit <input name="take_profit" inputmode="decimal" autocomplete="off" placeholder="none"></label>
         <label>Trailing stop <select name="trail_mode"><option value="">Off</option><option value="ticks">Ticks</option><option value="price">Price distance</option><option value="percent">Percent</option></select></label>
@@ -92,6 +92,7 @@ export function createTicket(wrap, ctx) {
 
   function schedule() {
     layout();
+    ctx.onChange?.();
     clearTimeout(timer);
     timer = setTimeout(preview, 250);
   }
@@ -107,6 +108,7 @@ export function createTicket(wrap, ctx) {
       if (seq !== previewSeq) return;   // an older answer arriving late
       lastPreview = p;
       renderPreview(p);
+      ctx.onChange?.();   // the chart redraws the draft lines with the server's $ amounts
     } catch (e) {
       if (seq !== previewSeq) return;
       lastPreview = null;
@@ -203,18 +205,57 @@ export function createTicket(wrap, ctx) {
     $(".result").textContent = pre.note ?? "";
     $(".result").className = "result";
     lastPreview = null;   // nothing can be sent until the server has checked this exact order
+    if (pre.bracket) setOnChart(false);   // chart order: start with SL/TP lines to drag
     $(".est").textContent = "Checking with the server…";
     updateButton();
     schedule();
     (pre.focus === false ? null : f.quantity)?.focus();
   }
-  function close() { el.hidden = true; ctx.onClose?.(); }
+  function close() { el.hidden = true; lastPreview = null; ctx.onClose?.(); ctx.onChange?.(); }
+
+  // ---- chart orders: the draft's entry / SL / TP as lines you can drag ----------------------------
+  function entryField() {
+    const t = f.type.value;
+    return t === "limit" ? "limit_price" : t === "stop" || t === "stop_limit" ? "stop_price" : null;
+  }
+  /** Where the order would enter: its limit/stop price, or the current ask/bid for a market order. */
+  function entryPrice() {
+    const fld = entryField();
+    if (fld && f[fld].value.trim()) return f[fld].value.trim();
+    const q = ctx.quote?.();
+    return q ? (side === "buy" ? q.ask : q.bid) : null;
+  }
+  function setOnChart(force = false) {
+    const inst = ctx.instrument(), q = ctx.quote?.();
+    if (!inst || (!force && (f.stop_loss.value || f.take_profit.value))) return;
+    const br = defaultBracket(side, entryPrice(), { tick: inst.tick_size, precision: inst.precision, spread: q ? +q.ask - +q.bid : 0 });
+    if (!br) return;
+    if (!f.stop_loss.value || force) f.stop_loss.value = br.stop_loss;
+    if (!f.take_profit.value || force) f.take_profit.value = br.take_profit;
+    schedule();
+  }
+  $(".onchart").onclick = () => setOnChart(true);
 
   return {
     el, open, close,
     get open_() { return !el.hidden; },
     setQuote(q) { if (!q) return; $(".bid").textContent = q.bid; $(".ask").textContent = q.ask; $(".spr").textContent = q.spread; },
     refresh() { if (!el.hidden) schedule(); },
+    /** The order being prepared, for the chart's draft lines (null when the ticket is closed). */
+    draft() {
+      if (el.hidden) return null;
+      const fld = entryField();
+      return { side, type: f.type.value, quantity: f.sizing.value === "qty" ? f.quantity.value.trim() : null, entryField: fld,
+        entry: fld ? f[fld].value.trim() : "", stop_loss: f.stop_loss.value.trim(), take_profit: f.take_profit.value.trim() };
+    },
+    get preview() { return lastPreview; },
+    /** A draft line was dragged on the chart: put the price in the ticket and re-check it. */
+    setField(name, value) {
+      if (el.hidden || !f[name]) return;
+      f[name].value = value;
+      if (name === "stop_loss" && f.trail_mode.value) { /* a dragged stop is a fixed stop */ f.trail_mode.value = ""; }
+      schedule();
+    },
   };
 }
 
