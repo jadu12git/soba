@@ -45,6 +45,9 @@ class Settings:
     cors_origins: tuple[str, ...] = field(default_factory=tuple)
     # Brokerage database (SQLite file). ":memory:" keeps nothing between runs (tests).
     broker_db: str = ":memory:"
+    # Which instruments the markets run (symbols). Empty = every instrument in the catalog.
+    # Fewer instruments start faster (each one generates its own pre-roll history).
+    instruments: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -72,6 +75,11 @@ class Settings:
             engine_interval_ms=_int("SOBA_ENGINE_INTERVAL_MS", 50),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             broker_db=os.environ.get("SOBA_BROKER_DB", "data/soba-broker.db"),
+            instruments=tuple(
+                s.strip().upper()
+                for s in os.environ.get("SOBA_INSTRUMENTS", "").split(",")
+                if s.strip()
+            ),
         )
 
 
