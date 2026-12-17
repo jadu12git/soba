@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections import deque
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -107,6 +108,11 @@ class MarketRuntime:
         # Simulated order flow (buy/sell volume per price level), kept per 1m minute for as
         # long as 1m candles are kept.
         self._books = {s.symbol: OrderFlowBook(config.history_limit) for s in config.instruments}
+        # The spread at every whole simulated minute (in ticks), for "is the spread wider than
+        # usual?" in Market Watch. Kept as long as 1m candles are.
+        self._spreads: dict[str, deque[int]] = {
+            s.symbol: deque(maxlen=config.history_limit) for s in config.instruments
+        }
         self._sim_now = config.genesis_ms
         self._task: asyncio.Task[None] | None = None
         self._tick_listeners: list[TickListener] = []
@@ -141,6 +147,10 @@ class MarketRuntime:
 
     def last_tick(self, symbol: str) -> Tick | None:
         return self._aggs[symbol].last_tick
+
+    def spread_samples(self, symbol: str) -> list[int]:
+        """Spreads (ticks) sampled at each whole simulated minute so far, oldest first."""
+        return list(self._spreads[symbol])
 
     def closed_candles(
         self, symbol: str, tf: Timeframe, limit: int, before: int | None = None
@@ -208,8 +218,11 @@ class MarketRuntime:
             total += len(ticks)
             agg = self._aggs[symbol]
             book = self._books[symbol]
+            spreads = self._spreads[symbol]
             for tick in ticks:
                 book.ingest(tick)
+                if tick.t % 60_000 == 0:
+                    spreads.append(tick.ask - tick.bid)
                 closed = agg.ingest(tick)
                 if publish and closed:
                     for tf, c in closed:

@@ -34,13 +34,15 @@ from soba.market.runtime import (
     candle_topic,
     quote_topic,
 )
-from soba.streaming.hub import Hub, Mailbox, Topic
+from soba.market.summary import summarize
+from soba.streaming.hub import Hub, KeyedMailbox, Mailbox, Topic
 from soba.streaming.protocol import (
     Ping,
     SubscribeAccount,
     SubscribeCandles,
     SubscribeOrderFlow,
     SubscribeQuotes,
+    SubscribeWatch,
     Unsubscribe,
     candle_json,
     footprint_json,
@@ -65,6 +67,11 @@ class _Subscription:
     runtime: MarketRuntime | None = None
     symbol: str = ""
     row: int = 0
+    # Market Watch subscriptions only: every quote topic, the summary period, and the simulated
+    # minute of the last summary sent per symbol.
+    topics: tuple[Topic, ...] = ()
+    period: str = ""
+    minute: dict[str, int] | None = None
 
 
 def _dumps(obj: dict[str, Any]) -> str:
@@ -143,6 +150,7 @@ class StreamConnection:
         | SubscribeQuotes
         | SubscribeOrderFlow
         | SubscribeAccount
+        | SubscribeWatch
         | Unsubscribe
         | Ping,
     ) -> None:
@@ -157,6 +165,8 @@ class StreamConnection:
             self._send_control({"type": "unsubscribed", "id": msg.id})
         elif isinstance(msg, SubscribeAccount):
             self._subscribe_account(msg)
+        elif isinstance(msg, SubscribeWatch):
+            self._subscribe_watch(msg)
         else:
             self._subscribe(msg)
 
@@ -196,6 +206,63 @@ class StreamConnection:
         self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
         self._send_control(
             {"type": "snapshot", "id": msg.id, "seq": 0, "channel": "account", **snap}
+        )
+
+    def _subscribe_watch(self, msg: SubscribeWatch) -> None:
+        """Market Watch: one subscription, many instruments, one message per flush."""
+        if msg.id in self.subs:
+            self._error(msg.id, "duplicate_id", "subscription id already in use")
+            return
+        if len(self.subs) >= self.settings.max_subscriptions:
+            self._error(msg.id, "too_many_subscriptions", "subscription limit reached")
+            return
+        runtime = self.registry.get(msg.market)
+        if runtime is None:
+            self._error(msg.id, "unknown_market", f"no market {msg.market}")
+            return
+        symbols = list(dict.fromkeys(msg.symbols))
+        unknown = [s for s in symbols if s not in runtime.specs]
+        if unknown:
+            self._error(msg.id, "unknown_symbol", f"no instrument {unknown[0]} in {msg.market}")
+            return
+        mailbox = KeyedMailbox(self.wake.set, self.settings.max_pending_finals)
+        topics = tuple(quote_topic(runtime.market_id, s) for s in symbols)
+        for topic in topics:
+            self.hub.subscribe(topic, mailbox)
+        minute: dict[str, int] = {}
+        summaries = []
+        for sym in symbols:
+            summary = summarize(runtime, sym, msg.period)
+            if summary is not None:
+                summaries.append(summary.to_json(runtime.specs[sym].price_format))
+                minute[sym] = summary.t // 60_000
+        sub = _Subscription(
+            msg.id,
+            runtime.market_id,
+            topics[0],
+            mailbox,
+            PriceFormat(Decimal("1"), 1, 0),
+            runtime=runtime,
+            topics=topics,
+            period=msg.period,
+            minute=minute,
+        )
+        self.subs[msg.id] = sub
+        self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
+        self._send_control(
+            {
+                "type": "snapshot",
+                "id": msg.id,
+                "seq": 0,
+                "channel": "watch",
+                "market": runtime.market_id,
+                "status": "paused" if runtime.clock.paused else "running",
+                "speed": runtime.clock.speed,
+                "sim_now": runtime.sim_now_ms,
+                "period": msg.period,
+                "reference": "mid",
+                "summaries": summaries,
+            }
         )
 
     def _subscribe(self, msg: SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow) -> None:
@@ -323,6 +390,12 @@ class StreamConnection:
                 if sub.mailbox.overflowed:
                     await self.ws.close(code=CLOSE_SLOW_CONSUMER, reason="slow consumer")
                     return
+                if sub.minute is not None:
+                    items = sub.mailbox.drain()
+                    if items and self.subs.get(sub.id) is sub:
+                        sub.seq += 1
+                        await send(_dumps(self._format_watch(sub, items)))
+                    continue
                 for item in sub.mailbox.drain():
                     if self.subs.get(sub.id) is not sub:
                         break
@@ -332,6 +405,36 @@ class StreamConnection:
                     sub.seq += 1
                     await send(_dumps(payload))
             await asyncio.sleep(coalesce)
+
+    @staticmethod
+    def _format_watch(sub: _Subscription, items: list[Any]) -> dict[str, Any]:
+        """One Market Watch message: the latest quote of each changed symbol, plus a fresh
+        summary for symbols that entered a new simulated minute (reference prices, range and
+        volatility only change that often)."""
+        rt = sub.runtime
+        assert rt is not None and sub.minute is not None
+        quotes = []
+        summaries = []
+        for item in items:
+            if not isinstance(item, QuoteUpdate):
+                continue
+            spec = rt.specs[item.symbol]
+            quotes.append({"symbol": item.symbol, **quote_json(item.tick, spec.price_format)})
+            m = item.tick.t // 60_000
+            if sub.minute.get(item.symbol) != m:
+                summary = summarize(rt, item.symbol, sub.period)
+                if summary is not None:
+                    summaries.append(summary.to_json(spec.price_format))
+                    sub.minute[item.symbol] = m
+        return {
+            "type": "watch",
+            "id": sub.id,
+            "seq": sub.seq,
+            "status": "paused" if rt.clock.paused else "running",
+            "sim_now": rt.sim_now_ms,
+            "quotes": quotes,
+            "summaries": summaries,
+        }
 
     @staticmethod
     def _format(sub: _Subscription, item: Any) -> dict[str, Any] | None:
@@ -370,7 +473,8 @@ class StreamConnection:
 
     # ------------------------------------------------------------- cleanup
     def _hub_unsubscribe(self, sub: _Subscription) -> None:
-        self.hub.unsubscribe(sub.topic, sub.mailbox)
+        for topic in sub.topics or (sub.topic,):
+            self.hub.unsubscribe(topic, sub.mailbox)
 
     def _unsubscribe_all(self) -> None:
         for sub in self.subs.values():
