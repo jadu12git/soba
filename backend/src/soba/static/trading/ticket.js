@@ -43,6 +43,7 @@ export function createTicket(wrap, ctx) {
       </fieldset>
       <label>Time in force <select name="tif">${TIFS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
       <label class="gtd" hidden>Expires after (simulated minutes) <input name="gtd_min" inputmode="numeric" value="60"></label>
+      <div class="jplan" hidden><button type="button" class="planbtn" title="Write down why, where you're wrong and how much you risk, before you send it (optional)">Plan this trade</button> <span class="plan-status" aria-live="polite"></span></div>
       <div class="est" aria-live="polite"></div>
       <button type="submit" class="go buy">Buy</button>
       <p class="result" role="status"></p>
@@ -174,6 +175,8 @@ export function createTicket(wrap, ctx) {
       updateButton();
       return;
     }
+    // The journal's pre-trade checklist, when you turned it on (it only blocks if you asked it to).
+    if (ctx.beforeSubmit && !(await ctx.beforeSubmit(body()))) return;
     const aid = ctx.accountId();
     inflight = true; updateButton();
     const key = newKey();   // one click = one order, even if the request is retried
@@ -191,7 +194,7 @@ export function createTicket(wrap, ctx) {
     } catch (err) {
       $(".result").textContent = err.message; $(".result").className = "result bad";
     } finally {
-      inflight = false; plan = null;
+      inflight = false; plan = null; showPlan();
       if (sent) { sent = false; close(); } else { updateButton(); schedule(); }
     }
   }
@@ -218,6 +221,7 @@ export function createTicket(wrap, ctx) {
     if (pre.side) setSide(pre.side);
     source = pre.source ?? "ticket";
     plan = pre.plan ?? null;
+    showPlan();
     f.type.value = pre.type ?? f.type.value ?? "market";
     if (!f.quantity.value || pre.quantity) f.quantity.value = pre.quantity ?? inst?.min_quantity ?? "1";
     for (const k of ["limit_price", "stop_price", "stop_loss", "take_profit"]) if (pre[k] !== undefined) f[k].value = pre[k] ?? "";
@@ -255,6 +259,27 @@ export function createTicket(wrap, ctx) {
     schedule();
   }
   $(".onchart").onclick = () => setOnChart(true);
+
+  // ---- the journal's pre-trade plan (optional) ---------------------------------------------------
+  function showPlan() {
+    const has = !!ctx.planTrade;
+    $(".jplan").hidden = !has;
+    if (!has) return;
+    $(".planbtn").textContent = plan?.journal_plan_id ? "Edit plan" : "Plan this trade";
+    $(".plan-status").textContent = plan?.journal_plan_id ? "✓ Plan attached: it's saved with the order." : "";
+  }
+  $(".planbtn").onclick = async () => {
+    const b = body();
+    const est = lastPreview?.valid ? lastPreview : null;
+    const r = await ctx.planTrade?.({
+      symbol: b.symbol, side: b.side, quantity: b.quantity ?? est?.quantity ?? "",
+      entry: b.limit_price ?? b.stop_price ?? est?.estimated_price ?? "",
+      stop_loss: b.stop_loss ?? "", take_profit: b.take_profit ?? "",
+      max_risk: est?.loss_at_stop ?? "", reward_risk: est?.risk_reward ?? "",
+      plan_id: plan?.journal_plan_id ?? null,
+    });
+    if (r?.id) { plan = { ...(plan ?? {}), journal_plan_id: r.id }; showPlan(); }
+  };
   /**
    * The entry line was dragged to `price`: pick the order type that waits for that price (limit
    * or stop; market at the current price) and move the SL / TP along with it, so the risk and
@@ -306,6 +331,8 @@ export function createTicket(wrap, ctx) {
         stop_loss: f.stop_loss.value.trim(), take_profit: f.take_profit.value.trim() };
     },
     get preview() { return lastPreview; },
+    /** The journal plan attached to the order being prepared (null if none). */
+    get planId() { return plan?.journal_plan_id ?? null; },
     /** The Buy / Sell badge on the chart: the same as pressing the ticket's button. */
     submitNow() {
       if (el.hidden) return;

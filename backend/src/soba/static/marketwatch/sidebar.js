@@ -26,8 +26,11 @@ export function clampWidth(w, viewport = 1400) {
 export function loadSidebarPrefs(storage = globalThis.localStorage) {
   try {
     const raw = JSON.parse(storage?.getItem(KEY) ?? "{}");
-    return { open: raw.open === true, module: typeof raw.module === "string" ? raw.module : null, width: clampWidth(raw.width ?? DEFAULT_W, 1e9) };
-  } catch { return { open: false, module: null, width: DEFAULT_W }; }
+    // Each module keeps its own width (the journal likes to be wider than Market Watch).
+    const widths = {};
+    if (raw.widths && typeof raw.widths === "object") for (const [k, v] of Object.entries(raw.widths)) widths[k] = clampWidth(v, 1e9);
+    return { open: raw.open === true, module: typeof raw.module === "string" ? raw.module : null, width: clampWidth(raw.width ?? DEFAULT_W, 1e9), widths };
+  } catch { return { open: false, module: null, width: DEFAULT_W, widths: {} }; }
 }
 
 const CSS = `
@@ -78,6 +81,7 @@ export function createSidebar(host, { storage = globalThis.localStorage, onResiz
 
   function applyWidth() {
     prefs.width = clampWidth(prefs.width, window.innerWidth);
+    if (prefs.module) prefs.widths[prefs.module] = prefs.width;
     host.style.setProperty("--rsb-w", prefs.width + "px");
     grip.setAttribute("aria-valuenow", String(prefs.width));
     grip.setAttribute("aria-valuemin", String(MIN_W));
@@ -97,6 +101,11 @@ export function createSidebar(host, { storage = globalThis.localStorage, onResiz
       if (mid !== id && x.visible) { x.visible = false; x.onHide?.(); }
     }
     if (!m.mounted) { m.mounted = true; m.mount(m.el); }
+    if (prefs.module !== id) {
+      prefs.module = id;
+      prefs.width = prefs.widths[id] ?? m.width ?? prefs.width;
+      applyWidth(); onResize?.();
+    }
     host.classList.add("open");
     panel.setAttribute("aria-label", m.label);
     prefs.open = true; prefs.module = id; save();
@@ -154,7 +163,7 @@ export function createSidebar(host, { storage = globalThis.localStorage, onResiz
 
   return {
     /**
-     * Add a module: { id, label, icon (svg markup), shortcut (text for the tooltip),
+     * Add a module: { id, label, icon (svg markup), shortcut (text for the tooltip), width (default),
      * mount(el) once on first open, onShow(), onHide() }.
      * Only register modules that work: the rail never shows placeholder buttons.
      */

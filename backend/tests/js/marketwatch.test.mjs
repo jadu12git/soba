@@ -326,6 +326,9 @@ test("sidebar width is clamped and always leaves the chart room", () => {
   assert.equal(clampWidth(500, 800), 440);    // 800 - 360 for the chart
   assert.equal(clampWidth(500, 500), MIN_W);
   const mem = new Map([["soba.sidebar.v1", '{"open":true,"module":"watch","width":9999}']]);
-  assert.deepEqual(loadSidebarPrefs({ getItem: (k) => mem.get(k) ?? null }), { open: true, module: "watch", width: MAX_W });
-  assert.deepEqual(loadSidebarPrefs({ getItem: () => "not json" }), { open: false, module: null, width: 330 });
+  assert.deepEqual(loadSidebarPrefs({ getItem: (k) => mem.get(k) ?? null }), { open: true, module: "watch", width: MAX_W, widths: {} });
+  assert.deepEqual(loadSidebarPrefs({ getItem: () => "not json" }), { open: false, module: null, width: 330, widths: {} });
+  // each module remembers its own width (the journal is wider than Market Watch)
+  const per = new Map([["soba.sidebar.v1", '{"open":true,"module":"journal","width":400,"widths":{"watch":300,"journal":9999}}']]);
+  assert.deepEqual(loadSidebarPrefs({ getItem: (k) => per.get(k) ?? null }).widths, { watch: 300, journal: MAX_W });
 });

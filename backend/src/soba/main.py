@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from soba import __version__
 from soba.api import broker as broker_api
+from soba.api import journal as journal_api
 from soba.api import markets, problems
 from soba.api import watchlists as watchlists_api
 from soba.broker.auth import Identity, RateLimiter
@@ -22,6 +23,7 @@ from soba.broker.market_adapter import RuntimeMarket
 from soba.broker.service import Broker
 from soba.broker.store import Store
 from soba.config import Settings
+from soba.journal.service import Journal
 from soba.market.candles import Timeframe
 from soba.market.clock import SimClock, wall_ms
 from soba.market.instruments import DEFAULT_INSTRUMENTS, InstrumentSpec
@@ -99,6 +101,10 @@ def create_app(
     broker = Broker(store, [RuntimeMarket(rt) for rt in registry], hub, wall)
     for rt in registry:
         rt.add_tick_listener(broker.on_ticks)
+    # The journal listens to the broker (after each commit) and writes only journal tables.
+    journal = Journal(store, broker, registry, wall)
+    broker.add_listener(journal.on_broker_events)
+    journal.sync_all()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -121,6 +127,7 @@ def create_app(
     app.state.hub = hub
     app.state.broker = broker
     app.state.watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
+    app.state.journal = journal
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
@@ -134,6 +141,7 @@ def create_app(
     app.include_router(markets.router)
     app.include_router(broker_api.router)
     app.include_router(watchlists_api.router)
+    app.include_router(journal_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

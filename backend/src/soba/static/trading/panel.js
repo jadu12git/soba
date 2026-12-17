@@ -181,7 +181,7 @@ export function createPanel(host, ctx) {
       body.innerHTML = table("orders", st.orders, (o) => `${o.role === "entry" ? `<button data-act="modify" data-id="${o.id}">Modify…</button>` : ""}<button data-act="cancel" data-id="${o.id}">Cancel</button>`);
     } else if (tab === "trades" && remote.trades) {
       const j = ctx.journal();
-      body.innerHTML = table("trades", remote.trades, (t) => `<button data-review="${esc(t.id)}">${j[t.id] ? "Review ✓" : "Review"}</button>`);
+      body.innerHTML = table("trades", remote.trades, (t) => `<button data-review="${esc(t.id)}">${j[t.id] || j[t.position_id] ? "Review ✓" : "Review"}</button>`);
     } else if (tab === "performance") {
       body.innerHTML = performanceHtml(remote.performance);
     } else {

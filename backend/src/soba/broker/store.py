@@ -44,7 +44,8 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 3  # 2: executions unique per (order, quote, price level); 3: watchlists
+SCHEMA_VERSION = 4  # 2: executions unique per (order, quote, price level); 3: watchlists;
+# 4: trading journal (journal_* tables; see soba/journal/service.py)
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -303,6 +304,194 @@ CREATE TABLE IF NOT EXISTS market_prefs (
   updated_at INTEGER NOT NULL
 );
 
+-- Trading journal (version 4). Journal tables only ever REFERENCE brokerage records (by
+-- position, order and account id); they hold the user's own words and choices, never prices,
+-- quantities or money. Nothing in them can change a balance or a trade.
+CREATE INDEX IF NOT EXISTS trades_position ON trades(position_id);
+CREATE INDEX IF NOT EXISTS events_position ON events(account_id, position_id);
+CREATE INDEX IF NOT EXISTS events_order ON events(account_id, order_id);
+
+CREATE TABLE IF NOT EXISTS journal_entries (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  -- one entry per closed position: a duplicated "position closed" event can't make two
+  position_id TEXT NOT NULL UNIQUE REFERENCES positions(id),
+  symbol TEXT NOT NULL,
+  closed_at INTEGER NOT NULL,       -- server wall ms of the final close (practice time)
+  closed_sim INTEGER NOT NULL,      -- simulated ms of the final close (market time)
+  status TEXT NOT NULL DEFAULT 'not_reviewed'
+    CHECK (status IN ('not_reviewed', 'draft', 'in_progress', 'reviewed')),
+  setup_id TEXT,
+  plan_id TEXT,
+  review TEXT NOT NULL DEFAULT '{}',   -- the last saved review (user's words)
+  draft TEXT,                          -- autosaved answers not yet saved as the review
+  search TEXT NOT NULL DEFAULT '',     -- lower-case text of the review, for search
+  reviewed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_entries_user ON journal_entries(user_id, account_id, closed_at);
+CREATE INDEX IF NOT EXISTS journal_entries_status ON journal_entries(user_id, status);
+
+CREATE TABLE IF NOT EXISTS journal_revisions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL,                  -- review | plan | setup | objective
+  ref_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_revisions_ref ON journal_revisions(kind, ref_id, created_at);
+
+CREATE TABLE IF NOT EXISTS journal_tags (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('mistake', 'positive')),
+  category TEXT NOT NULL,
+  label TEXT NOT NULL,
+  builtin TEXT,                        -- key of a suggested tag, NULL for your own
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, kind, label COLLATE NOCASE)
+);
+
+CREATE TABLE IF NOT EXISTS journal_entry_tags (
+  entry_id TEXT NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+  tag_id TEXT NOT NULL REFERENCES journal_tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (entry_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS journal_entry_tags_tag ON journal_entry_tags(tag_id);
+
+CREATE TABLE IF NOT EXISTS journal_plans (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+  original TEXT NOT NULL,              -- the first saved plan: never changed afterwards
+  current TEXT NOT NULL,               -- latest revision (each change is in journal_revisions)
+  revisions INTEGER NOT NULL DEFAULT 0,
+  template_id TEXT,
+  setup_id TEXT,
+  created_sim INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_plans_user ON journal_plans(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS journal_notes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  account_id TEXT,
+  position_id TEXT,                    -- a note made while the position was open (or after)
+  session_id TEXT,
+  kind TEXT NOT NULL,                  -- position | session | quick | replay | emotion
+  body TEXT NOT NULL,
+  emotion TEXT,
+  intensity INTEGER,
+  symbol TEXT,
+  price TEXT,                          -- the price shown when the note was written
+  sim_t INTEGER,                       -- simulated time when the note was written
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_notes_user ON journal_notes(user_id, created_at);
+CREATE INDEX IF NOT EXISTS journal_notes_position ON journal_notes(position_id);
+
+CREATE TABLE IF NOT EXISTS journal_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  started_sim INTEGER,
+  ended_sim INTEGER,
+  data TEXT NOT NULL DEFAULT '{}',     -- objective, instruments, reflection...
+  status TEXT NOT NULL CHECK (status IN ('active', 'completed'))
+);
+CREATE INDEX IF NOT EXISTS journal_sessions_user ON journal_sessions(user_id, started_at);
+
+CREATE TABLE IF NOT EXISTS journal_days (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  day TEXT NOT NULL,                   -- practice date YYYY-MM-DD in your time zone
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS journal_weeks (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  week TEXT NOT NULL,                  -- ISO week YYYY-Www of practice dates
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, week)
+);
+
+CREATE TABLE IF NOT EXISTS journal_templates (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('plan', 'setup')),   -- plan template | playbook setup
+  name TEXT NOT NULL,
+  data TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_templates_user ON journal_templates(user_id, kind);
+
+CREATE TABLE IF NOT EXISTS journal_objectives (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  description TEXT NOT NULL,
+  tag_id TEXT,
+  data TEXT NOT NULL DEFAULT '{}',     -- criterion, reflections, progress notes
+  source TEXT NOT NULL,                -- manual | suggested
+  status TEXT NOT NULL CHECK (status IN ('active', 'completed', 'dismissed')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS journal_attachments (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  position_id TEXT,
+  entry_id TEXT,
+  day TEXT,
+  setup_id TEXT,
+  phase TEXT NOT NULL,                 -- before | during | after | manual | example
+  source TEXT NOT NULL,                -- screenshot | auto | upload
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  data BLOB NOT NULL,
+  thumb BLOB,
+  meta TEXT NOT NULL DEFAULT '{}',     -- chart state when captured, description
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS journal_attachments_user ON journal_attachments(user_id, created_at);
+CREATE INDEX IF NOT EXISTS journal_attachments_position ON journal_attachments(position_id);
+
+-- Chart data around a trade, copied from the market's own history when the trade closed (the
+-- market keeps a limited window in memory and a new market instance starts a new history).
+CREATE TABLE IF NOT EXISTS journal_charts (
+  position_id TEXT PRIMARY KEY REFERENCES positions(id),
+  instance TEXT NOT NULL,
+  tf TEXT NOT NULL,
+  data TEXT NOT NULL,
+  source TEXT NOT NULL,                -- at_close | later
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS journal_prefs (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS marks (
   instance TEXT NOT NULL,
   symbol TEXT NOT NULL,
@@ -356,9 +545,10 @@ class Store:
             else:
                 if row[0] < 2:
                     self._upgrade_to_2()
-                if row[0] < 3:
-                    # Version 3 only adds tables (created above by CREATE TABLE IF NOT EXISTS).
-                    self._db.execute("UPDATE schema_version SET version = 3")
+                if row[0] < SCHEMA_VERSION:
+                    # Versions 3 and 4 only add tables and indexes (created above by
+                    # CREATE ... IF NOT EXISTS), so nothing else has to change.
+                    self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
     def _upgrade_to_2(self) -> None:
         """Version 2 lets one order fill at several book levels on the same quote. SQLite can't
@@ -731,27 +921,28 @@ class Store:
             " LIMIT ? OFFSET ?",
             (*args, limit, offset),
         )
-        return [
-            Execution(
-                id=r["id"],
-                order_id=r["order_id"],
-                account_id=r["account_id"],
-                period_id=r["period_id"],
-                symbol=r["symbol"],
-                side=Side(r["side"]),
-                quantity=_d(r["quantity"]),
-                price_ticks=r["price_ticks"],
-                commission=_d(r["commission"]),
-                sim_t=r["sim_t"],
-                quote_seq=r["quote_seq"],
-                position_id=r["position_id"],
-                realized=_d(r["realized"]),
-                slippage_ticks=r["slippage_ticks"],
-                reason=r["reason"],
-                created_at=r["created_at"],
-            )
-            for r in rows
-        ]
+        return [self._execution(r) for r in rows]
+
+    @staticmethod
+    def _execution(r: sqlite3.Row) -> Execution:
+        return Execution(
+            id=r["id"],
+            order_id=r["order_id"],
+            account_id=r["account_id"],
+            period_id=r["period_id"],
+            symbol=r["symbol"],
+            side=Side(r["side"]),
+            quantity=_d(r["quantity"]),
+            price_ticks=r["price_ticks"],
+            commission=_d(r["commission"]),
+            sim_t=r["sim_t"],
+            quote_seq=r["quote_seq"],
+            position_id=r["position_id"],
+            realized=_d(r["realized"]),
+            slippage_ticks=r["slippage_ticks"],
+            reason=r["reason"],
+            created_at=r["created_at"],
+        )
 
     def insert_trade(self, t: Trade) -> None:
         self._x(
@@ -794,36 +985,103 @@ class Store:
             " LIMIT ? OFFSET ?",
             (*args, limit, offset),
         )
+        return [self._trade(r) for r in rows]
+
+    @staticmethod
+    def _trade(r: sqlite3.Row) -> Trade:
+        return Trade(
+            id=r["id"],
+            account_id=r["account_id"],
+            period_id=r["period_id"],
+            position_id=r["position_id"],
+            symbol=r["symbol"],
+            side=Side(r["side"]),
+            quantity=_d(r["quantity"]),
+            entry_price=_d(r["entry_price"]),
+            exit_ticks=r["exit_ticks"],
+            gross=_d(r["gross"]),
+            commission=_d(r["commission"]),
+            financing=_d(r["financing"]),
+            net=_d(r["net"]),
+            opened_sim=r["opened_sim"],
+            closed_sim=r["closed_sim"],
+            entry_order_id=r["entry_order_id"],
+            exit_order_id=r["exit_order_id"],
+            exit_execution_id=r["exit_execution_id"],
+            exit_reason=r["exit_reason"],
+            initial_sl_ticks=r["initial_sl_ticks"],
+            initial_tp_ticks=r["initial_tp_ticks"],
+            planned_risk=_od(r["planned_risk"]),
+            mfe_ticks=r["mfe_ticks"],
+            mae_ticks=r["mae_ticks"],
+            created_at=r["created_at"],
+        )
+
+    # ------------------------------------------------- journal read helpers
+    def position(self, position_id: str) -> Position | None:
+        r = self._one("SELECT * FROM positions WHERE id=?", (position_id,))
+        return None if r is None else self._position(r)
+
+    def positions_by_id(self, ids: list[str]) -> dict[str, Position]:
+        out: dict[str, Position] = {}
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            for r in self._all(f"SELECT * FROM positions WHERE id IN ({marks})", tuple(chunk)):
+                out[r["id"]] = self._position(r)
+        return out
+
+    def position_trades(self, position_ids: list[str]) -> dict[str, list[Trade]]:
+        """Closed slices of these positions, oldest first, by position id."""
+        out: dict[str, list[Trade]] = {p: [] for p in position_ids}
+        for i in range(0, len(position_ids), 500):
+            chunk = position_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            for r in self._all(
+                f"SELECT * FROM trades WHERE position_id IN ({marks}) ORDER BY closed_sim, rowid",
+                tuple(chunk),
+            ):
+                out[r["position_id"]].append(self._trade(r))
+        return out
+
+    def position_events(
+        self, account_id: str, position_id: str, order_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        """Account events about a position or any of the given orders, in order."""
+        marks = ",".join("?" * len(order_ids)) or "''"
+        rows = self._all(
+            "SELECT * FROM events WHERE account_id=? AND (position_id=? OR order_id IN "
+            f"({marks})) ORDER BY seq",
+            (account_id, position_id, *order_ids),
+        )
         return [
-            Trade(
-                id=r["id"],
-                account_id=r["account_id"],
-                period_id=r["period_id"],
-                position_id=r["position_id"],
-                symbol=r["symbol"],
-                side=Side(r["side"]),
-                quantity=_d(r["quantity"]),
-                entry_price=_d(r["entry_price"]),
-                exit_ticks=r["exit_ticks"],
-                gross=_d(r["gross"]),
-                commission=_d(r["commission"]),
-                financing=_d(r["financing"]),
-                net=_d(r["net"]),
-                opened_sim=r["opened_sim"],
-                closed_sim=r["closed_sim"],
-                entry_order_id=r["entry_order_id"],
-                exit_order_id=r["exit_order_id"],
-                exit_execution_id=r["exit_execution_id"],
-                exit_reason=r["exit_reason"],
-                initial_sl_ticks=r["initial_sl_ticks"],
-                initial_tp_ticks=r["initial_tp_ticks"],
-                planned_risk=_od(r["planned_risk"]),
-                mfe_ticks=r["mfe_ticks"],
-                mae_ticks=r["mae_ticks"],
-                created_at=r["created_at"],
-            )
+            {
+                "seq": r["seq"],
+                "type": r["type"],
+                "order_id": r["order_id"],
+                "position_id": r["position_id"],
+                "sim_t": r["sim_t"],
+                "server_time": r["created_at"],
+                "data": json.loads(r["payload"]),
+            }
             for r in rows
         ]
+
+    def position_orders(self, position_id: str, open_order_id: str | None) -> list[Order]:
+        rows = self._all(
+            "SELECT * FROM orders WHERE position_id=? OR id=? ORDER BY seq",
+            (position_id, open_order_id or ""),
+        )
+        return [self._order(r) for r in rows]
+
+    def position_executions(self, position_id: str, order_ids: list[str]) -> list[Execution]:
+        marks = ",".join("?" * len(order_ids)) or "''"
+        rows = self._all(
+            f"SELECT * FROM executions WHERE position_id=? OR order_id IN ({marks})"
+            " ORDER BY sim_t, rowid",
+            (position_id, *order_ids),
+        )
+        return [self._execution(r) for r in rows]
 
     # ---------------------------------------------------------------- ledger
     def insert_ledger(self, e: LedgerEntry) -> None:
