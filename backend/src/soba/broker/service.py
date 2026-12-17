@@ -205,6 +205,9 @@ class Broker:
         # Accounts with an open position per (market, symbol): only these are re-valued.
         self.holders: dict[tuple[str, str], set[str]] = {}
         self._outbox: list[tuple[str, Any, bool]] = []
+        # Called after every committed operation with the events it created (the journal uses
+        # this). A listener can never undo or block a brokerage operation: errors are logged.
+        self._listeners: list[Callable[[str, list[dict[str, Any]]], None]] = []
         self._last_mark_save = 0
         # Simulated depth of the latest quote per (market, symbol), as it is used up by fills.
         self._depth: dict[tuple[str, str], tuple[int, dict[bool, list[list[Any]]]]] = {}
@@ -336,11 +339,25 @@ class Broker:
                 return a
         raise not_found("account")
 
+    def add_listener(self, fn: Callable[[str, list[dict[str, Any]]], None]) -> None:
+        """``fn(account_id, events)`` after each committed operation (the transaction is over)."""
+        self._listeners.append(fn)
+
     def _flush(self) -> None:
-        if self.hub is None:
-            self._outbox.clear()
-            return
         out, self._outbox = self._outbox, []
+        if self._listeners:
+            by_account: dict[str, list[dict[str, Any]]] = {}
+            for account_id, item, _final in out:
+                if isinstance(item, AccountEvent):
+                    by_account.setdefault(account_id, []).append(item.event)
+            for account_id, events in by_account.items():
+                for fn in self._listeners:
+                    try:
+                        fn(account_id, events)
+                    except Exception:  # the journal must never break trading
+                        log.exception("broker listener failed for %s", account_id)
+        if self.hub is None:
+            return
         for account_id, item, final in out:
             topic = account_topic(account_id)
             if final:
@@ -1183,6 +1200,13 @@ class Broker:
                 "planned_risk": money.money_text(loss) if loss is not None else None,
                 "quote_bid": inst.fmt(quote.bid),
                 "quote_ask": inst.fmt(quote.ask),
+                # What the broker knew when it accepted the order, kept for the journal: equity,
+                # the estimated risk as a share of it, and every practice-rule warning shown.
+                "equity": money.money_text(base["equity"]),
+                "risk_pct_of_equity": est.get("risk_pct_of_equity"),
+                "quantity": money.text(qty),
+                "est_entry_commission": money.money_text(comm_entry),
+                "risk_warnings": [{"code": c, "message": m} for c, m in warnings],
             }
         return target, est
 
@@ -1600,7 +1624,11 @@ class Broker:
                 updated_at=now,
             )
             self.store.save_order(o)
-            self._order_event(st, o, None, sim)
+            # the price is in the event so the journal knows where protection STARTED, even
+            # after the order is moved
+            self._order_event(
+                st, o, None, sim, extra={"price": self._inst(st, pos.symbol).fmt(want)}
+            )
             for nxt in (
                 OrderStatus.SUBMITTED,
                 OrderStatus.VALIDATING,
