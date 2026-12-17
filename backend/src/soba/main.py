@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from soba import __version__
 from soba.api import broker as broker_api
 from soba.api import markets, problems
+from soba.api import watchlists as watchlists_api
 from soba.broker.auth import Identity, RateLimiter
 from soba.broker.market_adapter import RuntimeMarket
 from soba.broker.service import Broker
@@ -28,6 +29,7 @@ from soba.market.registry import MarketRegistry
 from soba.market.runtime import MarketConfig, MarketRuntime
 from soba.streaming.gateway import StreamConnection
 from soba.streaming.hub import Hub
+from soba.watchlists.service import Watchlists
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -118,6 +120,7 @@ def create_app(
     app.state.registry = registry
     app.state.hub = hub
     app.state.broker = broker
+    app.state.watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
@@ -130,6 +133,7 @@ def create_app(
         )
     app.include_router(markets.router)
     app.include_router(broker_api.router)
+    app.include_router(watchlists_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

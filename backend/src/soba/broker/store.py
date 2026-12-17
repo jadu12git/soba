@@ -44,7 +44,7 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 2  # 2: executions unique per (order, quote, price level)
+SCHEMA_VERSION = 3  # 2: executions unique per (order, quote, price level); 3: watchlists
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -261,6 +261,48 @@ CREATE TABLE IF NOT EXISTS idempotency (
   PRIMARY KEY (account_id, key)
 );
 
+-- Market Watch (version 3). Watchlists hold instrument ids only, never prices, orders or
+-- positions: deleting a watchlist can't touch trading.
+CREATE TABLE IF NOT EXISTS watchlists (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (user_id, name COLLATE NOCASE)
+);
+CREATE INDEX IF NOT EXISTS watchlists_user ON watchlists(user_id, position);
+
+CREATE TABLE IF NOT EXISTS watchlist_sections (
+  id TEXT PRIMARY KEY,
+  watchlist_id TEXT NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  collapsed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS watchlist_sections_list ON watchlist_sections(watchlist_id, position);
+
+CREATE TABLE IF NOT EXISTS watchlist_items (
+  id TEXT PRIMARY KEY,
+  watchlist_id TEXT NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
+  symbol TEXT NOT NULL,
+  section_id TEXT REFERENCES watchlist_sections(id) ON DELETE SET NULL,
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  -- an instrument appears at most once per watchlist
+  UNIQUE (watchlist_id, symbol)
+);
+CREATE INDEX IF NOT EXISTS watchlist_items_list ON watchlist_items(watchlist_id, position);
+
+CREATE TABLE IF NOT EXISTS market_prefs (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  data TEXT NOT NULL,
+  defaults_created INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS marks (
   instance TEXT NOT NULL,
   symbol TEXT NOT NULL,
@@ -311,8 +353,12 @@ class Store:
                 self._db.execute("INSERT INTO schema_version VALUES (?)", (SCHEMA_VERSION,))
             elif row[0] > SCHEMA_VERSION:
                 raise RuntimeError("database was created by a newer version of SOBA")
-            elif row[0] < 2:
-                self._upgrade_to_2()
+            else:
+                if row[0] < 2:
+                    self._upgrade_to_2()
+                if row[0] < 3:
+                    # Version 3 only adds tables (created above by CREATE TABLE IF NOT EXISTS).
+                    self._db.execute("UPDATE schema_version SET version = 3")
 
     def _upgrade_to_2(self) -> None:
         """Version 2 lets one order fill at several book levels on the same quote. SQLite can't
@@ -356,6 +402,16 @@ class Store:
             self._depth -= 1
             if self._depth == 0:
                 self._db.execute("COMMIT")
+
+    # Public names for other modules that keep their tables in this database (watchlists).
+    def execute(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Cursor:
+        return self._x(sql, args)
+
+    def rows(self, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        return self._all(sql, args)
+
+    def row(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
+        return self._one(sql, args)
 
     def _x(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Cursor:
         with self._lock:

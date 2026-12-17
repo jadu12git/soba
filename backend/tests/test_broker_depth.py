@@ -243,4 +243,4 @@ def test_old_databases_are_upgraded_to_allow_fills_at_several_levels(tmp_path: P
     s.order(aid, symbol="SBX", side="buy", type="market", quantity=6)
     s.tick("SBX", "4800.0", "4800.2")
     assert fills(s, aid) == [("3", "4800.2"), ("3", "4800.3")]  # two fills, one quote
-    assert s.store._one("SELECT version FROM schema_version")[0] == 2  # type: ignore[index]
+    assert s.store._one("SELECT version FROM schema_version")[0] == 3  # type: ignore[index]
