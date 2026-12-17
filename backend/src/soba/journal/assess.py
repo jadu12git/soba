@@ -316,7 +316,7 @@ def observations(
             }
         )
     mfe = d.get("mfe")
-    if mfe and mfe.get("r") is not None:
+    if mfe and mfe.get("r") is not None and Decimal(mfe["r"]) > 0:
         out.append(
             {
                 "kind": "hindsight",

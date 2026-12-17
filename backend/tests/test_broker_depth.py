@@ -221,7 +221,7 @@ def test_depth_json_formats_prices() -> None:
 def test_old_databases_are_upgraded_to_allow_fills_at_several_levels(tmp_path: Path) -> None:
     import sqlite3
 
-    from soba.broker.store import Store
+    from soba.broker.store import SCHEMA_VERSION, Store
 
     path = tmp_path / "old.db"
     Store(path).close()
@@ -243,4 +243,5 @@ def test_old_databases_are_upgraded_to_allow_fills_at_several_levels(tmp_path: P
     s.order(aid, symbol="SBX", side="buy", type="market", quantity=6)
     s.tick("SBX", "4800.0", "4800.2")
     assert fills(s, aid) == [("3", "4800.2"), ("3", "4800.3")]  # two fills, one quote
-    assert s.store._one("SELECT version FROM schema_version")[0] == 3  # type: ignore[index]
+    # upgraded all the way to the current version (3 = depth fills, 4 = journal tables)
+    assert s.store._one("SELECT version FROM schema_version")[0] == SCHEMA_VERSION  # type: ignore[index]

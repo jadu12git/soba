@@ -555,6 +555,23 @@ async def put_template(
     return result
 
 
+class ArchiveIn(_In):
+    kind: Literal["plan", "setup"]
+    archived: bool
+
+
+@router.post("/templates/{tid}/archive")
+async def archive_template(
+    request: Request, tid: str, body: ArchiveIn, authorization: Auth = None
+) -> dict[str, object]:
+    """Archive (or restore) one of your templates or setups. Nothing is deleted."""
+    user = _w(request, authorization)
+    result: dict[str, object] = _run(
+        _svc(request).archive_template, user, body.kind, tid, body.archived
+    )
+    return result
+
+
 @router.get("/setups/{tid}")
 async def get_setup(request: Request, tid: str, authorization: Auth = None) -> dict[str, object]:
     user = _user(request, authorization)

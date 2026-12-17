@@ -44,7 +44,10 @@ def _m(x: Decimal | None) -> str | None:
 
 
 def _r(x: Decimal | None) -> str | None:
-    return None if x is None else str(x.quantize(TWO))
+    if x is None:
+        return None
+    q = x.quantize(TWO)
+    return str(q if q != 0 else abs(q))  # never "-0.00"
 
 
 @dataclass(slots=True)
