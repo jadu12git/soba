@@ -107,6 +107,8 @@ export function addTrading(chart, LC, opts) {
     simNow: () => quote?.t ?? null,
     quote: () => quote,
     say: (text, level) => say(text, level),
+    planTrade: opts.planTrade ? (d) => opts.planTrade({ ...d, accountId: accountId() }) : null,
+    beforeSubmit: opts.beforeSubmit ? (b) => opts.beforeSubmit({ ...b, accountId: accountId() }) : null,
     // How far prices typically move per bar on the chart you're looking at (for default SL/TP).
     range: () => { try { return barRange(opts.getSeries()?.data?.() ?? []); } catch { return null; } },
     onChange: () => {
@@ -167,8 +169,8 @@ export function addTrading(chart, LC, opts) {
     closeAll: async () => { await client.closeAll(accountId()); say("Close orders sent for all positions."); },
     resetDialog: () => resetDialog(),
     orderDetail: (id) => orderDetail(id),
-    journal: () => loadJournal(),
-    reviewTrade: (t, done) => reviewTrade(t, done),
+    journal: () => opts.reviewedPositions?.() ?? loadJournal(),
+    reviewTrade: (t, done) => (opts.openReview ? opts.openReview(t) : reviewTrade(t, done)),
     riskDialog: () => riskDialog(),
     downloadCsv: async (period) => {
       const r = await fetch(`/v1/accounts/${accountId()}/trades.csv?period=${encodeURIComponent(period || st.account?.period_id || "")}`, { headers: { Authorization: `Bearer ${client.token}` } });
@@ -369,6 +371,7 @@ export function addTrading(chart, LC, opts) {
     st = r.state;
     if (r.gap) { resync(); return; }   // something was missed: the server's snapshot is the truth
     if (ev.type === "execution") layer.addExecution(ev.data);
+    try { opts.onAccountEvent?.(ev, accountId()); } catch { /* the journal must never break trading */ }
     if (client.prefs.notify) {
       const m = eventMessage(ev);
       if (m) say(ev.type === "trade.closed" && learning() ? `${m.text}. Review it in the Trades tab.` : m.text, m.level);
@@ -472,6 +475,8 @@ export function addTrading(chart, LC, opts) {
       });
     },
     get state() { return st; },
+    /** The practice account of the market on screen (null while connecting). */
+    get accountId() { return accountId(); },
     /** Market Watch: show the positions or orders tab underneath the chart. */
     showTab(k) { panel.showTab(k); },
     /** Open the order ticket (never sends anything by itself). */
@@ -527,6 +532,9 @@ const CSS = `
 .trd-ticket .go{padding:9px;border-radius:6px;border:0;color:#fff;font-weight:700;cursor:pointer}
 .trd-ticket .go.buy{background:#1a7068}.trd-ticket .go.sell{background:#b23a37}.trd-ticket .go:disabled{opacity:.5;cursor:not-allowed}
 .trd-ticket .result{margin:0;font-size:12px;min-height:1em}
+.trd-ticket .jplan{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.trd-ticket .planbtn{background:none;border:1px solid #ff7a1a;color:#ffb27a;border-radius:5px;padding:2px 8px;font:inherit;cursor:pointer}
+.trd-ticket .plan-status{color:#8fd6c9}
 .trd-toasts{position:absolute;right:64px;bottom:34px;z-index:9;display:flex;flex-direction:column;gap:6px;max-width:340px;pointer-events:none}
 .trd-toast{background:#222733;border:1px solid #2e3442;border-left:3px solid #ff7a1a;border-radius:6px;padding:6px 10px;font-size:12px;color:#e6e8eb}
 .trd-toast.warn{border-left-color:#ef5350}

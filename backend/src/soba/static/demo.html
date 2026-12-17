@@ -73,6 +73,7 @@ import { addIndicators } from "/static/indicators/index.js";
 import { addDrawings } from "/static/drawings/index.js";
 import { addTrading } from "/static/trading/index.js";
 import { addMarketWatch } from "/static/marketwatch/index.js";
+import { addJournal } from "/static/journal/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -137,6 +138,7 @@ const drawings = addDrawings(chart, {
 // lives in static/trading/. It trades a VIRTUAL practice account on the server; every price,
 // balance and P&L comes from the server. Changing chart type, timeframe, indicators or drawings
 // never changes an order or a position.
+let journal = null;   // created below, after Market Watch (its icon sits under Market Watch's)
 const trading = addTrading(chart, LC, {
   wrap: document.querySelector(".chart-wrap"),
   chartEl: $("chart"),
@@ -147,6 +149,12 @@ const trading = addTrading(chart, LC, {
   getMarket: () => state.market,
   getSymbol: () => state.symbol,
   send,
+  // The trading journal (below) plugs in here.
+  planTrade: (d) => journal?.planTrade(d) ?? null,
+  beforeSubmit: (body) => journal?.beforeSubmit(body) ?? true,
+  onAccountEvent: (ev) => journal?.onAccountEvent(ev),
+  openReview: (t) => journal?.openReview(t),
+  reviewedPositions: () => journal?.reviewedPositions() ?? {},
 });
 // Market Watch (the right-hand sidebar: watchlists, live prices, instrument search) lives in
 // static/marketwatch/. Its live prices come from ONE shared subscription on the same WebSocket,
@@ -169,10 +177,24 @@ const marketWatch = addMarketWatch({
   onLearningChange: (fn) => drawings.prefs.onChange(fn),
   say: (text) => { $("status").textContent = text; },
 });
+// The trading journal (static/journal/): the Journal icon right under Market Watch, the full
+// journal workspace, and "Plan this trade" in the order ticket. Trades are journaled by the
+// server from the broker's records when a position closes; the journal never trades.
+journal = addJournal({
+  sidebar: marketWatch.sidebar,
+  client: trading.client,
+  LC, chart,
+  getMarket: () => state.market,
+  getSymbol: () => state.symbol,
+  accountId: () => trading.accountId,
+  tradingState: () => trading.state,
+  learning: () => drawings.prefs.get().learning !== false,
+  say: (text) => { $("status").textContent = text; },
+});
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, state };
 
 async function getJSON(path) {
   let r;
