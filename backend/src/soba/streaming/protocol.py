@@ -70,6 +70,26 @@ class SubscribeAccount(_Msg):
     token: Annotated[str, Field(max_length=100)]
 
 
+class SubscribeWatch(_Msg):
+    """Market Watch: live quotes for many instruments of one market in ONE subscription.
+
+    The snapshot has a full summary per symbol (see soba.market.summary); updates carry the
+    latest quote of every symbol that changed since the last message, and a fresh summary for a
+    symbol whenever a new simulated minute has started for it. Change the list by subscribing
+    again with a new id and unsubscribing the old one.
+    """
+
+    op: Literal["subscribe"]
+    channel: Literal["watch"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    market: Annotated[str, Field(max_length=64)]
+    symbols: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=12)]],
+        Field(min_length=1, max_length=200),
+    ]
+    period: Literal["24h", "day", "1h"] = "24h"
+
+
 class Unsubscribe(_Msg):
     op: Literal["unsubscribe"]
     id: Annotated[str, Field(pattern=ID_PATTERN)]
@@ -80,7 +100,13 @@ class Ping(_Msg):
 
 
 ClientMessage = (
-    SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow | SubscribeAccount | Unsubscribe | Ping
+    SubscribeCandles
+    | SubscribeQuotes
+    | SubscribeOrderFlow
+    | SubscribeAccount
+    | SubscribeWatch
+    | Unsubscribe
+    | Ping
 )
 
 
@@ -100,8 +126,12 @@ def parse_client_message(data: object) -> ClientMessage:
             model = SubscribeOrderFlow
         elif channel == "account":
             model = SubscribeAccount
+        elif channel == "watch":
+            model = SubscribeWatch
         else:
-            raise ValueError("channel must be 'candles', 'quotes', 'orderflow' or 'account'")
+            raise ValueError(
+                "channel must be 'candles', 'quotes', 'orderflow', 'account' or 'watch'"
+            )
     elif op == "unsubscribe":
         model = Unsubscribe
     elif op == "ping":
@@ -138,6 +168,7 @@ def quote_json(tick: Tick, fmt: PriceFormat) -> dict[str, object]:
     f = fmt.format
     return {
         "t": tick.t,
+        "seq": tick.seq,
         "bid": f(tick.bid),
         "ask": f(tick.ask),
         "mid": f(tick.mid),

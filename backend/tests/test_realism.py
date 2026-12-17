@@ -12,6 +12,7 @@ import time
 import numpy as np
 import pytest
 
+from soba.market.instruments import DEFAULT_INSTRUMENTS
 from soba.market.params import RANGE, TREND_DOWN, TREND_UP, TURBULENT
 from tests.conftest import process
 
@@ -25,7 +26,7 @@ def _acf(x: np.ndarray, lag: int) -> float:
     return float((x[:-lag] * x[lag:]).mean() / x.var())
 
 
-@pytest.fixture(scope="module", params=["SBX", "ARCZEN", "KITE", "OREX"])
+@pytest.fixture(scope="module", params=[s.symbol for s in DEFAULT_INSTRUMENTS])
 def week(request: pytest.FixtureRequest) -> tuple[str, np.ndarray, dict[str, object]]:
     p = process(request.param, market="realism")
     mids = np.array([k.mid for k in p.advance_to(7 * DAY)], dtype=float)

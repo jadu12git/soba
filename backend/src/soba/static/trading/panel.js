@@ -228,6 +228,8 @@ export function createPanel(host, ctx) {
   return {
     el,
     render: draw,
+    /** Show a tab ("positions", "orders", ...) and expand the panel if it was collapsed. */
+    showTab: select,
     reloadHistory() { remote = {}; if (REMOTE[tab]) load(tab); },
     historyChanged() { for (const k of Object.keys(remote)) delete remote[k]; if (REMOTE[tab]) load(tab); },
     /** After a reset: a new period exists, so show it and refresh the period list. */

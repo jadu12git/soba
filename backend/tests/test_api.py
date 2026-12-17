@@ -23,6 +23,9 @@ def make_settings(**kw: object) -> Settings:
         "autostart": False,
         "coalesce_ms": 5,
         "heartbeat_s": 30.0,
+        # Soba's four original instruments keep app start-up fast; tests that need the whole
+        # catalog pass instruments=() (= all).
+        "instruments": ("SBX", "ARCZEN", "KITE", "OREX"),
     }
     base.update(kw)
     return Settings(**base)  # type: ignore[arg-type]
@@ -51,14 +54,27 @@ def test_markets(client: TestClient, fake_wall: FakeWall) -> None:
         assert "seed" not in m and len(m["seed_commitment"]) == 64
 
 
-def test_instruments_have_no_engine_params(client: TestClient) -> None:
-    body = client.get("/v1/markets/global/instruments").json()
+def test_instruments_have_no_engine_params(fake_wall: FakeWall) -> None:
+    app = create_app(make_settings(instruments=(), demo_markets=False), wall=fake_wall)
+    with TestClient(app) as client:
+        body = client.get("/v1/markets/global/instruments").json()
     symbols = [i["symbol"] for i in body["instruments"]]
-    assert symbols == ["SBX", "ARCZEN", "KITE", "OREX"]
+    assert symbols == [s.symbol for s in DEFAULT_INSTRUMENTS]
+    assert symbols[:4] == ["SBX", "ARCZEN", "KITE", "OREX"]
+    assert {"EURUSD", "GBPUSD", "XAUUSD", "XAGUSD", "NAS100", "SPX500", "BTCUSD", "ETHUSD"} <= set(
+        symbols
+    )
     for inst in body["instruments"]:
-        keys = {"symbol", "name", "asset_class", "tick_size", "precision", "trading", "simulated"}
+        keys = {
+            "symbol", "name", "asset_class", "category", "description", "profile",
+            "profile_label", "base_currency", "quote_currency", "tick_size", "precision",
+            "trading", "tradable", "trading_hours", "simulated",
+        }  # fmt: skip
         assert set(inst) == keys
         assert "simulated" in inst["name"]
+        assert inst["simulated"] is True and inst["description"] and inst["profile_label"]
+        text = str(inst).lower()
+        assert "seed" not in text and "annual_vol" not in text and "regime" not in text
     sbx = body["instruments"][0]["trading"]
     assert sbx["contract_multiplier"] == "10"
     assert sbx["tick_value"] == "1.0"  # 0.1 tick x 10 per point
@@ -220,3 +236,13 @@ def test_trading_spec_validation() -> None:
         TradingSpec(margin_rate=Decimal("1.5"))
     with pytest.raises(ValueError):
         TradingSpec(commission_rate=Decimal("-0.1"))
+
+
+def test_instrument_selection(fake_wall: FakeWall) -> None:
+    assert main.select_instruments(()) == DEFAULT_INSTRUMENTS
+    assert [s.symbol for s in main.select_instruments(("XAUUSD", "SBX", "XAUUSD"))] == [
+        "XAUUSD",
+        "SBX",
+    ]
+    with pytest.raises(ValueError, match="NOPE"):
+        main.select_instruments(("NOPE",))

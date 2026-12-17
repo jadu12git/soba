@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from soba import __version__
 from soba.api import broker as broker_api
 from soba.api import markets, problems
+from soba.api import watchlists as watchlists_api
 from soba.broker.auth import Identity, RateLimiter
 from soba.broker.market_adapter import RuntimeMarket
 from soba.broker.service import Broker
@@ -23,11 +24,12 @@ from soba.broker.store import Store
 from soba.config import Settings
 from soba.market.candles import Timeframe
 from soba.market.clock import SimClock, wall_ms
-from soba.market.instruments import DEFAULT_INSTRUMENTS
+from soba.market.instruments import DEFAULT_INSTRUMENTS, InstrumentSpec
 from soba.market.registry import MarketRegistry
 from soba.market.runtime import MarketConfig, MarketRuntime
 from soba.streaming.gateway import StreamConnection
 from soba.streaming.hub import Hub
+from soba.watchlists.service import Watchlists
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -40,6 +42,7 @@ def build_registry(
     """Create the Phase 1 markets and generate their pre-roll history."""
     now = wall()
     registry = MarketRegistry()
+    instruments = select_instruments(settings.instruments)
     preroll_ms = int(settings.preroll_hours * 3_600_000)
     if settings.genesis_ms is not None:
         genesis = settings.genesis_ms - settings.genesis_ms % 1000
@@ -47,7 +50,7 @@ def build_registry(
         days = -(-preroll_ms // DAY_MS)
         genesis = (now // DAY_MS - days) * DAY_MS
     shared = MarketRuntime(
-        MarketConfig("global", "Global market (simulated)", "shared", genesis, DEFAULT_INSTRUMENTS),
+        MarketConfig("global", "Global market (simulated)", "shared", genesis, instruments),
         settings.master_secret,
         SimClock(now, 1.0, wall),
         hub,
@@ -61,7 +64,7 @@ def build_registry(
                 f"Practice demo at {settings.demo_speed:g}x (simulated)",
                 "personal",
                 demo_genesis,
-                DEFAULT_INSTRUMENTS,
+                instruments,
             ),
             settings.master_secret,
             SimClock(now, settings.demo_speed, wall),
@@ -72,6 +75,17 @@ def build_registry(
         n = rt.preroll()
         log.info("market %s pre-rolled %d ticks", rt.market_id, n)
     return registry
+
+
+def select_instruments(symbols: tuple[str, ...]) -> tuple[InstrumentSpec, ...]:
+    """The catalog instruments named in ``symbols`` (all of them when it's empty)."""
+    if not symbols:
+        return DEFAULT_INSTRUMENTS
+    known = {s.symbol: s for s in DEFAULT_INSTRUMENTS}
+    unknown = [s for s in symbols if s not in known]
+    if unknown:
+        raise ValueError(f"unknown instruments in SOBA_INSTRUMENTS: {', '.join(unknown)}")
+    return tuple(known[s] for s in dict.fromkeys(symbols))
 
 
 def create_app(
@@ -106,6 +120,7 @@ def create_app(
     app.state.registry = registry
     app.state.hub = hub
     app.state.broker = broker
+    app.state.watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
@@ -118,6 +133,7 @@ def create_app(
         )
     app.include_router(markets.router)
     app.include_router(broker_api.router)
+    app.include_router(watchlists_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

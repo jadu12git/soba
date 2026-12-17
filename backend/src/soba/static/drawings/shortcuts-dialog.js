@@ -39,6 +39,9 @@ export const GENERAL_SHORTCUTS = [
   [`Hold ${ALT.replace("+", "")}`, "Place a point freely (no magnet, no FVG assist)"],
   ["Double-click", "Edit a text, note or label; finish a polygon"],
   [`${ALT}R`, "Reset the chart view"],
+  [`${ALT}W`, "Open or close Market Watch"],
+  [`${ALT}S`, "Search instruments (open a chart or add to a watchlist)"],
+  ["↑ / ↓, Enter", "In Market Watch: move between instruments, open one on the chart"],
   ["?", "This list"],
 ];
 

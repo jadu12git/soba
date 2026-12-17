@@ -55,6 +55,32 @@ class Mailbox:
         return bool(self.finals) or self.latest is not None
 
 
+class KeyedMailbox(Mailbox):
+    """A mailbox for one subscription that listens to many topics (Market Watch).
+
+    Keeps the latest item per key (``item.symbol``) instead of a single slot, so a busy
+    instrument can't overwrite a quieter one's update. Finals are not used.
+    """
+
+    __slots__ = ("by_key",)
+
+    def __init__(self, notify: Callable[[], None], max_finals: int = 1000) -> None:
+        super().__init__(notify, max_finals)
+        self.by_key: dict[Hashable, Any] = {}
+
+    def put_latest(self, item: Any) -> None:
+        self.by_key[getattr(item, "symbol", None)] = item
+        self._notify()
+
+    def drain(self) -> list[Any]:
+        out = list(self.by_key.values())
+        self.by_key.clear()
+        return out
+
+    def pending(self) -> bool:
+        return bool(self.by_key)
+
+
 def _time_of(item: Any) -> int:
     candle = getattr(item, "candle", None)
     if candle is not None:
