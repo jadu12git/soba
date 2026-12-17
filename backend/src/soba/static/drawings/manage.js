@@ -53,8 +53,12 @@ export function nextGroupName(list) {
 // A tool shortcut is { code, alt, shift } with code a KeyboardEvent.code ("KeyT"). Every tool
 // shortcut uses Alt/Option, so it can't clash with typing or with browser shortcuts.
 
-/** Taken by the chart itself (Alt+R resets the view), so tools can't use them. */
-export const RESERVED = [{ code: "KeyR", alt: true, shift: false, what: "Reset chart view" }];
+/** Taken by the chart and Market Watch (Alt+R resets the view...), so tools can't use them. */
+export const RESERVED = [
+  { code: "KeyR", alt: true, shift: false, what: "Reset chart view" },
+  { code: "KeyW", alt: true, shift: false, what: "Open or close Market Watch" },
+  { code: "KeyS", alt: true, shift: false, what: "Search instruments" },
+];
 
 const same = (a, b) => !!a && !!b && a.code === b.code && !!a.alt === !!b.alt && !!a.shift === !!b.shift;
 

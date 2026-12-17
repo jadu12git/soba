@@ -49,6 +49,7 @@ export function addTrading(chart, LC, opts) {
   let st = emptyAccount();
   let account = null;          // { id, market }
   let quote = null;
+  let shownKey = null;         // market:symbol the ticket and quote belong to
   let subId = null, subSeq = 0;
   const symbol = () => opts.getSymbol();
   const instruments = {};      // market -> symbol -> spec
@@ -434,6 +435,15 @@ export function addTrading(chart, LC, opts) {
     },
     refresh() {
       book.clear();
+      // Another instrument: an order being prepared for the old one must not carry over (its
+      // prices belong to the old instrument), and the old quote is not this instrument's price.
+      const key = `${opts.getMarket()}:${symbol()}`;
+      if (key !== shownKey) {
+        shownKey = key;
+        quote = null;
+        for (const c of [".bid", ".ask", ".spr"]) quick.querySelector(c).textContent = "—";
+        if (!ticket.el.hidden) ticket.close();
+      }
       if (!account || account.market !== opts.getMarket()) { st = emptyAccount(); connectAccount(); }
       else { renderAll(); loadExecutions(); }
     },
@@ -462,6 +472,10 @@ export function addTrading(chart, LC, opts) {
       });
     },
     get state() { return st; },
+    /** Market Watch: show the positions or orders tab underneath the chart. */
+    showTab(k) { panel.showTab(k); },
+    /** Open the order ticket (never sends anything by itself). */
+    openTicket(side = "buy") { ticket.open({ side }); },
     client,
   };
 }
