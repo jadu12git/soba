@@ -1,0 +1,140 @@
+{
+  "id": "market-and-limit-orders",
+  "version": 1,
+  "module": "execution",
+  "title": "Market, limit and stop orders",
+  "description": "What each order type promises, what it doesn't, and how SOBA's broker fills it.",
+  "difficulty": "beginner",
+  "minutes": 9,
+  "status": "published",
+  "objectives": [
+    "Explain the trade-off between certainty of fill and certainty of price",
+    "Place a limit order on the correct side of the market",
+    "Know when a stop order triggers and at which price it fills"
+  ],
+  "prerequisites": [{"id": "bid-ask-long-short", "required": false}],
+  "skills": ["execution"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Price or certainty?",
+      "blocks": [
+        {"type": "text", "md": "Every order answers one question: **is it more important to get filled, or to get a particular price?** A market order fills quickly at whatever the market offers. A limit order protects your price but may never fill. A stop order waits until price reaches a level, then trades at the market."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "The three basic orders",
+      "blocks": [
+        {"type": "diagram", "name": "order_types", "caption": "Where each order type sits relative to the current price.", "describe": "A price axis with the current price in the middle. A buy limit sits below the current price, a sell limit above it. A buy stop sits above the current price and a sell stop below it."},
+        {"type": "definition", "term": "Market order", "md": "Buy or sell **now** at the best available price. In SOBA a market buy fills at the **next quote's ask** and a market sell at the next quote's bid. That price can differ slightly from what you saw when you clicked: prices move while an order travels.", "glossary": "market-order"},
+        {"type": "definition", "term": "Limit order", "md": "Buy **at or below** a price you choose, or sell **at or above** it. It **never fills at a worse price** than your limit, but it may not fill at all. A buy limit is normally placed **below** the current ask (you wait for a lower price).", "glossary": "limit-order"},
+        {"type": "definition", "term": "Stop order", "md": "Waits until price reaches a level, then becomes a **market order**. A buy stop sits **above** the ask and triggers when the ask reaches it; a sell stop sits **below** the bid. Because it then trades at the market, the fill can be **beyond** the stop price if price jumps.", "glossary": "stop-order"},
+        {"type": "text", "md": "**Pending orders** (limits and stops) stay **working** until they fill, you cancel them, or they expire. You can cancel a working order at any time before it fills.\n\nSOBA also has **stop-limit** orders (a stop that becomes a limit, so it may not fill) and time-in-force options (GTC, GTD, IOC, FOK); they are covered in a later lesson."},
+        {"type": "misconception", "myth": "A limit order guarantees I get filled at my price when price touches it.", "reality": "It guarantees you won't get a WORSE price. If price only briefly touches your level, or there isn't enough available at that price, the order can stay unfilled or fill only partly."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-limit-side"},
+        {"type": "question", "id": "q-stop-trigger"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-limit-fill"},
+        {"type": "question", "id": "q-choose-order"},
+        {"type": "question", "id": "q-match-orders"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Market: fills now at the next bid/ask; the price isn't guaranteed.",
+          "Limit: never fills worse than your price; it may not fill.",
+          "Stop: triggers at a level, then trades like a market order; the fill can be worse than the stop.",
+          "Practise all three in the Order Execution Lab, with an isolated lab account."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-limit-side", "type": "single", "skills": ["execution"], "difficulty": 1,
+      "prompt": "The ask is 100.50. You want to buy, but only if price dips to 100.00. Which order fits?",
+      "choices": [
+        {"id": "a", "text": "Buy limit at 100.00"},
+        {"id": "b", "text": "Buy stop at 100.00"},
+        {"id": "c", "text": "Market buy now"}
+      ],
+      "answer": "a",
+      "explanation": "A buy limit below the current ask waits for a lower price and never pays more than 100.00. A buy stop is placed ABOVE the price, for buying on the way up.",
+      "hints": ["Do you want a better (lower) price or to follow price upward?"],
+      "concept": "limit-order"
+    },
+    {
+      "id": "q-stop-trigger", "type": "single", "skills": ["execution"], "difficulty": 2,
+      "prompt": "You have a buy stop at 101.00. The quotes jump from bid 100.70 / ask 100.80 to bid 101.20 / ask 101.30. What happens in SOBA?",
+      "choices": [
+        {"id": "a", "text": "It triggers and fills at 101.30, above the stop"},
+        {"id": "b", "text": "It fills at exactly 101.00"},
+        {"id": "c", "text": "It is cancelled because price jumped over it"}
+      ],
+      "answer": "a",
+      "explanation": "The ask (101.30) reached the stop, so the order triggers and fills at that quote's ask. After a jump, the fill can be beyond the stop price: that difference is gap slippage.",
+      "hints": ["A buy stop triggers when the ASK reaches it.", "After triggering, it trades like a market order."],
+      "concept": "slippage"
+    },
+    {
+      "id": "q-limit-fill", "type": "single", "skills": ["execution"], "difficulty": 2,
+      "prompt": "You place a sell limit at 50.00 when the bid is 49.60. Later the bid rises to 50.03. At what price can it fill?",
+      "choices": [
+        {"id": "a", "text": "At 50.00 or better, for example 50.03"},
+        {"id": "b", "text": "Only at exactly 50.00"},
+        {"id": "c", "text": "At 49.60, where it was placed"}
+      ],
+      "answer": "a",
+      "explanation": "A sell limit never sells below its limit but can sell higher. In SOBA it fills at the bid once the bid is at or above 50.00, so 50.03 is possible.",
+      "concept": "limit-order"
+    },
+    {
+      "id": "q-choose-order", "type": "single", "skills": ["execution"], "difficulty": 2,
+      "prompt": "You must exit a position immediately and getting out matters more than the exact price. Which order fits best?",
+      "choices": [
+        {"id": "a", "text": "Market order"},
+        {"id": "b", "text": "Limit order far from the price"},
+        {"id": "c", "text": "Stop-limit order"}
+      ],
+      "answer": "a",
+      "explanation": "When certainty of execution matters most, a market order is the tool, accepting that the price is not guaranteed. A limit may never fill; a stop-limit may also stay unfilled.",
+      "concept": "market-order"
+    },
+    {
+      "id": "q-match-orders", "type": "matching", "skills": ["execution"], "difficulty": 2,
+      "prompt": "Match each order to where it normally sits relative to the current price.",
+      "left": [
+        {"id": "bl", "text": "Buy limit"},
+        {"id": "sl", "text": "Sell limit"},
+        {"id": "bs", "text": "Buy stop"},
+        {"id": "ss", "text": "Sell stop"}
+      ],
+      "right": [
+        {"id": "below", "text": "Below the current price"},
+        {"id": "above", "text": "Above the current price"}
+      ],
+      "answer": {"bl": "below", "sl": "above", "bs": "above", "ss": "below"},
+      "explanation": "Limits wait for a better price (buy lower, sell higher). Stops wait for price to move in their direction (buy higher, sell lower).",
+      "concept": "stop-order"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA execution model (backend/src/soba/broker/service.py, docs/broker/PLAN.md)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

@@ -1,0 +1,306 @@
+{
+  "id": "position-sizing",
+  "version": 1,
+  "module": "risk",
+  "title": "Position sizing",
+  "description": "Turning a risk budget and a stop distance into a quantity, with each instrument's real contract specification.",
+  "difficulty": "intermediate",
+  "minutes": 12,
+  "status": "published",
+  "objectives": [
+    "Compute the loss per unit at the stop from tick size, tick value and multiplier",
+    "Size a position so that the planned loss stays within the budget",
+    "Round correctly to the quantity step",
+    "Recognise when even the minimum size breaks the rule"
+  ],
+  "prerequisites": [
+    {
+      "id": "planned-risk",
+      "required": false
+    }
+  ],
+  "skills": [
+    "risk"
+  ],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Size follows the stop",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Position sizing answers: **how many units can I trade so that, if my stop is hit, I lose no more than my budget?** The stop distance comes first (where the trade idea is wrong); the size follows from it. A wider stop means a smaller position for the same risk."
+        }
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "The sizing rule",
+      "blocks": [
+        {
+          "type": "definition",
+          "term": "Contract multiplier and tick value",
+          "md": "The **multiplier** is the money gained or lost per 1.0 move in price for one unit. The **tick value** is the money per one minimum price step: tick size x multiplier. They differ hugely between instruments, so **one unit or one lot never means the same exposure everywhere**.",
+          "glossary": "tick-value"
+        },
+        {
+          "type": "text",
+          "md": "Examples from SOBA's simulated instruments:\n- **SBX** (index future-style): tick 0.1, multiplier 10, so one tick is **1 USD per contract**; minimum 1 contract.\n- **ARCZEN** (currency pair-style): tick 0.00001, multiplier 1, traded in steps of **1,000 units**: one tick on 1,000 units is 0.01 USD.\n- **KITE** (crypto-style): quantities in fractions of a coin, with a percentage commission."
+        },
+        {
+          "type": "formula",
+          "title": "Position size",
+          "expr": "quantity = risk budget / loss per unit at the stop, rounded DOWN to the quantity step",
+          "where": [
+            {
+              "symbol": "loss per unit",
+              "meaning": "|entry - stop| x multiplier (plus spread and commission when costs are included)"
+            },
+            {
+              "symbol": "quantity step",
+              "meaning": "the instrument's size increment, e.g. 1 contract or 1,000 units"
+            }
+          ],
+          "example": "budget 100 USD, stop 12.0 points, multiplier 10: 100 / 120 = 0.83, rounded down to 0 contracts: no trade fits"
+        },
+        {
+          "type": "callout",
+          "tone": "key",
+          "md": "Always round **down**. Rounding up would put the planned loss above your limit. If the result is below the instrument's minimum quantity, **the trade doesn't fit your rule**: the correct decision is not to take it (or to find a trade with a closer, still meaningful stop)."
+        },
+        {
+          "type": "callout",
+          "tone": "info",
+          "md": "SOBA's order ticket can size orders for you from a risk amount, using exactly this rule (with spread and commission included). The exercises below use the same broker formula to check your answer."
+        }
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Position size calculator",
+      "blocks": [
+        {
+          "type": "calculator",
+          "calc": "position_size",
+          "preset": {
+            "symbol": "SBX",
+            "equity": "10000",
+            "risk_pct": "1",
+            "entry": "4800.0",
+            "stop": "4790.0"
+          },
+          "note": "Calculated by SOBA's broker with the instrument's real contract specification, including spread and commission estimates."
+        }
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {
+          "type": "question",
+          "id": "q-tick-value"
+        },
+        {
+          "type": "exercise",
+          "id": "x-size-guided"
+        },
+        {
+          "type": "exercise",
+          "id": "x-size-costs"
+        }
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {
+          "type": "exercise",
+          "id": "x-size"
+        },
+        {
+          "type": "question",
+          "id": "q-lot-same"
+        },
+        {
+          "type": "question",
+          "id": "q-round-down"
+        }
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {
+          "type": "summary",
+          "points": [
+            "Loss per unit = |entry - stop| x multiplier (+ costs).",
+            "Quantity = budget / loss per unit, rounded DOWN to the step.",
+            "One unit or lot means different exposure on different instruments.",
+            "If the minimum size risks too much, not trading is the correct answer."
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-tick-value",
+      "type": "numeric",
+      "skills": [
+        "risk"
+      ],
+      "difficulty": 1,
+      "prompt": "SBX has a tick size of 0.1 and a contract multiplier of 10 USD per point. What is the tick value, in USD, for one contract?",
+      "answer": "1",
+      "tolerance": "0",
+      "unit": "USD",
+      "explanation": "Tick value = tick size x multiplier = 0.1 x 10 = 1 USD per contract per tick.",
+      "hints": [
+        "Tick value = tick size x multiplier."
+      ],
+      "concept": "tick-value"
+    },
+    {
+      "id": "q-lot-same",
+      "type": "single",
+      "skills": [
+        "risk"
+      ],
+      "difficulty": 2,
+      "prompt": "A price move of 1% happens on SBX (around 4,800 points, multiplier 10) and on ARCZEN (around 1.25, multiplier 1). Which minimum position gains or loses more money?",
+      "choices": [
+        {
+          "id": "a",
+          "text": "1 SBX contract: about 480 USD vs about 12.50 USD for 1,000 ARCZEN units"
+        },
+        {
+          "id": "b",
+          "text": "They are the same, because both are the minimum size"
+        },
+        {
+          "id": "c",
+          "text": "1,000 ARCZEN units, because the quantity is larger"
+        }
+      ],
+      "answer": "a",
+      "explanation": "1% of 4,800 is 48 points x 10 = 480 USD on one SBX contract. 1% of 1.25 is 0.0125 x 1,000 units = 12.50 USD on ARCZEN's minimum. Sizes must be computed per instrument.",
+      "hints": [
+        "Money per move = price move x quantity x multiplier."
+      ],
+      "concept": "tick-value"
+    },
+    {
+      "id": "q-round-down",
+      "type": "single",
+      "skills": [
+        "risk"
+      ],
+      "difficulty": 1,
+      "prompt": "Your sizing formula gives 7.8 contracts and the step is 1 contract. What should you trade to stay within the limit?",
+      "choices": [
+        {
+          "id": "a",
+          "text": "7 contracts"
+        },
+        {
+          "id": "b",
+          "text": "8 contracts"
+        },
+        {
+          "id": "c",
+          "text": "7.8 contracts"
+        }
+      ],
+      "answer": "a",
+      "explanation": "Round down to the step: 8 would exceed the risk budget, and 7.8 isn't a valid quantity.",
+      "concept": "position-size"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-size-guided",
+      "kind": "position_size",
+      "skills": [
+        "risk"
+      ],
+      "difficulty": 1,
+      "title": "Size a position (no costs)",
+      "prompt": "Find the LARGEST quantity whose loss at the stop stays within the risk budget. Ignore costs in this exercise.",
+      "explanation": "The expected answer comes from SOBA's broker sizing formula with the instrument's contract specification.",
+      "hints": [
+        "Identify the maximum planned monetary loss: equity x risk %.",
+        "Determine the monetary loss per unit if the stop is reached: |entry - stop| x multiplier.",
+        "Divide the budget by the loss per unit and round DOWN to the quantity step."
+      ],
+      "concept": "position-size",
+      "params": {
+        "symbols": [
+          "SBX"
+        ],
+        "costs": false
+      }
+    },
+    {
+      "id": "x-size",
+      "kind": "position_size",
+      "skills": [
+        "risk"
+      ],
+      "difficulty": 3,
+      "title": "Size a position on any instrument",
+      "prompt": "Find the LARGEST quantity whose loss at the stop stays within the risk budget, using this instrument's contract specification. Ignore costs. If even the minimum quantity risks too much, choose not to trade.",
+      "explanation": "Instruments differ in multiplier, tick value and quantity step, and some setups don't fit the risk rule at all.",
+      "hints": [
+        "Identify the maximum planned monetary loss: equity x risk %.",
+        "Loss per unit = |entry - stop| x multiplier (check the instrument's multiplier).",
+        "Divide, round DOWN to the step, and compare with the minimum quantity."
+      ],
+      "concept": "position-size",
+      "params": {
+        "symbols": [
+          "SBX",
+          "ARCZEN",
+          "OREX"
+        ],
+        "costs": false,
+        "allow_no_trade": true
+      }
+    },
+    {
+      "id": "x-size-costs",
+      "kind": "position_size",
+      "skills": [
+        "risk",
+        "execution"
+      ],
+      "difficulty": 3,
+      "title": "Size a position including costs",
+      "prompt": "This time include estimated costs: one spread and the commission for opening and closing. Find the LARGEST quantity whose estimated loss at the stop stays within the budget.",
+      "explanation": "Loss per unit = |entry - stop| x multiplier + spread x multiplier + commission for both sides, exactly as SOBA's order ticket estimates it.",
+      "hints": [
+        "Identify the maximum planned monetary loss: equity x risk %.",
+        "Loss per unit = stop distance x multiplier + spread x multiplier + commission per unit x 2.",
+        "Divide, round DOWN to the step, and check the minimum quantity."
+      ],
+      "concept": "position-size",
+      "params": {
+        "symbols": [
+          "SBX",
+          "OREX"
+        ],
+        "costs": true,
+        "allow_no_trade": true
+      }
+    }
+  ],
+  "completion": {
+    "pass_pct": 70
+  },
+  "sources": [
+    "SOBA broker sizing formula (backend/src/soba/broker/calc.py: risk_per_unit, size_for_risk)"
+  ],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

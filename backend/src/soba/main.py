@@ -14,7 +14,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from soba import __version__
+from soba.academy.catalog import Catalog
+from soba.academy.labs import LabEnvironment
+from soba.academy.service import Academy
 from soba.analytics.service import Analytics
+from soba.api import academy as academy_api
 from soba.api import analytics as analytics_api
 from soba.api import broker as broker_api
 from soba.api import journal as journal_api
@@ -114,6 +118,11 @@ def create_app(
     for rt in registry:
         rt.add_tick_listener(analytics.recorder.on_ticks)
     analytics.recorder.compact()
+    # The Academy reads its versioned content once at start (an invalid curriculum stops the
+    # server, like a failed migration). Labs trade on a separate lab broker and database.
+    labs = LabEnvironment(settings.master_secret, settings.academy_lab_db, wall)
+    academy = Academy(store, Catalog.load(), labs, settings.master_secret, wall)
+    academy.expire_labs()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -138,6 +147,7 @@ def create_app(
     app.state.watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
     app.state.journal = journal
     app.state.analytics = analytics
+    app.state.academy = academy
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
@@ -153,6 +163,7 @@ def create_app(
     app.include_router(watchlists_api.router)
     app.include_router(journal_api.router)
     app.include_router(analytics_api.router)
+    app.include_router(academy_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

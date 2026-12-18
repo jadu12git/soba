@@ -1,0 +1,117 @@
+{
+  "id": "reward-to-risk",
+  "version": 1,
+  "module": "risk",
+  "title": "Reward-to-risk and R-multiples",
+  "description": "Comparing a trade's target with its risk, and measuring results in units of risk.",
+  "difficulty": "beginner",
+  "minutes": 8,
+  "status": "published",
+  "objectives": [
+    "Compute a planned reward-to-risk ratio",
+    "Express results as R-multiples",
+    "Explain why a high ratio alone does not make a trade good"
+  ],
+  "prerequisites": [{"id": "planned-risk", "required": false}],
+  "skills": ["risk", "statistics"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "How much for how much?",
+      "blocks": [
+        {"type": "text", "md": "A trade with a 1 USD target and a 10 USD stop needs to win far more often than one with a 20 USD target and a 10 USD stop. The **reward-to-risk ratio** makes that comparison explicit, and **R-multiples** let you compare results across trades of any size."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "The ratio and R",
+      "blocks": [
+        {"type": "formula", "title": "Planned reward-to-risk", "expr": "reward : risk = |target - entry| / |entry - stop|", "where": [{"symbol": "target", "meaning": "take-profit price"}, {"symbol": "stop", "meaning": "stop-loss price"}], "example": "entry 100, stop 98, target 104: 4 / 2 = 2, written 2 : 1"},
+        {"type": "diagram", "name": "reward_risk", "caption": "Reward and risk distances on a long trade.", "describe": "An entry line with a stop below it and a target above it. The gap to the stop is labelled risk (1R) and the larger gap to the target is labelled reward (2R)."},
+        {"type": "formula", "title": "R-multiple of a result", "expr": "R = net result / planned risk", "where": [{"symbol": "planned risk", "meaning": "loss at the ORIGINAL stop, in money"}], "example": "planned risk 50 USD, result +75 USD: +1.5R"},
+        {"type": "callout", "tone": "caution", "md": "A **higher ratio is not automatically better**. A far-away target is reached less often. What matters is the combination of ratio and how often trades reach their targets, which the Performance Analysis lessons turn into **expectancy**. Costs also reduce the real ratio, especially on small targets."},
+        {"type": "misconception", "myth": "Only take trades with at least 3 : 1 reward-to-risk, and you'll be profitable.", "reality": "No ratio guarantees profit. A 3 : 1 setup that reaches its target only 15% of the time loses money; a 1 : 1 setup that wins 60% of the time (after costs) can make money."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Calculator",
+      "blocks": [
+        {"type": "calculator", "calc": "r_multiple", "preset": {"risk": "50", "result": "75"}, "note": "Results expressed in units of planned risk."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-rr-short"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "exercise", "id": "x-rr"},
+        {"type": "question", "id": "q-r-multiple"},
+        {"type": "question", "id": "q-high-ratio"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Reward : risk = distance to target / distance to stop.",
+          "R-multiple = result / planned risk, so trades of any size compare fairly.",
+          "Higher ratios are reached less often; a ratio alone guarantees nothing.",
+          "Expectancy combines ratio and hit rate (Performance Analysis module)."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-rr-short", "type": "numeric", "skills": ["risk"], "difficulty": 2,
+      "prompt": "Short at 50.00, stop at 50.40, target at 49.20. What is the planned reward-to-risk ratio (reward per 1 of risk)?",
+      "answer": "2", "tolerance": "0.01",
+      "explanation": "Risk = 50.40 - 50.00 = 0.40. Reward = 50.00 - 49.20 = 0.80. 0.80 / 0.40 = 2, so 2 : 1.",
+      "hints": ["For a short the stop is above and the target below.", "Divide the reward distance by the risk distance."],
+      "mistakes": [{"value": "0.5", "feedback": "That's risk / reward. Put the reward on top."}],
+      "concept": "reward-risk"
+    },
+    {
+      "id": "q-r-multiple", "type": "numeric", "skills": ["risk", "performance"], "difficulty": 1,
+      "prompt": "You planned to risk 40 USD. The trade closed with a net gain of 100 USD. What is the result in R?",
+      "answer": "2.5", "tolerance": "0.01", "unit": "R",
+      "explanation": "R = 100 / 40 = +2.5R.",
+      "concept": "r-multiple"
+    },
+    {
+      "id": "q-high-ratio", "type": "single", "skills": ["risk", "statistics"], "difficulty": 2,
+      "prompt": "Setup A has a 3 : 1 ratio and reaches its target 15% of the time (otherwise it loses 1R). Setup B has a 1 : 1 ratio and wins 60% of the time. Ignoring costs, which has the better average result per trade?",
+      "choices": [
+        {"id": "a", "text": "B: +0.2R per trade, while A averages -0.4R"},
+        {"id": "b", "text": "A, because its ratio is higher"},
+        {"id": "c", "text": "They are equal"}
+      ],
+      "answer": "a",
+      "explanation": "A: 0.15 x 3 - 0.85 x 1 = -0.40R. B: 0.60 x 1 - 0.40 x 1 = +0.20R. The ratio alone doesn't decide; the hit rate matters too.",
+      "hints": ["Average R = win rate x reward - loss rate x 1R."],
+      "concept": "expectancy"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-rr", "kind": "reward_risk", "skills": ["risk"], "difficulty": 1,
+      "title": "Compute the ratio",
+      "prompt": "Compute the planned reward-to-risk ratio of this trade (the number before \": 1\").",
+      "explanation": "Reward and risk are distances from the entry, so the side of the trade decides which is above and which below.",
+      "hints": ["Risk = |entry - stop|; reward = |target - entry|."],
+      "concept": "reward-risk",
+      "params": {}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA journal R definition (backend/src/soba/journal/facts.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

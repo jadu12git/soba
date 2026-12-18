@@ -28,7 +28,13 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-soba = ["static/*.html", "static/*.js", "static/*/*.js"]
+soba = [
+  "static/*.html",
+  "static/*.js",
+  "static/*/*.js",
+  "academy/content/*.json",
+  "academy/content/lessons/*.json",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

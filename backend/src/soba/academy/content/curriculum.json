@@ -1,0 +1,355 @@
+{
+  "version": "2026.12-1",
+  "schema_version": 1,
+  "modules": [
+    {
+      "id": "fundamentals",
+      "number": 1,
+      "title": "Trading Fundamentals",
+      "description": "What a financial market is, who takes part, and the words every trader uses: buy and sell, long and short, bid, ask and spread. It also explains how SOBA's simulated markets differ from real ones.",
+      "objectives": [
+        "Explain what a market is and why prices change",
+        "Describe long and short positions",
+        "Read a bid, an ask and a spread",
+        "Say clearly how SOBA's synthetic markets differ from real markets"
+      ],
+      "prerequisites": [],
+      "skills": ["fundamentals"],
+      "status": "published",
+      "lessons": ["what-is-a-market", "bid-ask-long-short"],
+      "planned": [
+        {"title": "Asset classes: forex, indices, commodities and crypto", "summary": "How SOBA's simulated instrument families are modelled on real asset classes, and where they differ."},
+        {"title": "Trading versus investing", "summary": "Time horizons, goals and why speculation carries uncertainty."},
+        {"title": "A guided tour of the SOBA workspace", "summary": "Chart, order ticket, positions, journal and analytics, step by step."}
+      ],
+      "assessment": {
+        "title": "Trading Fundamentals check",
+        "questions": [
+          "what-is-a-market/q-price-change",
+          "what-is-a-market/q-synthetic",
+          "bid-ask-long-short/q-short-profit",
+          "bid-ask-long-short/q-buy-at-ask",
+          "bid-ask-long-short/q-spread-calc"
+        ],
+        "pass_pct": 70
+      },
+      "completion": "Complete both lessons. The module check is optional and counts toward levels."
+    },
+    {
+      "id": "charts",
+      "number": 2,
+      "title": "Understanding Charts",
+      "description": "How a price chart is built: time and price axes, candlesticks and their open, high, low and close, and how timeframes group the same price stream into larger or smaller candles.",
+      "objectives": [
+        "Identify the open, high, low and close of any candle",
+        "Tell bullish from bearish candles",
+        "Explain how one stream of prices becomes candles on every timeframe"
+      ],
+      "prerequisites": [{"id": "fundamentals", "required": false}],
+      "skills": ["charts"],
+      "status": "published",
+      "lessons": ["candlestick-anatomy", "chart-timeframes"],
+      "planned": [
+        {"title": "Line, bar and hollow candle charts", "summary": "Other ways to draw the same OHLC data."},
+        {"title": "Heikin Ashi, Renko and transformed charts", "summary": "Why transformed values differ from executable prices."},
+        {"title": "Price scales and volume", "summary": "Linear and logarithmic scales, and how to read SOBA's simulated volume."},
+        {"title": "Multi-timeframe analysis", "summary": "Using a higher timeframe for context and a lower one for detail."}
+      ],
+      "assessment": {
+        "title": "Chart reading check",
+        "questions": [
+          "candlestick-anatomy/q-bearish-close",
+          "candlestick-anatomy/q-wick",
+          "chart-timeframes/q-count",
+          "chart-timeframes/q-same-stream",
+          "chart-timeframes/q-higher-tf-high"
+        ],
+        "pass_pct": 70
+      }
+    },
+    {
+      "id": "structure",
+      "number": 3,
+      "title": "Market Structure",
+      "description": "Describing what price has done in objective terms: swing highs and lows, trends, ranges, support and resistance zones and breakouts. Each lesson states the exact definition it uses, because traders use these words in different ways.",
+      "objectives": [
+        "Find confirmed swing highs and lows with a stated rule",
+        "Classify a trend from the sequence of swings",
+        "Mark a support or resistance zone as a range, not a single price",
+        "Tell a confirmed breakout from a touch under a stated rule"
+      ],
+      "prerequisites": [{"id": "charts", "required": false}],
+      "skills": ["structure"],
+      "status": "published",
+      "lessons": ["swings-and-trends", "support-resistance"],
+      "planned": [
+        {"title": "Trendlines and channels", "summary": "Drawing and judging lines through swing points."},
+        {"title": "Pullbacks, retracements and possible reversals", "summary": "How trends pause, and why a pause is not a reversal until structure changes."},
+        {"title": "Break of structure and change of character", "summary": "Two popular terms, the conventions behind them and their limits."},
+        {"title": "Multi-timeframe structure", "summary": "When the 5-minute and the 1-hour chart disagree."}
+      ],
+      "assessment": {
+        "title": "Market structure check",
+        "questions": [
+          "swings-and-trends/q-confirmed",
+          "swings-and-trends/q-uptrend-def",
+          "swings-and-trends/q-pattern-guarantee",
+          "support-resistance/q-zone-not-line",
+          "support-resistance/q-false-breakout"
+        ],
+        "pass_pct": 70
+      }
+    },
+    {
+      "id": "technical",
+      "number": 4,
+      "title": "Technical Analysis",
+      "description": "What indicators and drawing tools measure, how they are calculated and where they mislead: moving averages, RSI, MACD, Bollinger Bands, ATR, Fibonacci tools, candlestick and chart patterns, and the danger of stacking too many tools.",
+      "objectives": [
+        "Explain what an indicator measures and how it is calculated",
+        "Recognise indicator lag and false signals",
+        "Avoid overfitting through excessive indicator combinations"
+      ],
+      "prerequisites": [{"id": "structure", "required": false}],
+      "skills": ["technical"],
+      "status": "draft",
+      "lessons": [],
+      "planned": [
+        {"title": "Moving averages (SMA and EMA)", "summary": "Averages, lag and crossovers, with SOBA's indicator engine."},
+        {"title": "RSI and momentum oscillators", "summary": "What overbought and oversold do and don't mean."},
+        {"title": "Volatility: ATR and Bollinger Bands", "summary": "Measuring how much price moves."},
+        {"title": "Fibonacci retracements and extensions", "summary": "How the levels are computed and why they are conventions, not forces."},
+        {"title": "Candlestick and chart patterns", "summary": "Describing past behaviour without predicting the future."},
+        {"title": "Combining tools without overfitting", "summary": "More indicators can mean more noise."}
+      ]
+    },
+    {
+      "id": "execution",
+      "number": 5,
+      "title": "Trading Execution",
+      "description": "How orders become trades: market, limit and stop orders, protective stop-loss and take-profit orders, and the costs of trading (spread, commission and slippage). Every example follows SOBA's own execution rules.",
+      "objectives": [
+        "Choose between market, limit and stop orders",
+        "Attach a stop loss and a take profit on the correct side",
+        "Explain why a stop loss can fill at a worse price than its trigger",
+        "Estimate the cost of a round trip"
+      ],
+      "prerequisites": [{"id": "fundamentals", "required": false}],
+      "skills": ["execution"],
+      "status": "published",
+      "lessons": ["market-and-limit-orders", "stop-loss-take-profit", "spread-and-costs"],
+      "planned": [
+        {"title": "Stop-limit orders and time in force", "summary": "GTC, GTD, IOC and FOK in SOBA's broker."},
+        {"title": "Trailing stops and partial closes", "summary": "Managing an open position step by step."},
+        {"title": "Leverage, margin and liquidation", "summary": "Why leverage changes margin, not profit per move."}
+      ],
+      "assessment": {
+        "title": "Order execution check",
+        "questions": [
+          "market-and-limit-orders/q-limit-fill",
+          "market-and-limit-orders/q-choose-order",
+          "stop-loss-take-profit/q-stop-side",
+          "stop-loss-take-profit/q-gap",
+          "spread-and-costs/q-round-trip"
+        ],
+        "pass_pct": 70
+      }
+    },
+    {
+      "id": "risk",
+      "number": 6,
+      "title": "Risk Management",
+      "description": "The most important module. Planned risk in money and percent, position sizing with real contract specifications, reward-to-risk and R-multiples, and drawdowns. None of it is locked: start here at any time.",
+      "objectives": [
+        "Turn a risk limit into a monetary budget",
+        "Size a position from the stop distance and contract specification",
+        "Recognise when even the smallest size breaks the rule",
+        "Compute reward-to-risk and R-multiples",
+        "Explain why recovering from a drawdown takes a larger percentage gain"
+      ],
+      "prerequisites": [],
+      "skills": ["risk"],
+      "status": "published",
+      "lessons": ["planned-risk", "position-sizing", "reward-to-risk", "drawdown"],
+      "planned": [
+        {"title": "Leverage, margin and exposure", "summary": "Notional exposure, margin use and liquidation in practice."},
+        {"title": "Correlated exposure and concentration", "summary": "Why two positions can be one bet."},
+        {"title": "Risk of ruin and session limits", "summary": "Hypothetical losing streaks and daily limits."}
+      ],
+      "assessment": {
+        "title": "Risk management check",
+        "questions": [
+          "planned-risk/q-budget",
+          "planned-risk/q-planned-vs-realized",
+          "position-sizing/q-lot-same",
+          "position-sizing/q-round-down",
+          "reward-to-risk/q-r-multiple",
+          "drawdown/q-recovery"
+        ],
+        "pass_pct": 70
+      }
+    },
+    {
+      "id": "strategy",
+      "number": 7,
+      "title": "Trading Strategies",
+      "description": "How a strategy is written down (entry, exit, invalidation and sizing rules), how it is tested, and why backtests mislead: overfitting, look-ahead bias, small samples and missing costs.",
+      "objectives": [
+        "Write a complete, testable strategy description",
+        "Recognise overfitting and look-ahead bias",
+        "Compare results across independent synthetic scenarios"
+      ],
+      "prerequisites": [{"id": "risk", "required": false}],
+      "skills": ["strategy"],
+      "status": "draft",
+      "lessons": [],
+      "planned": [
+        {"title": "What makes a strategy", "summary": "Entry, exit, invalidation and sizing rules."},
+        {"title": "Trend, breakout, range and mean-reversion ideas", "summary": "Common families and their assumptions."},
+        {"title": "Backtesting and forward testing", "summary": "What a test can and cannot tell you."},
+        {"title": "Overfitting, look-ahead bias and sample size", "summary": "The three classic traps."}
+      ]
+    },
+    {
+      "id": "decisions",
+      "number": 8,
+      "title": "Trading Psychology and Decision-Making",
+      "description": "How habits shape decisions: following a plan, accepting uncertainty and planned losses, deciding not to trade, and reviewing decisions in the journal. These lessons teach concepts and reflection; they never diagnose anyone.",
+      "objectives": [
+        "Separate decision quality from outcome",
+        "Treat 'no trade' as a valid decision",
+        "Review a trade with a consistent journal routine"
+      ],
+      "prerequisites": [],
+      "skills": ["decisions"],
+      "status": "published",
+      "lessons": ["trading-discipline", "journal-fundamentals"],
+      "planned": [
+        {"title": "Common biases: confirmation, recency and outcome bias", "summary": "How each one shows up in trade reviews."},
+        {"title": "Overtrading, revenge trading and taking breaks", "summary": "Recognising patterns in your own records without self-judgement."}
+      ],
+      "assessment": {
+        "title": "Decision-making check",
+        "questions": [
+          "trading-discipline/q-outcome-bias",
+          "trading-discipline/q-no-trade",
+          "trading-discipline/q-rule-follow",
+          "journal-fundamentals/q-review-when",
+          "journal-fundamentals/q-good-entry"
+        ],
+        "pass_pct": 70
+      }
+    },
+    {
+      "id": "performance",
+      "number": 9,
+      "title": "Performance Analysis",
+      "description": "Reading trading statistics without fooling yourself: win rate, average win and loss, break-even win rate, expectancy, profit factor and why small samples say little.",
+      "objectives": [
+        "Explain why a high win rate can still lose money",
+        "Compute expectancy and profit factor",
+        "Judge whether a sample is large enough to mean much"
+      ],
+      "prerequisites": [{"id": "risk", "required": false}],
+      "skills": ["performance", "statistics"],
+      "status": "published",
+      "lessons": ["win-rate", "expectancy"],
+      "planned": [
+        {"title": "Equity curves and drawdown statistics", "summary": "Reading your own curve in Performance Analytics."},
+        {"title": "MFE, MAE and trade management", "summary": "How far trades went for and against you."},
+        {"title": "Process versus outcome analysis", "summary": "Using journal reviews alongside statistics."}
+      ],
+      "assessment": {
+        "title": "Performance analysis check",
+        "questions": [
+          "win-rate/q-high-wr",
+          "win-rate/q-breakeven",
+          "expectancy/q-calc",
+          "expectancy/q-pf",
+          "expectancy/q-sample"
+        ],
+        "pass_pct": 70
+      }
+    },
+    {
+      "id": "advanced",
+      "number": 10,
+      "title": "Advanced Trading Concepts",
+      "description": "Microstructure, volatility clustering, regimes, correlation, distributions, scenario analysis and the limits of simulated markets. Only features SOBA really simulates are demonstrated.",
+      "objectives": [
+        "Describe volatility clustering and market regimes",
+        "Use expected value and distributions to reason about uncertainty",
+        "State the limitations of simulated markets"
+      ],
+      "prerequisites": [{"id": "performance", "required": false}],
+      "skills": ["statistics", "strategy"],
+      "status": "draft",
+      "lessons": [],
+      "planned": [
+        {"title": "Order books and market depth in SOBA", "summary": "What SOBA's simulated depth is, and what it is not."},
+        {"title": "Volatility clustering and regimes", "summary": "Why calm and wild periods bunch together."},
+        {"title": "Correlation and portfolio exposure", "summary": "Positions that move together."},
+        {"title": "Monte Carlo and robustness", "summary": "Testing ideas against many possible paths."},
+        {"title": "Limitations of simulated markets", "summary": "What practice in SOBA can and cannot tell you."}
+      ]
+    }
+  ],
+  "achievements": [
+    {"id": "first-lesson", "title": "First lesson completed", "description": "Complete any lesson.", "rule": "lessons_completed", "count": 1},
+    {"id": "chart-fundamentals", "title": "Chart fundamentals", "description": "Complete the Understanding Charts module.", "rule": "module_completed", "ref": "charts"},
+    {"id": "first-exercise", "title": "First practical exercise", "description": "Pass any practical exercise.", "rule": "exercises_passed", "count": 1},
+    {"id": "execution-fundamentals", "title": "Order execution fundamentals", "description": "Complete the Trading Execution module.", "rule": "module_completed", "ref": "execution"},
+    {"id": "risk-fundamentals", "title": "Risk management fundamentals", "description": "Complete the Risk Management module.", "rule": "module_completed", "ref": "risk"},
+    {"id": "structure-assessed", "title": "Market structure assessment completed", "description": "Pass the Market Structure module check.", "rule": "assessment_passed", "ref": "structure"},
+    {"id": "first-lab", "title": "First lab completed", "description": "Complete any SOBA Lab.", "rule": "labs_completed", "count": 1},
+    {"id": "performance-fundamentals", "title": "Performance analytics fundamentals", "description": "Complete the Performance Analysis module.", "rule": "module_completed", "ref": "performance"},
+    {"id": "discipline-lab", "title": "Rules over results", "description": "Complete the Trading Discipline Lab.", "rule": "lab_completed", "ref": "discipline-lab"},
+    {"id": "consistent-learning", "title": "Consistent learning", "description": "Learn on 5 different days (they don't have to be in a row).", "rule": "learning_days", "count": 5},
+    {"id": "curriculum-complete", "title": "Published curriculum completed", "description": "Complete every published lesson.", "rule": "curriculum_completed"}
+  ],
+  "levels": [
+    {"id": "explorer", "title": "Explorer", "min_xp": 0, "description": "Getting started with the Academy."},
+    {"id": "apprentice", "title": "Apprentice", "min_xp": 300, "min_lessons": 3, "description": "Has completed the first lessons."},
+    {"id": "analyst", "title": "Analyst", "min_xp": 900, "min_lessons": 8, "min_assessments": 1, "description": "Has completed several lessons and a module check."},
+    {"id": "practitioner", "title": "Practitioner", "min_xp": 1800, "min_lessons": 13, "min_assessments": 3, "description": "Has worked through most foundations, including practical exercises."},
+    {"id": "advanced-learner", "title": "Advanced Learner", "min_xp": 3000, "min_lessons": 17, "min_assessments": 5, "description": "Has completed the published foundations and their checks."}
+  ],
+  "diagnostic": [
+    "what-is-a-market/q-synthetic",
+    "bid-ask-long-short/q-buy-at-ask",
+    "candlestick-anatomy/q-bearish-close",
+    "chart-timeframes/q-same-stream",
+    "swings-and-trends/q-uptrend-def",
+    "support-resistance/q-zone-not-line",
+    "market-and-limit-orders/q-limit-fill",
+    "stop-loss-take-profit/q-gap",
+    "planned-risk/q-budget",
+    "position-sizing/q-lot-same",
+    "reward-to-risk/q-r-multiple",
+    "drawdown/q-recovery",
+    "trading-discipline/q-outcome-bias",
+    "win-rate/q-high-wr",
+    "expectancy/q-calc"
+  ],
+  "paths": {
+    "beginner": [
+      "what-is-a-market", "bid-ask-long-short", "candlestick-anatomy", "chart-timeframes",
+      "market-and-limit-orders", "stop-loss-take-profit", "spread-and-costs",
+      "planned-risk", "position-sizing", "reward-to-risk", "drawdown",
+      "swings-and-trends", "support-resistance", "trading-discipline", "journal-fundamentals",
+      "win-rate", "expectancy"
+    ],
+    "developing": [
+      "planned-risk", "position-sizing", "reward-to-risk", "stop-loss-take-profit", "spread-and-costs",
+      "swings-and-trends", "support-resistance", "drawdown", "win-rate", "expectancy",
+      "trading-discipline", "journal-fundamentals", "market-and-limit-orders",
+      "candlestick-anatomy", "chart-timeframes", "what-is-a-market", "bid-ask-long-short"
+    ],
+    "experienced": [
+      "position-sizing", "expectancy", "win-rate", "drawdown", "reward-to-risk", "planned-risk",
+      "trading-discipline", "support-resistance", "swings-and-trends", "spread-and-costs",
+      "stop-loss-take-profit", "journal-fundamentals", "market-and-limit-orders",
+      "chart-timeframes", "candlestick-anatomy", "bid-ask-long-short", "what-is-a-market"
+    ]
+  }
+}

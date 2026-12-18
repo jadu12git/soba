@@ -1,0 +1,134 @@
+{
+  "id": "stop-loss-take-profit",
+  "version": 1,
+  "module": "execution",
+  "title": "Stop-loss and take-profit orders",
+  "description": "Protective orders: which side they go on, how they fill, and why a stop is not a guaranteed price.",
+  "difficulty": "beginner",
+  "minutes": 8,
+  "status": "published",
+  "objectives": [
+    "Place a stop loss and a take profit on the correct side of a long and a short",
+    "Explain why a stop loss can fill at a worse price than its trigger",
+    "Describe bracket (OCO) behaviour"
+  ],
+  "prerequisites": [{"id": "market-and-limit-orders", "required": false}],
+  "skills": ["execution", "risk"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Deciding the exit before the entry",
+      "blocks": [
+        {"type": "text", "md": "A **stop loss** closes a position when price moves against you by an amount you decided in advance. A **take profit** closes it when price reaches your target. Together they turn an open-ended position into a plan with defined exits."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Which side, and how they fill",
+      "blocks": [
+        {"type": "definition", "term": "Stop loss", "md": "A protective **stop order** that closes your position if price moves against you. For a **long**, it sits **below** the price (a sell stop, triggered by the bid). For a **short**, it sits **above** the price (a buy stop, triggered by the ask).", "glossary": "stop-loss"},
+        {"type": "definition", "term": "Take profit", "md": "A protective **limit order** that closes your position at your target or better. For a long it sits **above** the price; for a short, **below**.", "glossary": "take-profit"},
+        {"type": "text", "md": "In SOBA, a stop loss and a take profit on the same position form a **bracket** (also called **OCO**, one-cancels-the-other): when one fills, the other is cancelled automatically. If you close the position yourself, both are cancelled."},
+        {"type": "diagram", "name": "stop_gap", "caption": "When price jumps past a stop, the stop fills at the first available price, beyond its trigger.", "describe": "A falling price line with a stop level marked. The price gaps from above the stop to well below it between two quotes, and the fill is marked at the lower price, with the distance labelled slippage."},
+        {"type": "callout", "tone": "caution", "md": "**A stop loss is not a guaranteed price.** Once triggered it trades at the market. If price jumps past your stop (a gap, a volatile moment or thin liquidity), the fill is the first available price, which can be worse. So your **realized loss can be larger than your planned loss**. SOBA's simulation produces such jumps, especially during simulated news shocks."},
+        {"type": "misconception", "myth": "With a stop loss, I can never lose more than the stop distance.", "reality": "The stop limits the loss only approximately. Gaps, wide spreads and fills deeper in the order book can all make the realized loss bigger. Plan risk with a margin for this."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Plan the exits",
+      "blocks": [
+        {"type": "calculator", "calc": "reward_risk", "preset": {"side": "buy", "entry": "100.00", "stop": "99.00", "target": "102.00"}, "note": "Move the stop and target to see the distances. For a long the stop must be below the entry and the target above it."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-short-sides"},
+        {"type": "question", "id": "q-oco"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-stop-side"},
+        {"type": "question", "id": "q-gap"},
+        {"type": "question", "id": "q-gap-loss"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Long: stop loss below, take profit above. Short: stop loss above, take profit below.",
+          "Stop loss = stop order (fills at the market once triggered). Take profit = limit order (target or better).",
+          "Stop loss and take profit form an OCO bracket: one filling cancels the other.",
+          "Realized losses can exceed planned losses when price gaps through a stop."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-short-sides", "type": "single", "skills": ["execution"], "difficulty": 1,
+      "prompt": "You are short from 250.0. Which protective orders are on the correct sides?",
+      "choices": [
+        {"id": "a", "text": "Stop loss at 254.0, take profit at 242.0"},
+        {"id": "b", "text": "Stop loss at 246.0, take profit at 258.0"},
+        {"id": "c", "text": "Stop loss and take profit both at 254.0"}
+      ],
+      "answer": "a",
+      "explanation": "A short loses when price rises, so its stop loss sits above the entry (254.0) and its target below (242.0).",
+      "hints": ["Which direction hurts a short?"],
+      "concept": "stop-loss"
+    },
+    {
+      "id": "q-oco", "type": "truefalse", "skills": ["execution"], "difficulty": 1,
+      "prompt": "True or false: in SOBA, when a position's take profit fills, its stop loss stays working in case price comes back.",
+      "answer": false,
+      "explanation": "The stop loss and take profit are an OCO pair: when one fills, the position is closed and the other is cancelled automatically.",
+      "concept": "bracket"
+    },
+    {
+      "id": "q-stop-side", "type": "single", "skills": ["execution", "risk"], "difficulty": 1,
+      "prompt": "You buy at 1.2500. Where must a stop loss go?",
+      "choices": [
+        {"id": "a", "text": "Below 1.2500"},
+        {"id": "b", "text": "Above 1.2500"},
+        {"id": "c", "text": "Exactly at 1.2500"}
+      ],
+      "answer": "a",
+      "explanation": "A long loses when price falls, so its stop loss is a sell stop below the price. SOBA rejects a long's stop placed at or above the current bid, because it would trigger at once.",
+      "concept": "stop-loss"
+    },
+    {
+      "id": "q-gap", "type": "single", "skills": ["execution", "risk"], "difficulty": 2,
+      "prompt": "You are long with a stop loss at 98.00. The bid falls from 98.40 straight to 97.60 between two quotes. In SOBA, where does the stop most likely fill?",
+      "choices": [
+        {"id": "a", "text": "Around 97.60, worse than the stop"},
+        {"id": "b", "text": "Exactly 98.00"},
+        {"id": "c", "text": "It doesn't fill, because 98.00 never traded"}
+      ],
+      "answer": "a",
+      "explanation": "The stop triggers when the bid is at or below 98.00 and then sells at that quote's bid, 97.60 (or lower for a large order that walks the book). The 0.40 difference is slippage.",
+      "hints": ["After triggering, a stop is a market order."],
+      "concept": "slippage"
+    },
+    {
+      "id": "q-gap-loss", "type": "numeric", "skills": ["risk"], "difficulty": 3,
+      "prompt": "Long 5 contracts of an index future at 4,800.0, multiplier 10 USD per point, stop at 4,790.0. The stop fills at 4,786.0 after a jump. Ignoring commission, how much larger in USD is the realized loss than the planned loss?",
+      "answer": "200", "tolerance": "0.01", "unit": "USD",
+      "explanation": "Planned loss: 10 points x 10 x 5 = 500 USD. Realized: 14 points x 10 x 5 = 700 USD. Difference: 200 USD, all from slippage.",
+      "hints": ["Planned: (4,800 - 4,790) x 10 x 5.", "Realized: (4,800 - 4,786) x 10 x 5."],
+      "mistakes": [{"value": "700", "feedback": "That's the realized loss; the question asks how much larger it is than planned."}, {"value": "40", "feedback": "Multiply by the number of contracts too."}],
+      "concept": "slippage"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA protection and bracket rules (backend/src/soba/broker/service.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

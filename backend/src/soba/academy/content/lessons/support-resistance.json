@@ -1,0 +1,133 @@
+{
+  "id": "support-resistance",
+  "version": 1,
+  "module": "structure",
+  "title": "Support, resistance and breakouts",
+  "description": "Marking zones where price turned before, and telling a confirmed breakout from a touch.",
+  "difficulty": "beginner",
+  "minutes": 10,
+  "status": "published",
+  "objectives": [
+    "Mark a support or resistance zone as a price range",
+    "Apply a stated rule to decide whether a breakout is confirmed",
+    "Explain false breakouts and why later candles don't change an earlier reading"
+  ],
+  "prerequisites": [{"id": "swings-and-trends", "required": false}],
+  "skills": ["structure"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Where did price turn before?",
+      "blocks": [
+        {"type": "text", "md": "Charts often show areas where price turned back several times. Traders call them **support** (below price, where falls stopped) and **resistance** (above price, where rises stopped). This lesson teaches you to mark them as **zones** and to judge breakouts with a clear rule."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Zones, not lines",
+      "blocks": [
+        {"type": "definition", "term": "Resistance zone (this lesson's rule)", "md": "An area above the current price where **three or more confirmed swing highs** turned back within about **one ATR** of each other. Support mirrors it with swing lows below price.", "glossary": "resistance"},
+        {"type": "definition", "term": "ATR (average true range)", "md": "The average size of recent candles, including gaps between them. This lesson uses the last 14 candles. It gives tolerances in the market's own units, so the same rule works on calm and wild markets.", "glossary": "atr"},
+        {"type": "text", "md": "Price rarely turns at exactly the same price twice, so a **zone** (a range of prices) describes the area better than one thin line. A zone that covers most of the chart says nothing, so keep it close to the turning points."},
+        {"type": "diagram", "name": "support_resistance", "caption": "Repeated turning points form zones above and below price.", "describe": "Price moves sideways between a shaded band at the top, where three peaks turned down, and a shaded band at the bottom, where three troughs turned up."},
+        {"type": "definition", "term": "Confirmed breakout (this lesson's rule)", "md": "A candle **closes** above the resistance zone's top by at least **0.25 x ATR**. A wick poking above the zone, or a close just above it, is not enough under this rule.", "glossary": "breakout"},
+        {"type": "definition", "term": "False breakout", "md": "Price closes beyond a zone and then quickly returns inside it. You can only know a breakout was false **afterwards**.", "glossary": "false-breakout"},
+        {"type": "callout", "tone": "key", "md": "Judge a chart **with the candles that existed at the time**. If you correctly applied the rule and price later reversed, your reading was still correct: the future was unknown when you made it. SOBA's exercises grade you on the visible candles only."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Zones on a chart",
+      "blocks": [
+        {"type": "chart", "scenario": "candles", "params": {"bars": 90, "variant": 5, "regime": "range"}, "caption": "A simulated ranging market with its strongest support and resistance zones shaded.", "describe": "A sideways candlestick chart. A shaded band near the top marks where several swing highs turned down; a band near the bottom marks where swing lows turned up.", "annotate": ["swings", "zones"]}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-zone-not-line"},
+        {"type": "exercise", "id": "x-resistance"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "exercise", "id": "x-support"},
+        {"type": "exercise", "id": "x-breakout"},
+        {"type": "question", "id": "q-false-breakout"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Support and resistance are zones where price turned before, not exact lines.",
+          "This lesson's zone: 3+ swing points within about one ATR.",
+          "Confirmed breakout (this lesson): a close beyond the zone by at least 0.25 x ATR.",
+          "A false breakout is only known afterwards; judge each moment with the candles available then."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-zone-not-line", "type": "single", "skills": ["structure"], "difficulty": 1,
+      "prompt": "Three swing highs turned down at 52.18, 52.31 and 52.24. Which is the best description of resistance?",
+      "choices": [
+        {"id": "a", "text": "A zone from about 52.18 to 52.31"},
+        {"id": "b", "text": "Exactly 52.24, the middle value"},
+        {"id": "c", "text": "Anywhere between 50.00 and 55.00"}
+      ],
+      "answer": "a",
+      "explanation": "The turning points spread over a small range, so a zone around them (about 52.18 to 52.31) describes it. One exact price ignores the spread; a huge range says nothing useful.",
+      "concept": "resistance"
+    },
+    {
+      "id": "q-false-breakout", "type": "single", "skills": ["structure", "decisions"], "difficulty": 2,
+      "prompt": "A candle closed well above resistance, meeting the breakout rule. Two candles later, price fell back inside the zone. Was it wrong to call the breakout confirmed when that candle closed?",
+      "choices": [
+        {"id": "a", "text": "No: with the candles available then, the rule was met. It later became a false breakout."},
+        {"id": "b", "text": "Yes: a breakout that fails was never a breakout"},
+        {"id": "c", "text": "Yes: you should always wait until the end of the day"}
+      ],
+      "answer": "a",
+      "explanation": "Applying the rule correctly to the information available is the right reading. Whether the breakout holds is unknown at that moment; a later reversal makes it a false breakout in hindsight, not a mistake in reading.",
+      "concept": "false-breakout"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-resistance", "kind": "zone", "skills": ["structure"], "difficulty": 1,
+      "title": "Mark the resistance zone",
+      "prompt": "Find an area ABOVE the last price where at least three swing highs turned down. Drag on the chart (or type the two prices) to mark the zone's bottom and top.",
+      "explanation": "Any reasonable zone around the cluster of swing highs is accepted; the exact pixels never matter.",
+      "hints": ["Look above the last candle for peaks at a similar height.", "Your zone should cover those peaks, from the lowest to the highest of them, plus a little margin."],
+      "concept": "resistance",
+      "params": {"side": "resistance", "bars": 90}
+    },
+    {
+      "id": "x-support", "kind": "zone", "skills": ["structure"], "difficulty": 2,
+      "title": "Mark the support zone",
+      "prompt": "Find an area BELOW the last price where at least three swing lows turned up, and mark it as a zone.",
+      "explanation": "Any reasonable zone around the cluster of swing lows is accepted.",
+      "hints": ["Look below the last candle for troughs at a similar depth."],
+      "concept": "support",
+      "params": {"side": "support", "bars": 90}
+    },
+    {
+      "id": "x-breakout", "kind": "breakout_check", "skills": ["structure"], "difficulty": 2,
+      "title": "Breakout or not?",
+      "prompt": "The shaded zone is resistance. Using the lesson's rule (a CLOSE above the zone's top by at least 0.25 x ATR), has the LAST candle confirmed a breakout? After you answer, the next candles are revealed.",
+      "explanation": "The answer depends only on the last close, the zone and the ATR shown with the task. What happens next is revealed afterwards and does not change the grade.",
+      "hints": ["Compare the last candle's CLOSE, not its high.", "Add 0.25 x ATR to the zone's top. Is the close at or above that?"],
+      "concept": "breakout",
+      "params": {"bars": 110}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["Zone and breakout conventions defined in this lesson; implementation in backend/src/soba/academy/scenarios.py"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

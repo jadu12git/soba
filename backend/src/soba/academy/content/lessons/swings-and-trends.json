@@ -1,0 +1,143 @@
+{
+  "id": "swings-and-trends",
+  "version": 1,
+  "module": "structure",
+  "title": "Swing points and trends",
+  "description": "Finding swing highs and lows with a clear rule, and describing a trend from them.",
+  "difficulty": "beginner",
+  "minutes": 10,
+  "status": "published",
+  "objectives": [
+    "Identify confirmed swing highs and swing lows with a stated rule",
+    "Describe uptrends, downtrends and ranges from the swing sequence",
+    "Separate an observation from a prediction"
+  ],
+  "prerequisites": [{"id": "candlestick-anatomy", "required": false}],
+  "skills": ["structure"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Describing what price did",
+      "blocks": [
+        {"type": "text", "md": "\"The market is trending up\" sounds simple, but two traders can look at the same chart and disagree. This lesson gives you **one precise convention** so that your description can be checked. Other traders use other conventions; what matters is that you state yours and apply it consistently."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Swing points",
+      "blocks": [
+        {"type": "definition", "term": "Swing high (this lesson's rule)", "md": "A candle whose **high is above the highs of the 3 candles before it and the 3 candles after it**. A swing low mirrors it with lows.", "glossary": "swing-high"},
+        {"type": "text", "md": "Because the rule looks at the 3 candles **after** the point, a swing is only **confirmed** three candles later. Until then it is a *possible* swing. This matters: a trader standing at the right edge of the chart cannot know whether the latest high will hold."},
+        {"type": "diagram", "name": "swings", "caption": "Higher highs and higher lows in an uptrend; lower highs and lower lows in a downtrend.", "describe": "A zig-zag price line. In the left half, each peak and each trough is higher than the one before, labelled HH and HL. In the right half, each peak and trough is lower, labelled LH and LL."},
+        {"type": "definition", "term": "Trend (this lesson's rule)", "md": "Look at the **last three confirmed swing highs and the last three confirmed swing lows**.\n- **Uptrend**: the highs rise each time (higher highs, HH) **and** the lows rise each time (higher lows, HL).\n- **Downtrend**: lower highs (LH) and lower lows (LL).\n- Anything else: **no clear trend** (a range or a mixed market).", "glossary": "trend"},
+        {"type": "callout", "tone": "key", "md": "This is a **description of the past**, not a forecast. An uptrend under this rule can end on the very next candle. Identifying a trend does not guarantee where price goes next."},
+        {"type": "misconception", "myth": "Once you spot higher highs and higher lows, price will keep rising.", "reality": "Structure describes what has happened. Trends end, often without warning, and many apparent trends in short samples are just random runs."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Swings on a chart",
+      "blocks": [
+        {"type": "chart", "scenario": "candles", "params": {"bars": 90, "variant": 2, "regime": "trend_up", "trend": "up"}, "caption": "A simulated market selected because it is an uptrend under this lesson's rule. Swing points are marked.", "describe": "A candlestick chart rising from lower left to upper right. Triangle markers sit above confirmed swing highs and below confirmed swing lows; each marked high and low is above the previous one.", "annotate": ["swings", "trend"]},
+        {"type": "callout", "tone": "simulated", "md": "This example was **chosen** from SOBA's market engine because it shows a clear trend. Clean examples like this are picked for teaching; they don't tell you how often clear trends happen."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-confirmed"},
+        {"type": "exercise", "id": "x-swing-highs"},
+        {"type": "exercise", "id": "x-trendline"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "exercise", "id": "x-trend"},
+        {"type": "question", "id": "q-uptrend-def"},
+        {"type": "question", "id": "q-pattern-guarantee"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "A swing high (this lesson): high above the 3 candles on each side; confirmed 3 candles later.",
+          "Uptrend: last three swing highs AND lows rising. Downtrend: both falling. Otherwise: no clear trend.",
+          "State your convention: traders define structure in different ways.",
+          "Structure describes the past; it does not guarantee the future."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-confirmed", "type": "single", "skills": ["structure"], "difficulty": 2,
+      "prompt": "Using this lesson's rule, the newest candle on your chart has the highest high of the last 20 candles. Is it a confirmed swing high?",
+      "choices": [
+        {"id": "a", "text": "Yes, it is the highest high"},
+        {"id": "b", "text": "Not yet: it needs 3 candles after it with lower highs"},
+        {"id": "c", "text": "No, swing highs must be bearish candles"}
+      ],
+      "answer": "b",
+      "explanation": "The rule compares the candle with the 3 candles after it, which don't exist yet. Until they close with lower highs, it is only a possible swing high.",
+      "hints": ["How many candles does the rule need AFTER the swing point?"],
+      "concept": "swing-high"
+    },
+    {
+      "id": "q-uptrend-def", "type": "single", "skills": ["structure"], "difficulty": 2,
+      "prompt": "The last three confirmed swing highs are 101.2, 102.0, 102.9 and the last three swing lows are 100.4, 100.1, 100.9. Under this lesson's rule, what is the trend?",
+      "choices": [
+        {"id": "a", "text": "Uptrend"},
+        {"id": "b", "text": "Downtrend"},
+        {"id": "c", "text": "No clear trend"}
+      ],
+      "answer": "c",
+      "explanation": "The highs rise, but the lows do not rise every time (100.4 to 100.1 is lower). The rule needs both highs and lows rising, so this is no clear trend under this convention.",
+      "hints": ["Check the highs and the lows separately.", "Does each low rise above the previous one?"],
+      "concept": "trend"
+    },
+    {
+      "id": "q-pattern-guarantee", "type": "truefalse", "skills": ["structure", "decisions"], "difficulty": 1,
+      "prompt": "True or false: if the market is in an uptrend under this lesson's rule, the next swing high will be higher.",
+      "answer": false,
+      "explanation": "The rule describes past swings. It makes no promise about the next one: trends can stop or reverse at any time.",
+      "concept": "trend"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-swing-highs", "kind": "swing_mark", "skills": ["structure"], "difficulty": 1,
+      "title": "Mark swing highs",
+      "prompt": "Click at least 3 confirmed swing highs on the chart (a high above the highs of the 3 candles on each side). Then submit.",
+      "explanation": "Swing highs were checked with the 3-candle rule on the visible candles only.",
+      "hints": ["Look for peaks with three lower highs on both sides.", "Ignore the last three candles: they can't be confirmed yet."],
+      "concept": "swing-high",
+      "params": {"side": "high", "bars": 60}
+    },
+    {
+      "id": "x-trendline", "kind": "trendline", "skills": ["structure", "technical"], "difficulty": 2,
+      "title": "Draw an uptrend line",
+      "prompt": "Draw a rising trendline under the price: click on one swing low, then on a later swing low. Price should mostly stay above the line between your two points.",
+      "explanation": "A trendline connects swing points; it is a drawing that helps you see the slope of the trend, not a barrier price must respect.",
+      "hints": ["Start at a clear swing low on the left half of the chart.", "Pick a later swing low so that few candles close below the line between them."],
+      "concept": "trendline",
+      "params": {"direction": "up", "bars": 90}
+    },
+    {
+      "id": "x-trend", "kind": "trend_classify", "skills": ["structure"], "difficulty": 2,
+      "title": "Classify the trend",
+      "prompt": "Using this lesson's rule (last three confirmed swing highs and lows), is this market in an uptrend, a downtrend or no clear trend?",
+      "explanation": "Each variant was generated by the market engine and labelled with the lesson's rule using only the candles you can see.",
+      "hints": ["Find the last three confirmed swing highs.", "Then the last three confirmed swing lows. Do both rise, both fall, or neither?"],
+      "concept": "trend",
+      "params": {"bars": 90}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["Swing and trend conventions defined in this lesson; implementation in backend/src/soba/academy/scenarios.py"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

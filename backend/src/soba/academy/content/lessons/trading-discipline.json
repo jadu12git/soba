@@ -1,0 +1,117 @@
+{
+  "id": "trading-discipline",
+  "version": 1,
+  "module": "decisions",
+  "title": "Trading discipline and the no-trade decision",
+  "description": "Following a written plan, judging decisions by process rather than outcome, and why not trading is often the right call.",
+  "difficulty": "beginner",
+  "minutes": 9,
+  "status": "published",
+  "objectives": [
+    "Separate the quality of a decision from its outcome",
+    "Check a trade against explicit plan rules",
+    "Treat 'no trade' as a valid, deliberate decision"
+  ],
+  "prerequisites": [],
+  "skills": ["decisions"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Good decisions can lose",
+      "blocks": [
+        {"type": "text", "md": "In an uncertain market, a well-reasoned trade can lose and a careless one can win. If you judge yourself only by profit, you can learn the wrong lessons. Discipline means **deciding with explicit rules, following them, and reviewing whether you did**, whatever the result."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Process versus outcome",
+      "blocks": [
+        {"type": "definition", "term": "Outcome bias", "md": "Judging a decision by its result instead of by the information and reasoning available when it was made.", "glossary": "outcome-bias"},
+        {"type": "text", "md": "A **trading plan** writes the rules down before the market tempts you:\n- which instruments and times you trade;\n- the exact **entry conditions**;\n- the **maximum planned risk** per trade and per session;\n- how you exit (stop, target, time);\n- the conditions under which you **don't trade**.\n\nAfter each trade, ask: *did I follow the plan?* A loss that followed the plan is a normal cost of an uncertain process. A win that broke the plan is a warning, not a success."},
+        {"type": "callout", "tone": "key", "md": "**Not trading is a decision.** When your entry conditions don't appear, waiting is following the plan. SOBA's Trading Discipline Lab can be completed without placing a single trade."},
+        {"type": "text", "md": "Common patterns that pull traders away from their plan include **overtrading** (trading more than the plan allows), **revenge trading** (trading to win back a loss), **fear of missing out** and **moving a stop further away** to avoid taking a loss. These are behaviours to notice in your own records. They are described here as concepts; SOBA never guesses anyone's feelings from their trades."},
+        {"type": "misconception", "myth": "If a trade made money, I made a good decision.", "reality": "Maybe. A profit can come from luck or from breaking your rules. Judge the decision by whether it followed a sound plan with the information available."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-outcome-bias"},
+        {"type": "reflection", "id": "r-plan", "prompt": "Write the one rule from your own (or a hypothetical) trading plan that you think would be hardest to follow, and why.", "rubric": ["States a specific rule", "Describes a situation where it would be tempting to break it", "Names what you could do in that moment instead"]}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-no-trade"},
+        {"type": "question", "id": "q-rule-follow"},
+        {"type": "question", "id": "q-patterns"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Judge decisions by process and available information, not only by result.",
+          "Write the plan down: entries, risk limits, exits and no-trade conditions.",
+          "A planned loss is normal; a profitable rule break is a warning.",
+          "Choosing not to trade is often the disciplined decision."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-outcome-bias", "type": "single", "skills": ["decisions"], "difficulty": 1,
+      "prompt": "A trader ignored their risk limit, tripled their size and made a large profit. What is the most accurate review?",
+      "choices": [
+        {"id": "a", "text": "The decision broke the plan; the profit doesn't make it a good decision"},
+        {"id": "b", "text": "It was a good decision because it made money"},
+        {"id": "c", "text": "The risk limit was wrong and should be tripled"}
+      ],
+      "answer": "a",
+      "explanation": "The result was favourable, but the process broke an explicit rule. Repeating it risks a much larger loss next time. That is outcome bias in action.",
+      "concept": "outcome-bias"
+    },
+    {
+      "id": "q-no-trade", "type": "single", "skills": ["decisions"], "difficulty": 1,
+      "prompt": "Your plan says: enter only after a 5-minute candle closes above the marked level. Two hours pass and no candle does. What follows the plan?",
+      "choices": [
+        {"id": "a", "text": "Not trading"},
+        {"id": "b", "text": "Entering anyway so the session isn't wasted"},
+        {"id": "c", "text": "Lowering the level so that the condition is met"}
+      ],
+      "answer": "a",
+      "explanation": "The entry condition never occurred, so the disciplined decision is no trade. Changing the rule after the fact to create a trade is exactly what a plan prevents.",
+      "concept": "trading-plan"
+    },
+    {
+      "id": "q-rule-follow", "type": "multi", "skills": ["decisions", "risk"], "difficulty": 2,
+      "prompt": "Plan: max planned risk 100 USD, a stop loss on every trade, at most 2 trades per session. Which trades broke the plan? Select all that apply.",
+      "choices": [
+        {"id": "a", "text": "Trade 1: risk 90 USD, stop attached, lost 95 USD after slippage"},
+        {"id": "b", "text": "Trade 2: risk 150 USD, stop attached, won 300 USD"},
+        {"id": "c", "text": "Trade 3: the session's third trade, risk 50 USD, stop attached"},
+        {"id": "d", "text": "Trade 4: no stop loss, closed manually at breakeven"}
+      ],
+      "answer": ["b", "c", "d"],
+      "explanation": "Trade 1 followed the plan; its extra loss came from slippage, not a rule break. Trade 2 exceeded the risk limit (winning doesn't change that), trade 3 exceeded the trade count and trade 4 had no stop.",
+      "hints": ["Check each trade against each rule, ignoring whether it made money."],
+      "concept": "trading-plan"
+    },
+    {
+      "id": "q-patterns", "type": "truefalse", "skills": ["decisions"], "difficulty": 1,
+      "prompt": "True or false: if a trader places several trades quickly after a loss, SOBA can conclude that they were angry.",
+      "answer": false,
+      "explanation": "Trading records show what happened, not why. SOBA may point out that trades followed a loss closely, but only you can say what you felt; that is why the journal asks rather than assumes.",
+      "concept": "revenge-trading"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA journal review fields and tags (backend/src/soba/journal/catalog.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

@@ -1,0 +1,119 @@
+{
+  "id": "drawdown",
+  "version": 1,
+  "module": "risk",
+  "title": "Drawdown and recovery",
+  "description": "Measuring falls from a peak, and why losses need larger gains to recover.",
+  "difficulty": "beginner",
+  "minutes": 8,
+  "status": "published",
+  "objectives": [
+    "Compute a drawdown in money and percent",
+    "Compute the gain needed to recover from a drawdown",
+    "Explain why capital preservation matters"
+  ],
+  "prerequisites": [{"id": "planned-risk", "required": false}],
+  "skills": ["risk", "performance"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Down 50%, up 50%: even?",
+      "blocks": [
+        {"type": "text", "md": "If an account falls 50% and then rises 50%, it is **not** back where it started. Understanding why is the heart of capital preservation."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Drawdown",
+      "blocks": [
+        {"type": "definition", "term": "Drawdown", "md": "The fall of equity from its **highest previous value** (the running peak) to a later low, in money or as a percentage of the peak. The **maximum drawdown** is the largest such fall in a period.", "glossary": "drawdown"},
+        {"type": "formula", "title": "Drawdown percentage", "expr": "drawdown % = (peak - current) / peak x 100", "where": [{"symbol": "peak", "meaning": "highest equity so far"}], "example": "peak 12,000, now 9,000: 3,000 / 12,000 = 25%"},
+        {"type": "formula", "title": "Gain needed to recover", "expr": "required gain % = drawdown % / (100 - drawdown %) x 100", "where": [{"symbol": "drawdown %", "meaning": "the fall from the peak"}], "example": "50% drawdown: 50 / 50 x 100 = 100% gain needed"},
+        {"type": "diagram", "name": "drawdown", "caption": "An equity curve with its running peak and the drawdown below it.", "describe": "An equity line that rises to a peak, falls to a trough and recovers. A dashed line follows the running peak and the shaded gap between peak and equity is the drawdown."},
+        {"type": "text", "md": "After a loss, the remaining capital is smaller, so the same percentage gain recovers less money. A 10% drawdown needs about 11.1% to recover, 25% needs 33.3%, 50% needs 100%. This asymmetry is why risk management focuses on **limiting large drawdowns**."},
+        {"type": "callout", "tone": "info", "md": "Losing streaks are normal even for sound processes: with a 50% win rate, a run of 6 losses in a row is quite likely over a few hundred trades. The Performance Analytics workspace shows your own drawdowns, measured from SOBA's equity records."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Recovery calculator",
+      "blocks": [
+        {"type": "calculator", "calc": "drawdown_recovery", "preset": {"drawdown_pct": "50"}, "note": "A 50% loss requires a 100% gain on the remaining capital to return to the original value."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-dd-pct"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "exercise", "id": "x-maxdd"},
+        {"type": "question", "id": "q-recovery"},
+        {"type": "question", "id": "q-even"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Drawdown = fall from the running peak, in money or percent.",
+          "Recovery gain = drawdown / (100 - drawdown) x 100: 50% down needs 100% up.",
+          "Large drawdowns are disproportionately hard to recover from.",
+          "Losing streaks happen even with sound processes; plan for them."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-dd-pct", "type": "numeric", "skills": ["risk"], "difficulty": 1,
+      "prompt": "Equity peaked at 15,000 USD and is now 12,000 USD. What is the drawdown in percent?",
+      "answer": "20", "tolerance": "0.05", "unit": "%",
+      "explanation": "(15,000 - 12,000) / 15,000 x 100 = 20%.",
+      "hints": ["Divide the fall by the PEAK, not by the current value."],
+      "mistakes": [{"value": "25", "feedback": "That divides by the current value (12,000). Drawdown is measured from the peak."}],
+      "concept": "drawdown"
+    },
+    {
+      "id": "q-recovery", "type": "numeric", "skills": ["risk", "statistics"], "difficulty": 2,
+      "prompt": "An account is in a 40% drawdown. What percentage gain on the remaining capital is needed to get back to the peak? (one decimal)",
+      "answer": "66.7", "tolerance": "0.1", "unit": "%",
+      "explanation": "40 / (100 - 40) x 100 = 66.67%. From 60 you need +40, which is 66.7% of 60.",
+      "hints": ["Imagine the peak was 100. What is left, and how much must be gained?"],
+      "mistakes": [{"value": "40", "feedback": "A 40% gain on a smaller balance isn't enough: 60 x 1.4 = 84."}],
+      "concept": "drawdown"
+    },
+    {
+      "id": "q-even", "type": "single", "skills": ["risk", "statistics"], "difficulty": 1,
+      "prompt": "An account of 10,000 loses 50%, then gains 50%. Where does it end?",
+      "choices": [
+        {"id": "a", "text": "7,500"},
+        {"id": "b", "text": "10,000"},
+        {"id": "c", "text": "12,500"}
+      ],
+      "answer": "a",
+      "explanation": "10,000 x 0.5 = 5,000, then 5,000 x 1.5 = 7,500. The gain applies to a smaller amount.",
+      "concept": "drawdown"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-maxdd", "kind": "trade_stats", "skills": ["risk", "performance"], "difficulty": 2,
+      "title": "Find the maximum drawdown",
+      "prompt": "Starting from 10,000 USD, the trades below happened in order. What was the maximum drawdown in USD (largest fall from a running peak of equity)?",
+      "explanation": "The answer comes from the same drawdown function Performance Analytics uses, applied to the equity after each trade.",
+      "hints": ["Write the equity after each trade.", "Track the highest equity so far; the drawdown is peak minus current equity.", "The answer is the largest of those drawdowns."],
+      "concept": "drawdown",
+      "params": {"metric": "max_drawdown"}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA analytics drawdown method (backend/src/soba/analytics/metrics.py, docs/analytics/METHOD.md)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

@@ -1,0 +1,128 @@
+{
+  "id": "expectancy",
+  "version": 1,
+  "module": "performance",
+  "title": "Expectancy, profit factor and sample size",
+  "description": "The average result per trade, how gross wins compare with gross losses, and how much a small sample can tell you.",
+  "difficulty": "intermediate",
+  "minutes": 10,
+  "status": "published",
+  "objectives": [
+    "Compute expectancy two equivalent ways",
+    "Compute and interpret profit factor",
+    "Explain why a small sample of trades is weak evidence"
+  ],
+  "prerequisites": [{"id": "win-rate", "required": false}],
+  "skills": ["performance", "statistics"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "One number for 'how much per trade'",
+      "blocks": [
+        {"type": "text", "md": "Win rate tells you how often; average win and loss tell you how much. **Expectancy** combines them into the average result per trade, and **profit factor** compares everything won with everything lost. Neither means much on a handful of trades."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Expectancy and profit factor",
+      "blocks": [
+        {"type": "formula", "title": "Expectancy (average result per trade)", "expr": "expectancy = net result / number of trades = win rate x average win - loss rate x average loss", "where": [{"symbol": "win rate, loss rate", "meaning": "as fractions (0.6, not 60)"}, {"symbol": "average loss", "meaning": "as a positive number"}], "example": "0.6 x 50 - 0.4 x 60 = 30 - 24 = 6 USD per trade"},
+        {"type": "formula", "title": "Profit factor", "expr": "profit factor = gross profit / gross loss", "where": [{"symbol": "gross profit", "meaning": "sum of all winning trades"}, {"symbol": "gross loss", "meaning": "sum of all losing trades, as a positive number"}], "example": "won 1,500, lost 1,200: 1.25. Above 1 the record made money; below 1 it lost."},
+        {"type": "text", "md": "Expectancy can also be measured in **R** (average R-multiple), which compares trades of different sizes fairly. SOBA's analytics show both money and R where planned risk is known."},
+        {"type": "definition", "term": "Sample size", "md": "How many trades a statistic is based on. With 10 trades, a win rate of 60% is consistent with a true rate anywhere from about 31% to 83% (95% Wilson interval). SOBA's analytics label small samples instead of hiding them.", "glossary": "sample-size"},
+        {"type": "callout", "tone": "simulated", "md": "Results in SOBA come from simulated markets. Even a large sample of good simulated results is **not evidence of future real-world profits**: real markets, costs and your own behaviour with real money all differ."},
+        {"type": "misconception", "myth": "Ten winning trades prove a strategy works.", "reality": "Ten trades are a tiny sample: luck alone often produces streaks like that. Look for consistency over many trades and across different market conditions."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Expectancy calculator",
+      "blocks": [
+        {"type": "calculator", "calc": "expectancy", "preset": {"win_rate": "60", "avg_win": "50", "avg_loss": "60"}, "note": "Hypothetical inputs. Change the win rate to see where expectancy crosses zero."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-pf"},
+        {"type": "exercise", "id": "x-pf"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "exercise", "id": "x-expectancy"},
+        {"type": "question", "id": "q-calc"},
+        {"type": "question", "id": "q-sample"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Expectancy = net / trades = WR x avg win - LR x avg loss.",
+          "Profit factor = gross profit / gross loss; above 1 made money.",
+          "Small samples are weak evidence; look at confidence intervals.",
+          "Simulated results are not evidence of real-world profitability."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-pf", "type": "numeric", "skills": ["performance"], "difficulty": 1,
+      "prompt": "Winning trades added up to 2,400 USD and losing trades to 1,600 USD. What is the profit factor?",
+      "answer": "1.5", "tolerance": "0.01",
+      "explanation": "2,400 / 1,600 = 1.5.",
+      "mistakes": [{"value": "0.67", "feedback": "That is gross loss / gross profit. Put the profit on top."}],
+      "concept": "profit-factor"
+    },
+    {
+      "id": "q-calc", "type": "numeric", "skills": ["performance", "statistics"], "difficulty": 2,
+      "prompt": "Win rate 40%, average win 150 USD, average loss 80 USD. What is the expectancy per trade in USD?",
+      "answer": "12", "tolerance": "0.01", "unit": "USD",
+      "explanation": "0.4 x 150 - 0.6 x 80 = 60 - 48 = 12 USD per trade.",
+      "hints": ["Use the rates as fractions: 0.4 and 0.6.", "Expectancy = WR x avg win - LR x avg loss."],
+      "mistakes": [{"value": "28", "feedback": "The loss rate is 1 - 0.4 = 0.6, not 0.4."}, {"value": "70", "feedback": "That's average win - average loss; weight each by how often it happens."}],
+      "concept": "expectancy"
+    },
+    {
+      "id": "q-sample", "type": "single", "skills": ["statistics"], "difficulty": 2,
+      "prompt": "After 8 trades, a strategy shows a 75% win rate. What is the most reasonable conclusion?",
+      "choices": [
+        {"id": "a", "text": "The sample is too small to say much; the true win rate could be much lower or higher"},
+        {"id": "b", "text": "The strategy wins 75% of the time"},
+        {"id": "c", "text": "It is proven and can be used with real money"}
+      ],
+      "answer": "a",
+      "explanation": "With 8 trades the 95% interval for the win rate is very wide (roughly 41% to 93%). More trades, in different conditions, are needed. And simulated results never prove real-world performance.",
+      "concept": "sample-size"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-pf", "kind": "trade_stats", "skills": ["performance"], "difficulty": 1,
+      "title": "Compute the profit factor",
+      "prompt": "These are net results after costs. Compute the profit factor (two decimals).",
+      "explanation": "Computed with the trade statistics function behind Performance Analytics.",
+      "hints": ["Add up the winning trades and the losing trades separately.", "Divide gross profit by gross loss (as a positive number)."],
+      "concept": "profit-factor",
+      "params": {"metric": "profit_factor"}
+    },
+    {
+      "id": "x-expectancy", "kind": "trade_stats", "skills": ["performance", "statistics"], "difficulty": 2,
+      "title": "Compute the expectancy",
+      "prompt": "These are net results after costs. Compute the expectancy per trade in USD (two decimals).",
+      "explanation": "Computed with the trade statistics function behind Performance Analytics: net result divided by the number of trades.",
+      "hints": ["Add all results (wins positive, losses negative).", "Divide by the number of trades."],
+      "concept": "expectancy",
+      "params": {"metric": "expectancy"}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA analytics statistics and Wilson intervals (backend/src/soba/analytics/metrics.py, docs/analytics/METHOD.md)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

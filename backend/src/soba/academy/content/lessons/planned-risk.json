@@ -1,0 +1,117 @@
+{
+  "id": "planned-risk",
+  "version": 1,
+  "module": "risk",
+  "title": "Planned risk",
+  "description": "Deciding in advance how much you are prepared to lose on a trade, in money and in percent.",
+  "difficulty": "beginner",
+  "minutes": 7,
+  "status": "published",
+  "objectives": [
+    "Turn a percentage risk limit into a money budget",
+    "Define planned risk and 1R",
+    "Explain the difference between planned and realized risk"
+  ],
+  "prerequisites": [],
+  "skills": ["risk"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "The question before every trade",
+      "blocks": [
+        {"type": "text", "md": "Before asking *how much could I make?*, risk management asks **how much am I prepared to lose if I'm wrong?** Deciding this in advance keeps one bad trade, or a run of them, from doing serious damage to an account."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Planned risk in money and percent",
+      "blocks": [
+        {"type": "definition", "term": "Planned risk", "md": "The amount you expect to lose if the trade reaches its stop loss: the distance from entry to stop, times quantity and contract multiplier, plus expected costs.", "glossary": "planned-risk"},
+        {"type": "formula", "title": "Risk budget from a percentage limit", "expr": "risk budget = account equity x risk % / 100", "where": [{"symbol": "account equity", "meaning": "balance plus open profit or loss"}, {"symbol": "risk %", "meaning": "a limit you set for yourself"}], "example": "10,000 USD x 1% = 100 USD per trade"},
+        {"type": "definition", "term": "1R", "md": "Your planned risk on one trade, used as a unit. A trade that loses its full planned risk is **-1R**; one that gains twice the planned risk is **+2R**. R lets you compare trades of different sizes.", "glossary": "r-multiple"},
+        {"type": "callout", "tone": "caution", "md": "There is **no universal \"right\" percentage**. Examples in SOBA use 0.5%, 1% or 2% to show how the numbers work, not as advice. A suitable limit depends on the person, the strategy, how often it trades and how many losses in a row it can produce."},
+        {"type": "definition", "term": "Planned vs realized risk", "md": "**Planned** risk is what the stop should cost. **Realized** loss is what actually happened. They differ when a stop fills beyond its price (slippage), when the spread is wider than expected, or when you move or remove the stop.", "glossary": "realized-risk"}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Try the numbers",
+      "blocks": [
+        {"type": "calculator", "calc": "planned_risk", "preset": {"equity": "10000", "risk_pct": "1"}, "note": "Change the equity and the percentage to see the budget. These are hypothetical inputs, not recommendations."},
+        {"type": "calculator", "calc": "losing_streak", "preset": {"equity": "10000", "risk_pct": "2", "losses": "8"}, "note": "A hypothetical run of losses at a fixed percentage of the remaining equity."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-r-loss"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-budget"},
+        {"type": "question", "id": "q-planned-vs-realized"},
+        {"type": "question", "id": "q-universal"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Decide the loss you accept before entering: the risk budget.",
+          "Budget = equity x risk % / 100. 1R = one trade's planned risk.",
+          "No single percentage suits everyone; SOBA's numbers are examples.",
+          "Realized losses can exceed planned risk through slippage, wider spreads or moved stops."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-r-loss", "type": "numeric", "skills": ["risk"], "difficulty": 1,
+      "prompt": "Your planned risk on a trade is 80 USD. The trade loses 120 USD. What is the result in R?",
+      "answer": "-1.5", "tolerance": "0.01", "unit": "R",
+      "explanation": "R = result / planned risk = -120 / 80 = -1.5R. The loss was larger than planned, which points to slippage, costs or a moved stop.",
+      "hints": ["Divide the result by the planned risk; keep the sign."],
+      "mistakes": [{"value": "1.5", "feedback": "Keep the sign: a loss is a negative R."}],
+      "concept": "r-multiple"
+    },
+    {
+      "id": "q-budget", "type": "numeric", "skills": ["risk"], "difficulty": 1,
+      "prompt": "Account equity is 8,000 USD and your hypothetical rule allows 1.5% risk per trade. What is the risk budget in USD?",
+      "answer": "120", "tolerance": "0.01", "unit": "USD",
+      "explanation": "8,000 x 1.5 / 100 = 120 USD.",
+      "hints": ["Budget = equity x risk % / 100."],
+      "mistakes": [{"value": "12000", "feedback": "Divide by 100: 1.5% is 0.015 of the equity."}],
+      "concept": "planned-risk"
+    },
+    {
+      "id": "q-planned-vs-realized", "type": "multi", "skills": ["risk", "execution"], "difficulty": 2,
+      "prompt": "Which can make a realized loss larger than the planned risk? Select all that apply.",
+      "choices": [
+        {"id": "a", "text": "The stop fills beyond its price after a jump"},
+        {"id": "b", "text": "The spread is wider than assumed"},
+        {"id": "c", "text": "Moving the stop further away during the trade"},
+        {"id": "d", "text": "Using a smaller position than planned"}
+      ],
+      "answer": ["a", "b", "c"],
+      "explanation": "Slippage, wider spreads and a widened stop all increase the loss beyond plan. A smaller position reduces it.",
+      "concept": "realized-risk"
+    },
+    {
+      "id": "q-universal", "type": "truefalse", "skills": ["risk", "decisions"], "difficulty": 1,
+      "prompt": "True or false: risking exactly 1% per trade is the correct rule for every trader and every strategy.",
+      "answer": false,
+      "explanation": "Percentages used in lessons are examples. What fits depends on the person, the strategy and how many losses in a row it can produce.",
+      "concept": "planned-risk"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA journal R-multiple definition (backend/src/soba/journal/facts.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

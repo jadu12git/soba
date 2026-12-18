@@ -44,9 +44,10 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 5  # 2: executions unique per (order, quote, price level); 3: watchlists;
+SCHEMA_VERSION = 6  # 2: executions unique per (order, quote, price level); 3: watchlists;
 # 4: trading journal (journal_* tables; see soba/journal/service.py);
-# 5: performance analytics (analytics_* tables; see soba/analytics/)
+# 5: performance analytics (analytics_* tables; see soba/analytics/);
+# 6: trading academy (academy_* tables; see soba/academy/service.py)
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -534,6 +535,161 @@ CREATE TABLE IF NOT EXISTS analytics_prefs (
   updated_at INTEGER NOT NULL
 );
 
+-- Trading Academy (version 6). Learning records only: they never reference a brokerage account.
+-- Lab accounts live in a separate lab database (soba/academy/labs.py), so nothing here can change a
+-- balance, an order or a trade, and lab activity can't reach the journal or analytics.
+CREATE TABLE IF NOT EXISTS academy_profiles (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  data TEXT NOT NULL,               -- onboarding answers, path, pace, timezone, preferences
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS academy_progress (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  lesson_id TEXT NOT NULL,
+  lesson_version INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('started', 'completed')),
+  section INTEGER NOT NULL DEFAULT 0,  -- furthest section reached
+  position INTEGER NOT NULL DEFAULT 0, -- section shown last (resume point)
+  blocks TEXT NOT NULL DEFAULT '[]',   -- ids of completed blocks
+  started_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  PRIMARY KEY (user_id, lesson_id)
+);
+CREATE TABLE IF NOT EXISTS academy_attempts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  item TEXT NOT NULL,               -- "<lesson>/<item>" or "assessment:<module>" / "diagnostic"
+  item_kind TEXT NOT NULL CHECK (item_kind IN ('question', 'exercise', 'reflection', 'assessment', 'lab_task')),
+  item_version INTEGER NOT NULL,
+  content_version TEXT NOT NULL,    -- curriculum version + fingerprint when attempted
+  context TEXT NOT NULL,            -- lesson | assessment | diagnostic | review | lab
+  context_id TEXT,
+  variant INTEGER,                  -- exercise scenario variant (server-only)
+  status TEXT NOT NULL CHECK (status IN ('open', 'submitted')),
+  submission TEXT,
+  result TEXT,
+  score REAL,
+  passed INTEGER,
+  hints INTEGER NOT NULL DEFAULT 0,
+  revealed INTEGER NOT NULL DEFAULT 0,
+  client_key TEXT,                  -- idempotency key from the client (network retries)
+  created_at INTEGER NOT NULL,
+  submitted_at INTEGER,
+  UNIQUE (user_id, client_key)
+);
+CREATE INDEX IF NOT EXISTS academy_attempts_item ON academy_attempts(user_id, item, created_at);
+CREATE INDEX IF NOT EXISTS academy_attempts_ctx ON academy_attempts(user_id, context, context_id);
+CREATE TABLE IF NOT EXISTS academy_evidence (
+  attempt_id TEXT NOT NULL REFERENCES academy_attempts(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  skill TEXT NOT NULL,
+  item TEXT NOT NULL,
+  item_kind TEXT NOT NULL,
+  difficulty INTEGER NOT NULL,
+  weight REAL NOT NULL,
+  score REAL NOT NULL,
+  variant INTEGER,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (attempt_id, skill)
+);
+CREATE INDEX IF NOT EXISTS academy_evidence_skill ON academy_evidence(user_id, skill, created_at);
+CREATE TABLE IF NOT EXISTS academy_xp (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  key TEXT NOT NULL,                -- one reward per key: duplicates are impossible
+  amount INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  ref TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, key)
+);
+CREATE TABLE IF NOT EXISTS academy_achievements (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  achievement_id TEXT NOT NULL,
+  awarded_at INTEGER NOT NULL,
+  evidence TEXT NOT NULL,
+  PRIMARY KEY (user_id, achievement_id)
+);
+CREATE TABLE IF NOT EXISTS academy_days (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  day TEXT NOT NULL,                -- learner's local calendar date (real time, not market time)
+  activities INTEGER NOT NULL,
+  first_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, day)
+);
+CREATE TABLE IF NOT EXISTS academy_reviews (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  item TEXT NOT NULL,               -- "<lesson>/<question>"
+  box INTEGER NOT NULL,             -- Leitner box 1..5
+  due_at INTEGER NOT NULL,
+  last_at INTEGER NOT NULL,
+  lapses INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, item)
+);
+CREATE INDEX IF NOT EXISTS academy_reviews_due ON academy_reviews(user_id, due_at);
+CREATE TABLE IF NOT EXISTS academy_recommendations (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  rule TEXT NOT NULL,
+  skill TEXT NOT NULL,
+  target_kind TEXT NOT NULL,        -- lesson | lab | review
+  target_id TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  explanation TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'accepted', 'dismissed', 'saved')),
+  strength INTEGER NOT NULL,        -- how much evidence (e.g. number of tagged trades)
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (user_id, rule, target_id)
+);
+CREATE TABLE IF NOT EXISTS academy_bookmarks (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('lesson', 'glossary', 'concept', 'lab')),
+  ref TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  folder TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, kind, ref)
+);
+CREATE TABLE IF NOT EXISTS academy_notes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  lesson_id TEXT,
+  ref TEXT,                         -- optional concept/glossary/journal entry reference
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS academy_notes_user ON academy_notes(user_id, updated_at);
+CREATE TABLE IF NOT EXISTS academy_labs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  lab_id TEXT NOT NULL,
+  content_version TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'completed', 'closed')),
+  lab_account TEXT,                 -- account id in the LAB database (never a personal account)
+  lab_market TEXT,
+  genesis INTEGER,
+  sim_start INTEGER,
+  sim_now INTEGER,
+  variant INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT '{}',
+  result TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS academy_labs_user ON academy_labs(user_id, lab_id, created_at);
+CREATE TABLE IF NOT EXISTS academy_certificates (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  scope TEXT NOT NULL,              -- module id
+  issued_at INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  UNIQUE (user_id, scope)
+);
+
 CREATE TABLE IF NOT EXISTS marks (
   instance TEXT NOT NULL,
   symbol TEXT NOT NULL,
@@ -588,7 +744,7 @@ class Store:
                 if row[0] < 2:
                     self._upgrade_to_2()
                 if row[0] < SCHEMA_VERSION:
-                    # Versions 3, 4 and 5 only add tables and indexes (created above by
+                    # Versions 3 to 6 only add tables and indexes (created above by
                     # CREATE ... IF NOT EXISTS), so nothing else has to change.
                     self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 

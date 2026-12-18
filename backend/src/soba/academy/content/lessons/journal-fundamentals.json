@@ -1,0 +1,107 @@
+{
+  "id": "journal-fundamentals",
+  "version": 1,
+  "module": "decisions",
+  "title": "Trading journal fundamentals",
+  "description": "What to record about a trade, when to review it, and how to turn reviews into one concrete improvement.",
+  "difficulty": "beginner",
+  "minutes": 7,
+  "status": "published",
+  "objectives": [
+    "Know what SOBA's journal records automatically and what only you can add",
+    "Write a useful review: plan, execution, result, lesson",
+    "Turn a review into one specific next action"
+  ],
+  "prerequisites": [{"id": "trading-discipline", "required": false}],
+  "skills": ["decisions", "performance"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Memory is not a record",
+      "blocks": [
+        {"type": "text", "md": "After a few dozen trades, memory keeps the dramatic ones and forgets the rest. A journal keeps every trade, so you can look for patterns in your own decisions instead of in your impressions."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "What goes in a review",
+      "blocks": [
+        {"type": "text", "md": "**SOBA records automatically** (from the broker's records, when a position closes): instrument, side, entries and exits, quantity, costs, net result, R-multiple when you had a stop, and a chart snapshot.\n\n**Only you can add:** why you entered, whether you followed your plan, what you felt (if you want to note it), what you did well, what to improve, and the lesson for next time."},
+        {"type": "definition", "term": "A useful review", "md": "Answers four questions: **What was the plan?** **Did I execute it?** **What happened?** **What will I do differently, specifically?** \"Be more patient\" is vague; \"wait for the 5-minute close above the level before entering\" is an action.", "glossary": "trade-review"},
+        {"type": "callout", "tone": "info", "md": "Review **soon after** the trade closes, while you remember your reasoning, but judge it by the process, not the P&L. Tags like \"Excessive planned risk\" or \"Followed the plan\" let SOBA count patterns across many trades, and the Academy can suggest lessons from tags you chose yourself."},
+        {"type": "callout", "tone": "simulated", "md": "Journal and Academy notes are private. Academy learning notes are kept separately from your trade journal."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-auto-vs-you"},
+        {"type": "reflection", "id": "r-review", "prompt": "Think of a recent trade (simulated or imagined). Write a short review answering: what was the plan, did you follow it, what happened, and one specific thing you'll do next time.", "rubric": ["Describes the plan before the trade", "Says whether the plan was followed", "Separates the result from the decision", "Names one specific, checkable action"]}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-review-when"},
+        {"type": "question", "id": "q-good-entry"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "SOBA journals every closed trade from the broker's records; you add the reasoning.",
+          "A good review covers plan, execution, result and one specific next action.",
+          "Review soon after closing, and judge the process rather than the P&L.",
+          "Tags make patterns countable across many trades."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-auto-vs-you", "type": "multi", "skills": ["decisions"], "difficulty": 1,
+      "prompt": "Which of these can ONLY you add to a SOBA journal entry? Select all that apply.",
+      "choices": [
+        {"id": "a", "text": "Why you entered the trade"},
+        {"id": "b", "text": "Whether you followed your plan"},
+        {"id": "c", "text": "The trade's net result after costs"},
+        {"id": "d", "text": "The lesson you take from it"}
+      ],
+      "answer": ["a", "b", "d"],
+      "explanation": "The net result is computed by SOBA from the broker's records. Reasons, plan adherence and lessons only exist in your head until you write them down.",
+      "concept": "trade-review"
+    },
+    {
+      "id": "q-review-when", "type": "single", "skills": ["decisions"], "difficulty": 1,
+      "prompt": "When is a trade review most useful?",
+      "choices": [
+        {"id": "a", "text": "Soon after the trade closes, judged against the plan"},
+        {"id": "b", "text": "Only after losing trades"},
+        {"id": "c", "text": "Only at the end of the year"}
+      ],
+      "answer": "a",
+      "explanation": "Reviewing soon keeps your reasoning fresh; reviewing every trade, winners included, avoids learning only from losses.",
+      "concept": "trade-review"
+    },
+    {
+      "id": "q-good-entry", "type": "single", "skills": ["decisions"], "difficulty": 2,
+      "prompt": "Which 'next time' note is the most useful?",
+      "choices": [
+        {"id": "a", "text": "Before entering, check that the stop distance gives a size within my 100 USD limit"},
+        {"id": "b", "text": "Trade better"},
+        {"id": "c", "text": "Don't lose money next time"}
+      ],
+      "answer": "a",
+      "explanation": "A useful action is specific and checkable. 'Trade better' and 'don't lose money' can't be checked or practised.",
+      "concept": "trade-review"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA trading journal (backend/src/soba/journal/, docs/journal/METHOD.md)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

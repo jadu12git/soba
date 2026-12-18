@@ -232,7 +232,7 @@ class Broker:
         (received at wall time 0), so it can't be traded on, and has sequence -1, so the first
         live tick of the restarted market always replaces it."""
         for mid, sym in self._marked_keys():
-            if self.quotes.get(mid, sym) is not None:
+            if mid not in self.markets or self.quotes.get(mid, sym) is not None:
                 continue
             m = self.store.mark(self.markets[mid].instance, sym)
             if m is not None:
@@ -332,6 +332,25 @@ class Broker:
                 if st is not None:
                     self._load_account(self.store_account(st.account.id))
                 raise
+
+    # ======================================================== attachable markets
+    def attach_market(self, market: MarketView) -> None:
+        """Add a market after start-up (the Academy's lab markets are created on demand). Its
+        accounts, if any were loaded from the store, become tradable again, valued at the last
+        saved price until the market's first new tick."""
+        with self.lock:
+            self.markets[market.market_id] = market
+            self.instruments[market.market_id] = InstrumentRegistry(market.specs)
+            self._restore_marks()
+
+    def detach_market(self, market_id: str) -> None:
+        """Forget a market (its accounts stay in the store). Ticks for it are ignored."""
+        with self.lock:
+            self.save_marks()
+            self.markets.pop(market_id, None)
+            self.instruments.pop(market_id, None)
+            self.quotes.reset(market_id)
+            self._depth = {k: v for k, v in self._depth.items() if k[0] != market_id}
 
     def store_account(self, account_id: str) -> Account:
         for a in self.store.load_accounts():
@@ -1789,7 +1808,7 @@ class Broker:
             with self.store.tx():
                 for mid, sym in self._marked_keys():
                     q = self.quotes.get(mid, sym)
-                    if q is not None:
+                    if q is not None and mid in self.markets:
                         inst = self.markets[mid].instance
                         self.store.save_mark(inst, sym, q.seq, q.t, q.bid, q.ask)
 
