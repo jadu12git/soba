@@ -195,7 +195,8 @@ def margin(inp: dict[str, Any]) -> dict[str, Any]:
         },
         "steps": [
             f"Notional = {price} x {qty} x {inst.multiplier} = {_q(notional)}",
-            f"Margin rate = max(instrument {inst.trading.margin_rate}, 1/{lev}) = {_q(rate * 100)}%",
+            f"Margin rate = max(instrument {inst.trading.margin_rate}, 1/{lev}) "
+            f"= {_q(rate * 100)}%",
             f"Initial margin = {_q(notional)} x {_q(rate * 100)}% = {_q(im)}",
         ],
         "warnings": ["Margin is collateral held while the position is open, not its risk."],
@@ -287,7 +288,8 @@ def compounding(inp: dict[str, Any]) -> dict[str, Any]:
         "result": {"end": _q(end)},
         "steps": [f"End = {start} x (1 + {rate}%)^{n} = {_q(end)}"],
         "warnings": [
-            "A fixed return every period does not happen in markets; this only shows the arithmetic."
+            "A fixed return every period does not happen in markets; this only shows the "
+            "arithmetic."
         ],
     }
 

@@ -398,7 +398,8 @@ def ex_swing_mark(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
             good += 1
             used.add(hit)
             details.append(
-                f"{sc.price(price)}: matches the swing {side} at {sc.price(sc.bars[hit].h if side == 'high' else sc.bars[hit].l)}"
+                f"{sc.price(price)}: matches the swing {side} at "
+                f"{sc.price(sc.bars[hit].h if side == 'high' else sc.bars[hit].l)}"
             )
     crit = [
         Criterion(
@@ -420,7 +421,8 @@ def ex_swing_mark(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
         " ".join(details[:8]),
         crit,
         expected=f"confirmed swing {side}s at {_swing_text(sc, sorted(valid), side)}",
-        explanation=f"A point counts if it is within one candle and {sc.price(tol)} of a confirmed swing {side}.",
+        explanation=f"A point counts if it is within one candle and {sc.price(tol)} of a "
+        f"confirmed swing {side}.",
     )
 
 
@@ -475,7 +477,9 @@ def ex_zone(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
         expected=" or ".join(
             f"about {sc.price(x['low'])} to {sc.price(x['high'])}" for x in sc.key["zones"]
         ),
-        explanation=f"{len(z['touches'])} confirmed swing {'highs' if kind == 'resistance' else 'lows'} turned within one ATR ({sc.price(w)}) of each other. Any zone around them is accepted.",
+        explanation=f"{len(z['touches'])} confirmed swing "
+        f"{'highs' if kind == 'resistance' else 'lows'} turned within one ATR ({sc.price(w)}) "
+        "of each other. Any zone around them is accepted.",
     )
 
 
@@ -536,10 +540,13 @@ def ex_trendline(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
         f"Line from {sc.price(y1)} to {sc.price(y2)} over {i2 - i1} candles",
         "A valid trendline under the lesson's rules." if n == 3 else "Check the criteria below.",
         crit,
-        expected=f"a rising line through two of the swing lows at {_swing_text(sc, sorted(anchors)[-4:], 'low')}"
+        expected="a rising line through two of the swing lows at "
+        f"{_swing_text(sc, sorted(anchors)[-4:], 'low')}"
         if up
-        else f"a falling line through two of the swing highs at {_swing_text(sc, sorted(anchors)[-4:], 'high')}",
-        explanation="Lines are checked in candle and price coordinates, so zoom and screen size never matter.",
+        else "a falling line through two of the swing highs at "
+        f"{_swing_text(sc, sorted(anchors)[-4:], 'high')}",
+        explanation="Lines are checked in candle and price coordinates, so zoom and screen size "
+        "never matter.",
     )
 
 
@@ -595,7 +602,8 @@ def ex_position_size(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
                 "no_trade",
                 "Recognised that even the minimum size risks too much",
                 ok,
-                f"minimum {info['min_quantity']} {unit} risks {Decimal(k['risk_per_unit']) * Decimal(info['min_quantity']):.2f} USD",
+                f"minimum {info['min_quantity']} {unit} risks "
+                f"{Decimal(k['risk_per_unit']) * Decimal(info['min_quantity']):.2f} USD",
             ),
         ]
         expected = "Don't place this trade (0)"
@@ -628,7 +636,8 @@ def ex_position_size(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
     costs = " + spread + commission on entry and exit" if k["costs"] else ""
     expl = (
         f"Risk budget = {info['equity']} x {info['risk_pct']}% = {k['budget']} USD. "
-        f"Loss per {unit} at the stop = |entry - stop| x multiplier{costs} = {k['risk_per_unit']} USD. "
+        f"Loss per {unit} at the stop = |entry - stop| x multiplier{costs} = {k['risk_per_unit']} "
+        "USD. "
         f"{k['budget']} / {k['risk_per_unit']} = {k['raw']}, rounded DOWN to the step "
         + (
             f"gives {answer.normalize():f}."
@@ -665,7 +674,8 @@ def ex_reward_risk(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
         ),
         [Criterion("value", "Reward / risk within 0.05", ok)],
         expected=f"{want.normalize():f} : 1",
-        explanation=f"Reward = |target - entry| = {sc.key['reward']}; risk = |entry - stop| = {sc.key['risk']}; {sc.key['reward']} / {sc.key['risk']} = {want}.",
+        explanation=f"Reward = |target - entry| = {sc.key['reward']}; risk = |entry - stop| = "
+        f"{sc.key['risk']}; {sc.key['reward']} / {sc.key['risk']} = {want}.",
     )
 
 
@@ -704,7 +714,10 @@ def ex_trade_stats(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
         and Decimal(a["win_rate"]) >= 60
         and Decimal(a["expectancy"]) < 0
     ):
-        note = f" Notice: a {a['win_rate']}% win rate and still a negative expectancy ({a['expectancy']} USD per trade)."
+        note = (
+            f" Notice: a {a['win_rate']}% win rate and still a negative expectancy "
+            f"({a['expectancy']} USD per trade)."
+        )
     return Result(
         "exact",
         float(ok),
@@ -762,7 +775,8 @@ def reflection(rubric: list[str], text: str, checked: list[int]) -> Result:
         1.0 if done else 0.0,
         done,
         f"{len(text.strip())} characters, {covered} of {len(rubric)} points covered",
-        "Saved. Reflections aren't graded right or wrong; the rubric is a checklist for your own review."
+        "Saved. Reflections aren't graded right or wrong; the rubric is a checklist for your own "
+        "review."
         if done
         else "Saved as a draft. Add a little more and tick the points you covered to complete it.",
         crit,

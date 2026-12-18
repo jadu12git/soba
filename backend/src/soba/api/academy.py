@@ -154,7 +154,8 @@ async def glossary(
 
 @router.get("/context/{key}")
 async def context(request: Request, key: str, authorization: Auth = None) -> dict[str, object]:
-    """The lesson, glossary entry or lab linked from a part of the app (e.g. analytics:expectancy)."""
+    """The lesson, glossary entry or lab linked from a part of the app, e.g.
+    ``analytics:expectancy``."""
     _user(request, authorization)
     out: dict[str, object] = _run(_svc(request).context, key[:80])
     return out
@@ -187,9 +188,7 @@ async def onboarding(
 ) -> dict[str, object]:
     """Optional: choose a learning path (or skip). Nothing is ever locked by this choice."""
     user = _user(request, authorization, limited=True)
-    out: dict[str, object] = _run(
-        _svc(request).onboard, user, body.model_dump(exclude_none=True)
-    )
+    out: dict[str, object] = _run(_svc(request).onboard, user, body.model_dump(exclude_none=True))
     return out
 
 
@@ -346,7 +345,9 @@ async def submit_assessment(
 ) -> dict[str, object]:
     user = _user(request, authorization, limited=True)
     _small(body.answers)
-    out: dict[str, object] = _run(_svc(request).submit_assessment, user, attempt_id[:40], body.answers)
+    out: dict[str, object] = _run(
+        _svc(request).submit_assessment, user, attempt_id[:40], body.answers
+    )
     return out
 
 
@@ -537,9 +538,7 @@ async def lab_protect(
         take_profit=body.take_profit,
         trailing=body.trailing.to_req() if body.trailing else None,
     )
-    out: dict[str, object] = _run(
-        _svc(request).lab_protect, user, sid[:40], position_id[:40], req
-    )
+    out: dict[str, object] = _run(_svc(request).lab_protect, user, sid[:40], position_id[:40], req)
     return out
 
 

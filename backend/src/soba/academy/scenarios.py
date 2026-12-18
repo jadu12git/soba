@@ -38,6 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import lru_cache
+from itertools import pairwise
 from typing import Any
 
 from soba.core.prices import PriceFormat
@@ -200,9 +201,7 @@ def draw(
 def atr(bars: list[Bar], n: int = 14) -> float:
     if len(bars) < 2:
         return float(bars[0].h - bars[0].l) if bars else 0.0
-    trs = [
-        max(b.h - b.l, abs(b.h - p.c), abs(b.l - p.c)) for p, b in zip(bars, bars[1:], strict=False)
-    ]
+    trs = [max(b.h - b.l, abs(b.h - p.c), abs(b.l - p.c)) for p, b in pairwise(bars)]
     tail = trs[-n:]
     return max(sum(tail) / len(tail), 1.0)
 
@@ -267,7 +266,7 @@ def gen_candles(secret: bytes, ident: str, variant: int, params: dict[str, Any])
         label, ev = trend_of(bars)
         return {"trend": label, **ev} if label == want else None
 
-    bars, found, _ = draw(
+    bars, _found, _ = draw(
         secret,
         ident,
         variant,
@@ -429,7 +428,7 @@ def gen_trendline(secret: bytes, ident: str, variant: int, params: dict[str, Any
         got, ev = trend_of(bars)
         return ev if got == direction else None
 
-    bars, ev, _ = draw(secret, ident, variant, regime, tf.code, int(_p(params, "bars", 90)), ok)
+    bars, _ev, _ = draw(secret, ident, variant, regime, tf.code, int(_p(params, "bars", 90)), ok)
     hi, lo = swings(bars)
     key = {"direction": direction, "anchors": lo if direction == "up" else hi, "atr": atr(bars)}
     sc = Scenario("trendline", bars, EDU.price_format, tf, key=key)

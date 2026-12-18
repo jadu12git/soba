@@ -99,8 +99,14 @@ def wrong(x: Exercise, sc: Scenario) -> dict[str, Any]:
     if x.kind == "trendline":
         n = len(sc.bars)
         if k["direction"] == "up":
-            return {"p1": _pt(sc, 2, "high"), "p2": {"time": sc.bars[n - 3].t // 1000, "price": sc.price(sc.bars[2].h - 500)}}
-        return {"p1": _pt(sc, 2, "low"), "p2": {"time": sc.bars[n - 3].t // 1000, "price": sc.price(sc.bars[2].l + 500)}}
+            return {
+                "p1": _pt(sc, 2, "high"),
+                "p2": {"time": sc.bars[n - 3].t // 1000, "price": sc.price(sc.bars[2].h - 500)},
+            }
+        return {
+            "p1": _pt(sc, 2, "low"),
+            "p2": {"time": sc.bars[n - 3].t // 1000, "price": sc.price(sc.bars[2].l + 500)},
+        }
     if x.kind == "breakout_check":
         return {"answer": "no" if k["breakout"] == "yes" else "yes"}
     if x.kind == "position_size":

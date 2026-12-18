@@ -561,7 +561,8 @@ CREATE TABLE IF NOT EXISTS academy_attempts (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
   item TEXT NOT NULL,               -- "<lesson>/<item>" or "assessment:<module>" / "diagnostic"
-  item_kind TEXT NOT NULL CHECK (item_kind IN ('question', 'exercise', 'reflection', 'assessment', 'lab_task')),
+  item_kind TEXT NOT NULL
+    CHECK (item_kind IN ('question', 'exercise', 'reflection', 'assessment', 'lab_task')),
   item_version INTEGER NOT NULL,
   content_version TEXT NOT NULL,    -- curriculum version + fingerprint when attempted
   context TEXT NOT NULL,            -- lesson | assessment | diagnostic | review | lab

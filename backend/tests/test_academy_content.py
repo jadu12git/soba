@@ -19,7 +19,7 @@ def test_shipped_curriculum_is_valid_and_complete() -> None:
     cat = catalog()
     mods = cat.curriculum.modules
     assert len(mods) == 10
-    published = [l for l in cat.lessons.values() if l.status == "published"]
+    published = [les for les in cat.lessons.values() if les.status == "published"]
     assert len(published) >= 15
     # every published lesson has the standard structure and at least one assessed item
     for les in published:
@@ -152,17 +152,24 @@ def test_position_size_uses_broker_rounding_and_no_trade() -> None:
 
 def test_calculators_explain_and_validate() -> None:
     r = calculators.run(
-        "position_size", {"symbol": "SBX", "equity": "10000", "risk_pct": "1", "entry": "100", "stop": "98"}
+        "position_size",
+        {"symbol": "SBX", "equity": "10000", "risk_pct": "1", "entry": "100", "stop": "98"},
     )
     assert r["result"]["quantity"] == "4" and r["steps"] and "Educational" in r["note"]
     assert calculators.run("drawdown_recovery", {"drawdown_pct": "50"})["result"] == {
         "gain_needed_pct": "100.00"
     }
-    assert calculators.run("breakeven_winrate", {"reward_risk": "2"})["result"][
-        "breakeven_win_rate_pct"
-    ] == "33.33"
+    assert (
+        calculators.run("breakeven_winrate", {"reward_risk": "2"})["result"][
+            "breakeven_win_rate_pct"
+        ]
+        == "33.33"
+    )
     with pytest.raises(calculators.CalcError):
-        calculators.run("position_size", {"symbol": "SBX", "equity": "1", "risk_pct": "1", "entry": "100", "stop": "101"})
+        calculators.run(
+            "position_size",
+            {"symbol": "SBX", "equity": "1", "risk_pct": "1", "entry": "100", "stop": "101"},
+        )
     with pytest.raises(calculators.CalcError):
         calculators.run("nope", {})
 

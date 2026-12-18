@@ -24,7 +24,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from soba.academy import evaluate as ev
@@ -156,7 +156,7 @@ class Academy:
         self.version = f"{catalog.curriculum.version}+{catalog.fingerprint}"
 
     # =============================================================== profile
-    DEFAULT_PREFS = {
+    DEFAULT_PREFS: ClassVar[dict[str, bool]] = {
         "streaks": True,
         "recommendations": True,
         "notifications": True,
@@ -325,7 +325,8 @@ class Academy:
 
     def _best(self, user: str, item: str) -> float | None:
         r = self.store.row(
-            "SELECT MAX(score) AS s FROM academy_attempts WHERE user_id = ? AND item = ? AND status = 'submitted' "
+            "SELECT MAX(score) AS s FROM academy_attempts WHERE user_id = ? AND item = ? AND "
+            "status = 'submitted' "
             "AND item_kind IN ('question', 'exercise')",
             (user, item),
         )
@@ -371,7 +372,8 @@ class Academy:
                 if block and block not in blocks:
                     blocks.append(block)
                 self.store.execute(
-                    "UPDATE academy_progress SET section = MAX(section, ?), position = ?, blocks = ?, updated_at = ? "
+                    "UPDATE academy_progress SET section = MAX(section, ?), position = ?, blocks "
+                    "= ?, updated_at = ? "
                     "WHERE user_id = ? AND lesson_id = ?",
                     (position, position, _j(blocks[-200:]), now, user, lesson_id),
                 )
@@ -393,7 +395,8 @@ class Academy:
             return []
         now = self.wall()
         self.store.execute(
-            "UPDATE academy_progress SET status = 'completed', completed_at = ?, lesson_version = ? "
+            "UPDATE academy_progress SET status = 'completed', completed_at = ?, lesson_version = "
+            "? "
             "WHERE user_id = ? AND lesson_id = ?",
             (now, les.version, user, les.id),
         )
@@ -423,7 +426,8 @@ class Academy:
         return {
             r["item"].split(":", 1)[1]
             for r in self.store.rows(
-                "SELECT DISTINCT item FROM academy_attempts WHERE user_id = ? AND item_kind = 'assessment' "
+                "SELECT DISTINCT item FROM academy_attempts WHERE user_id = ? AND item_kind = "
+                "'assessment' "
                 "AND passed = 1 AND item LIKE 'assessment:%'",
                 (user,),
             )
@@ -433,7 +437,8 @@ class Academy:
         return {
             r["lab_id"]
             for r in self.store.rows(
-                "SELECT DISTINCT lab_id FROM academy_labs WHERE user_id = ? AND status = 'completed'",
+                "SELECT DISTINCT lab_id FROM academy_labs WHERE user_id = ? AND status = "
+                "'completed'",
                 (user,),
             )
         }
@@ -450,7 +455,8 @@ class Academy:
         return {
             r["item"]
             for r in self.store.rows(
-                "SELECT DISTINCT item FROM academy_attempts WHERE user_id = ? AND item_kind = 'exercise' AND passed = 1",
+                "SELECT DISTINCT item FROM academy_attempts WHERE user_id = ? AND item_kind = "
+                "'exercise' AND passed = 1",
                 (user,),
             )
         }
@@ -523,9 +529,10 @@ class Academy:
             data = {
                 "module": m.id,
                 "title": m.title,
-                "requirements": f"Completed all {len(self.cat.module_lessons(m.id))} published lessons"
-                + (f" and passed the '{m.assessment.title}'" if m.assessment else ""),
-                "statement": "SOBA educational completion certificate. Not an accredited qualification, "
+                "requirements": f"Completed all {len(self.cat.module_lessons(m.id))} published "
+                "lessons" + (f" and passed the '{m.assessment.title}'" if m.assessment else ""),
+                "statement": "SOBA educational completion certificate. Not an accredited "
+                "qualification, "
                 "a regulatory licence or proof of professional trading competence.",
                 "content_version": self.version,
             }
@@ -605,7 +612,8 @@ class Academy:
 
     def _reflection_state(self, user: str, ref: str) -> dict[str, Any]:
         r = self.store.row(
-            "SELECT * FROM academy_attempts WHERE user_id = ? AND item = ? AND item_kind = 'reflection' "
+            "SELECT * FROM academy_attempts WHERE user_id = ? AND item = ? AND item_kind = "
+            "'reflection' "
             "ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (user, ref),
         )
@@ -628,11 +636,12 @@ class Academy:
         context_id: str | None,
         variant: int | None,
     ) -> dict[str, Any]:
-        les, item = self._item(ref)
+        _les, item = self._item(ref)
         aid = _id("att")
         self.store.execute(
-            "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, content_version, context, "
-            "context_id, variant, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+            "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, "
+            "content_version, context, context_id, variant, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
             (
                 aid,
                 user,
@@ -747,7 +756,8 @@ class Academy:
             a["passed"] for a in self._attempts(user, ref) if a["status"] == "submitted"
         )
         self.store.execute(
-            "UPDATE academy_attempts SET status = 'submitted', submission = ?, result = ?, score = ?, passed = ?, "
+            "UPDATE academy_attempts SET status = 'submitted', submission = ?, result = ?, score "
+            "= ?, passed = ?, "
             "client_key = ?, context = ?, submitted_at = ? WHERE id = ?",
             (
                 _j(submission),
@@ -787,7 +797,8 @@ class Academy:
             was_due = r is not None and r["due_at"] <= now
             box, due = M.schedule(None if r is None else int(r["box"]), res.passed, now)
             self.store.execute(
-                "INSERT INTO academy_reviews VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, item) DO UPDATE SET "
+                "INSERT INTO academy_reviews VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, item) "
+                "DO UPDATE SET "
                 "box = excluded.box, due_at = excluded.due_at, last_at = excluded.last_at, "
                 "lapses = academy_reviews.lapses + ?",
                 (user, ref, box, due, now, 0 if res.passed else 1, 0 if res.passed else 1),
@@ -913,7 +924,8 @@ class Academy:
         if att["user_id"] != user or att["item_kind"] != "exercise":
             raise nf("attempt")
         if att["status"] == "submitted":
-            # Repeated submission (e.g. a network retry): the first result stands, nothing is re-awarded.
+            # A repeated submission (e.g. a network retry): the first result stands and nothing
+            # is awarded again.
             return self._result_payload(user, att["item"], att, [])
         les, x = self.cat.exercises[att["item"]]
         if att["item_version"] != x.version:
@@ -934,7 +946,7 @@ class Academy:
     def reflect(self, user: str, ref: str, text: str, checked: list[int]) -> dict[str, Any]:
         if ref not in self.cat.reflections:
             raise nf("reflection")
-        les, block = self.cat.reflections[ref]
+        _les, block = self.cat.reflections[ref]
         try:
             res = ev.reflection(block.rubric, text, checked)
         except ev.SubmissionError as e:
@@ -943,7 +955,8 @@ class Academy:
         events: list[dict[str, Any]] = []
         with self.store.tx():
             self.store.execute(
-                "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, content_version, context, "
+                "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, "
+                "content_version, context, "
                 "status, submission, result, score, passed, created_at, submitted_at) "
                 "VALUES (?, ?, ?, 'reflection', 1, ?, 'lesson', 'submitted', ?, ?, ?, ?, ?, ?)",
                 (
@@ -984,7 +997,8 @@ class Academy:
         refs, pass_pct, title = self._assessment_refs(kind)
         aid = _id("asm")
         self.store.execute(
-            "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, content_version, context, "
+            "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, "
+            "content_version, context, "
             "status, created_at) VALUES (?, ?, ?, 'assessment', 1, ?, ?, 'open', ?)",
             (
                 aid,
@@ -1007,8 +1021,10 @@ class Academy:
             "title": title,
             "pass_pct": pass_pct,
             "questions": qs,
-            "rules": "Answer every question, then submit once. No hints; explanations are shown after "
-            "you submit. You can retake it later. Passing is a curriculum check, not a professional "
+            "rules": "Answer every question, then submit once. No hints; explanations are shown "
+            "after "
+            "you submit. You can retake it later. Passing is a curriculum check, not a "
+            "professional "
             "qualification.",
         }
 
@@ -1083,7 +1099,8 @@ class Academy:
                 )
             out["events"] = events
             self.store.execute(
-                "UPDATE academy_attempts SET status = 'submitted', submission = ?, result = ?, score = ?, passed = ?, "
+                "UPDATE academy_attempts SET status = 'submitted', submission = ?, result = ?, "
+                "score = ?, passed = ?, "
                 "submitted_at = ? WHERE id = ?",
                 (_j(answers), _j(out), score / 100, int(passed), self.wall(), attempt_id),
             )
@@ -1159,15 +1176,18 @@ class Academy:
             )
         return {
             "skills": skills,
-            "method": "Each skill's estimate is a weighted mean of your assessed answers and practical exercises "
-            "for that skill (last 3 attempts per item; harder items and practical tasks count more). Fewer than 3 "
-            "different items = insufficient evidence. Profits, trade counts, balances and time spent never count. "
+            "method": "Each skill's estimate is a weighted mean of your assessed answers and "
+            "practical exercises "
+            "for that skill (last 3 attempts per item; harder items and practical tasks count "
+            "more). Fewer than 3 "
+            "different items = insufficient evidence. Profits, trade counts, balances and time "
+            "spent never count. "
             "This is curriculum mastery inside SOBA, not real-world trading competence.",
         }
 
     def _item_title(self, ref: str) -> str:
         if ref in self.cat.questions:
-            les, q = self.cat.questions[ref]
+            les, _q = self.cat.questions[ref]
             return f"{les.title}: question"
         if ref in self.cat.exercises:
             les, x = self.cat.exercises[ref]
@@ -1181,7 +1201,8 @@ class Academy:
     # ==================================================================== XP
     def xp(self, user: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         rows = self.store.rows(
-            "SELECT * FROM academy_xp WHERE user_id = ? AND amount > 0 ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+            "SELECT * FROM academy_xp WHERE user_id = ? AND amount > 0 ORDER BY created_at DESC, "
+            "rowid DESC LIMIT ? OFFSET ?",
             (user, max(1, min(limit, 200)), max(0, offset)),
         )
         total = self._xp_total(user)
@@ -1199,7 +1220,8 @@ class Academy:
                 {k: r[k] for k in ("key", "amount", "reason", "ref", "created_at")} for r in rows
             ],
             "rules": [{"key": k, "xp": v[0], "description": v[1]} for k, v in M.XP_RULES.items()],
-            "never": "No XP for placing trades, position size, leverage, profits or time spent in the app.",
+            "never": "No XP for placing trades, position size, leverage, profits or time spent in "
+            "the app.",
         }
 
     def achievements(self, user: str) -> dict[str, Any]:
@@ -1216,7 +1238,8 @@ class Academy:
         s = M.streak(days, self._today(user))
         s["enabled"] = self.profile(user)["prefs"]["streaks"]
         s["note"] = (
-            "A learning day is a calendar day (your time zone) with a completed lesson, a correct answer, a review or a completed reflection. Breaks never reduce mastery or XP."
+            "A learning day is a calendar day (your time zone) with a completed lesson, a correct "
+            "answer, a review or a completed reflection. Breaks never reduce mastery or XP."
         )
         return s
 
@@ -1225,7 +1248,8 @@ class Academy:
         return [
             r["item"]
             for r in self.store.rows(
-                "SELECT item FROM academy_reviews WHERE user_id = ? AND due_at <= ? ORDER BY due_at LIMIT 50",
+                "SELECT item FROM academy_reviews WHERE user_id = ? AND due_at <= ? ORDER BY "
+                "due_at LIMIT 50",
                 (user, self.wall()),
             )
             if r["item"] in self.cat.questions
@@ -1235,12 +1259,14 @@ class Academy:
         due = self._due(user)
         missed = []
         for r in self.store.rows(
-            "SELECT item, MAX(created_at) AS t FROM academy_attempts WHERE user_id = ? AND item_kind = 'question' "
+            "SELECT item, MAX(created_at) AS t FROM academy_attempts WHERE user_id = ? AND "
+            "item_kind = 'question' "
             "AND status = 'submitted' GROUP BY item",
             (user,),
         ):
             last = self.store.row(
-                "SELECT passed FROM academy_attempts WHERE user_id = ? AND item = ? AND status = 'submitted' "
+                "SELECT passed FROM academy_attempts WHERE user_id = ? AND item = ? AND status = "
+                "'submitted' "
                 "ORDER BY submitted_at DESC, rowid DESC LIMIT 1",
                 (user, r["item"]),
             )
@@ -1279,7 +1305,8 @@ class Academy:
                 }
                 for r in ex_weak[:10]
             ],
-            "method": "Leitner boxes: a correct answer moves a question up a box, a wrong one back to box 1. "
+            "method": "Leitner boxes: a correct answer moves a question up a box, a wrong one "
+            "back to box 1. "
             "Boxes come due after 1, 2, 4, 8 and 16 days. You can review any question at any time.",
         }
 
@@ -1287,7 +1314,8 @@ class Academy:
         return [
             r["item"]
             for r in self.store.rows(
-                "SELECT DISTINCT item FROM academy_attempts WHERE user_id = ? AND item_kind = 'exercise' AND status = 'submitted'",
+                "SELECT DISTINCT item FROM academy_attempts WHERE user_id = ? AND item_kind = "
+                "'exercise' AND status = 'submitted'",
                 (user,),
             )
             if r["item"] in self.cat.exercises
@@ -1299,9 +1327,12 @@ class Academy:
         rows = self.store.rows(
             "SELECT t.builtin AS tag, t.label AS label, COUNT(DISTINCT e.id) AS n, "
             "GROUP_CONCAT(e.id) AS ids FROM journal_entries e "
-            "JOIN journal_entry_tags et ON et.entry_id = e.id JOIN journal_tags t ON t.id = et.tag_id "
-            "WHERE e.user_id = ? AND e.status = 'reviewed' AND t.builtin IS NOT NULL AND t.kind = 'mistake' "
-            "AND e.id IN (SELECT id FROM journal_entries WHERE user_id = ? ORDER BY closed_at DESC LIMIT 50) "
+            "JOIN journal_entry_tags et ON et.entry_id = e.id JOIN journal_tags t ON t.id = "
+            "et.tag_id "
+            "WHERE e.user_id = ? AND e.status = 'reviewed' AND t.builtin IS NOT NULL AND t.kind = "
+            "'mistake' "
+            "AND e.id IN (SELECT id FROM journal_entries WHERE user_id = ? ORDER BY closed_at "
+            "DESC LIMIT 50) "
             "GROUP BY t.builtin, t.label",
             (user, user),
         )
@@ -1315,7 +1346,8 @@ class Academy:
         if refresh and p["prefs"]["recommendations"]:
             self._refresh_recommendations(user)
         rows = self.store.rows(
-            "SELECT * FROM academy_recommendations WHERE user_id = ? ORDER BY strength DESC, updated_at DESC",
+            "SELECT * FROM academy_recommendations WHERE user_id = ? ORDER BY strength DESC, "
+            "updated_at DESC",
             (user,),
         )
         recs = [
@@ -1347,8 +1379,10 @@ class Academy:
             "personalized": p["prefs"]["recommendations"],
             "next_lesson": nxt,
             "items": recs,
-            "rules": "Recommendations come from fixed rules: questions you missed repeatedly, and mistake tags you chose "
-            "yourself in reviewed journal entries. They never suggest trades or market positions, and never guess "
+            "rules": "Recommendations come from fixed rules: questions you missed repeatedly, and "
+            "mistake tags you chose "
+            "yourself in reviewed journal entries. They never suggest trades or market positions, "
+            "and never guess "
             "feelings or motives from your trading.",
         }
 
@@ -1374,12 +1408,14 @@ class Academy:
     ) -> None:
         now = self.wall()
         r = self.store.row(
-            "SELECT id, status, strength FROM academy_recommendations WHERE user_id = ? AND rule = ? AND target_id = ?",
+            "SELECT id, status, strength FROM academy_recommendations WHERE user_id = ? AND rule "
+            "= ? AND target_id = ?",
             (user, rule, target),
         )
         if r is None:
             self.store.execute(
-                "INSERT INTO academy_recommendations VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+                "INSERT INTO academy_recommendations VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, "
+                "?, ?)",
                 (
                     _id("rec"),
                     user,
@@ -1398,7 +1434,8 @@ class Academy:
             # New evidence re-opens a dismissed recommendation only when the evidence grew.
             status = "open" if r["status"] in ("dismissed", "accepted") else r["status"]
             self.store.execute(
-                "UPDATE academy_recommendations SET evidence = ?, explanation = ?, strength = ?, status = ?, updated_at = ? WHERE id = ?",
+                "UPDATE academy_recommendations SET evidence = ?, explanation = ?, strength = ?, "
+                "status = ?, updated_at = ? WHERE id = ?",
                 (_j(evidence), why, strength, status, now, r["id"]),
             )
 
@@ -1408,9 +1445,12 @@ class Academy:
             # 1. Questions missed repeatedly: >= 2 items of one skill whose latest attempt is wrong.
             wrong: dict[str, list[str]] = defaultdict(list)
             for r in self.store.rows(
-                "SELECT a.item AS item FROM academy_attempts a WHERE a.user_id = ? AND a.status = 'submitted' "
-                "AND a.item_kind IN ('question', 'exercise') AND a.submitted_at = (SELECT MAX(b.submitted_at) FROM "
-                "academy_attempts b WHERE b.user_id = a.user_id AND b.item = a.item AND b.status = 'submitted') "
+                "SELECT a.item AS item FROM academy_attempts a WHERE a.user_id = ? AND a.status = "
+                "'submitted' "
+                "AND a.item_kind IN ('question', 'exercise') AND a.submitted_at = (SELECT "
+                "MAX(b.submitted_at) FROM "
+                "academy_attempts b WHERE b.user_id = a.user_id AND b.item = a.item AND b.status "
+                "= 'submitted') "
                 "AND a.passed = 0",
                 (user,),
             ):
@@ -1428,7 +1468,8 @@ class Academy:
                     "lesson",
                     target,
                     {"source": "assessment", "items": sorted(set(items)), "count": len(set(items))},
-                    f"Your latest answers to {len(set(items))} {SKILLS[skill].lower()} items were not correct yet.",
+                    f"Your latest answers to {len(set(items))} {SKILLS[skill].lower()} items were "
+                    "not correct yet.",
                     len(set(items)),
                 )
             # 2. Journal tags the learner chose (reviewed entries only).
@@ -1538,7 +1579,8 @@ class Academy:
             raise nf(kind)
         if on:
             self.store.execute(
-                "INSERT INTO academy_bookmarks VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, kind, ref) DO UPDATE SET "
+                "INSERT INTO academy_bookmarks VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, "
+                "kind, ref) DO UPDATE SET "
                 "label = excluded.label, folder = excluded.folder",
                 (user, kind, ref, str(label)[:120], str(folder)[:60], self.wall()),
             )
@@ -1673,7 +1715,8 @@ class Academy:
                 "updated_at": r["updated_at"],
             }
             for r in self.store.rows(
-                "SELECT * FROM academy_labs WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC",
+                "SELECT * FROM academy_labs WHERE user_id = ? AND status = 'active' ORDER BY "
+                "updated_at DESC",
                 (user,),
             )
             if r["lab_id"] in self.cat.labs
@@ -1769,7 +1812,8 @@ class Academy:
 
     def _save_session(self, s: dict[str, Any]) -> None:
         self.store.execute(
-            "UPDATE academy_labs SET status = ?, sim_now = ?, state = ?, result = ?, updated_at = ?, completed_at = ? WHERE id = ?",
+            "UPDATE academy_labs SET status = ?, sim_now = ?, state = ?, result = ?, updated_at = "
+            "?, completed_at = ? WHERE id = ?",
             (
                 s["status"],
                 s.get("sim_now"),
@@ -1786,7 +1830,8 @@ class Academy:
         now = self.wall()
         # resource limit: at most MAX_ACTIVE_LABS active sessions; the oldest is closed
         active = self.store.rows(
-            "SELECT id, lab_market FROM academy_labs WHERE user_id = ? AND status = 'active' ORDER BY updated_at",
+            "SELECT id, lab_market FROM academy_labs WHERE user_id = ? AND status = 'active' "
+            "ORDER BY updated_at",
             (user,),
         )
         for r in active[: max(0, len(active) - MAX_ACTIVE_LABS + 1)]:
@@ -1795,7 +1840,8 @@ class Academy:
         variant = random.SystemRandom().randrange(1, 2**31)
         state: dict[str, Any] = {"tasks": {t.id: {"done": False} for t in lab.tasks}, "actions": []}
         self.store.execute(
-            "INSERT INTO academy_labs (id, user_id, lab_id, content_version, status, variant, state, created_at, updated_at) "
+            "INSERT INTO academy_labs (id, user_id, lab_id, content_version, status, variant, "
+            "state, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)",
             (sid, user, lab_id, self.version, variant, _j(state), now, now),
         )
@@ -1811,7 +1857,8 @@ class Academy:
                 state["level"] = int(last + k * atr)
                 state["end"] = info["sim_start"] + DISCIPLINE_MS
             self.store.execute(
-                "UPDATE academy_labs SET lab_account = ?, lab_market = ?, genesis = ?, sim_start = ?, sim_now = ?, state = ? WHERE id = ?",
+                "UPDATE academy_labs SET lab_account = ?, lab_market = ?, genesis = ?, sim_start "
+                "= ?, sim_now = ?, state = ? WHERE id = ?",
                 (
                     info["account_id"],
                     info["market_id"],
@@ -1826,7 +1873,8 @@ class Academy:
 
     def _close_session(self, sid: str, market: str | None) -> None:
         self.store.execute(
-            "UPDATE academy_labs SET status = 'closed', updated_at = ? WHERE id = ? AND status = 'active'",
+            "UPDATE academy_labs SET status = 'closed', updated_at = ? WHERE id = ? AND status = "
+            "'active'",
             (self.wall(), sid),
         )
         if market:
@@ -1858,7 +1906,8 @@ class Academy:
                 for t in lab.tasks
             ],
             "result": None if s["result"] is None else json.loads(s["result"]),
-            "isolated": "Lab account in the separate Academy lab database. Your practice account is not affected.",
+            "isolated": "Lab account in the separate Academy lab database. Your practice account "
+            "is not affected.",
         }
         if lab.kind in ("broker", "discipline") and s["lab_market"] and s["status"] == "active":
             self._lab_runtime(s)
@@ -1996,7 +2045,8 @@ class Academy:
                 if tasks.get(t.id, {}).get("done"):
                     continue
                 ok = self.store.row(
-                    "SELECT id FROM academy_attempts WHERE user_id = ? AND context = 'lab' AND context_id = ? AND passed = 1",
+                    "SELECT id FROM academy_attempts WHERE user_id = ? AND context = 'lab' AND "
+                    "context_id = ? AND passed = 1",
                     (user, f"{s['id']}:{t.id}"),
                 )
                 if ok is not None:
@@ -2022,14 +2072,16 @@ class Academy:
         aid = _id("att")
         ref = f"lab:{lab.id}:{task}"
         self.store.execute(
-            "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, content_version, context, "
+            "INSERT INTO academy_attempts (id, user_id, item, item_kind, item_version, "
+            "content_version, context, "
             "context_id, status, score, passed, result, created_at, submitted_at) VALUES "
             "(?, ?, ?, 'lab_task', 1, ?, 'lab', ?, 'submitted', ?, ?, '{}', ?, ?)",
             (aid, user, ref, self.version, s["id"], score, int(score >= 1), now, now),
         )
         for skill in lab.skills:
             self.store.execute(
-                "INSERT OR IGNORE INTO academy_evidence VALUES (?, ?, ?, ?, 'lab_task', 2, 1.0, ?, ?, ?)",
+                "INSERT OR IGNORE INTO academy_evidence VALUES (?, ?, ?, ?, 'lab_task', 2, 1.0, "
+                "?, ?, ?)",
                 (aid, user, skill, ref, score, s["variant"], now),
             )
 
@@ -2052,7 +2104,6 @@ class Academy:
         b = self.labs.broker
         acc = s["lab_account"]
         orders = b.orders(user, acc, None, 500, 0)
-        events = b.events(user, acc, 0, 2000)
         quotes = {
             a["order_id"]: a["quote"] for a in s["state"]["actions"] if a.get("kind") == "order"
         }
@@ -2269,7 +2320,8 @@ class Academy:
             "level": fmt.format(level),
             "ended_early": ended_early,
             "pnl": summary["net_pnl"],
-            "pnl_note": "Your simulated profit or loss is shown for information only. It does not change the assessment.",
+            "pnl_note": "Your simulated profit or loss is shown for information only. It does not "
+            "change the assessment.",
             "message": (
                 "You followed the plan"
                 + (
@@ -2281,7 +2333,8 @@ class Academy:
                 )
             )
             if passed
-            else "Some plan rules were broken. Review them below; the result of the trade doesn't change this.",
+            else "Some plan rules were broken. Review them below; the result of the trade doesn't "
+            "change this.",
         }
         with self.store.tx():
             self._lab_evidence(user, s, lab, "follow", 1.0 if passed else 0.0)

@@ -97,7 +97,8 @@ XP_RULES: dict[str, tuple[int, str]] = {
     "lab": (75, "Completed a SOBA Lab (once per lab)"),
     "review": (
         5,
-        "Correct answer to a question that was due for review (once per item per day, up to 10 a day)",
+        "Correct answer to a question that was due for review (once per item per day, up to 10 a "
+        "day)",
     ),
 }
 MAX_VARIANT_REWARDS = 3
