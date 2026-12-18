@@ -417,6 +417,70 @@ def test_discipline_lab_rewards_rules_not_profit() -> None:
     )
 
 
+def _follow_plan(a: Academy, user: str) -> tuple[str, dict[str, Any]] | None:
+    """Start discipline-lab sessions until one shows a 5-minute close above its level, then buy
+    once after it with a stop inside the 100 USD budget. Returns (session, finish result)."""
+    for _ in range(6):
+        d = a.lab_start(user, "discipline-lab")
+        sid = d["id"]
+        s = a._session(user, sid)
+        level = int(s["state"]["level"])
+        rt = a.labs.runtimes[s["lab_market"]]
+        for _step in range(24):
+            a.lab_step(user, sid, 300)
+            closes = [
+                c.c
+                for c in a.labs.closed_5m(s["lab_market"], "SBX")
+                if c.t + 300_000 > int(s["sim_start"])
+            ]
+            if any(c > level for c in closes):
+                tick = rt.last_tick("SBX")
+                assert tick is not None
+                stop = str(Decimal(tick.mid - 20) / 10)  # SBX: 1 tick = 0.1, so 2.0 below
+                a.lab_order(
+                    user,
+                    sid,
+                    OrderRequest(
+                        symbol="SBX", side="buy", type="market", quantity=Decimal(1), stop_loss=stop
+                    ),
+                )
+                a.lab_step(user, sid, 600)
+                return sid, a.lab_finish(user, sid)["result"]
+        a.lab_close(user, sid)
+    return None
+
+
+def test_assessment_follows_the_rules_whatever_the_profit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scenario 12: following the plan passes even at a loss; a profit with broken rules fails."""
+    a, _ = make()
+    real = a.labs.broker.summary
+
+    def losing(user: str, acc: str) -> dict[str, Any]:
+        return {**real(user, acc), "net_pnl": "-80.00"}
+
+    monkeypatch.setattr(a.labs.broker, "summary", losing)
+    found = _follow_plan(a, A)
+    assert found is not None, "no session reached its level"
+    _sid, res = found
+    assert res["pnl"] == "-80.00"
+    assert res["passed"], res["violations"]
+
+    def winning(user: str, acc: str) -> dict[str, Any]:
+        return {**real(user, acc), "net_pnl": "950.00"}
+
+    monkeypatch.setattr(a.labs.broker, "summary", winning)
+    d = a.lab_start(B, "discipline-lab")
+    order = a.lab_order(
+        B, d["id"], OrderRequest(symbol="SBX", side="buy", type="market", quantity=Decimal(1))
+    )["order"]
+    assert order["status"] != "rejected"  # buying at once, without a stop: two rules broken
+    a.lab_step(B, d["id"], 600)
+    bad = a.lab_finish(B, d["id"])["result"]
+    assert bad["pnl"] == "950.00"
+    assert not bad["passed"]
+    assert {r["id"] for r in bad["rules"] if not r["met"]} >= {"stop", "entry"}
+
+
 def test_active_lab_sessions_are_capped() -> None:
     a, _ = make()
     ids = [a.lab_start(A, "execution-lab")["id"] for _ in range(5)]

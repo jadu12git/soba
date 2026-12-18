@@ -400,7 +400,7 @@ class Academy:
             "WHERE user_id = ? AND lesson_id = ?",
             (now, les.version, user, les.id),
         )
-        out = [{"type": "lesson.completed", "lesson": les.id}]
+        out = [{"type": "lesson.completed", "lesson": les.id, "title": les.title}]
         out += self._xp(user, f"lesson:{les.id}", M.XP_RULES["lesson"][0], "lesson", les.id)
         self._learned(user)
         out += self._achievements(user)
@@ -541,7 +541,7 @@ class Academy:
                 (_id("cert"), user, m.id, self.wall(), _j(data)),
             )
             if cur.rowcount:
-                out.append({"type": "certificate.issued", "module": m.id})
+                out.append({"type": "certificate.issued", "module": m.id, "title": m.title})
         return out
 
     def certificates(self, user: str) -> list[dict[str, Any]]:
@@ -1652,6 +1652,10 @@ class Academy:
             items.append((rank, self.cat.glossary_view(g)))
         items.sort(key=lambda x: x[0])
         return {"items": [i for _r, i in items], "count": len(items)}
+
+    def contexts(self) -> dict[str, str]:
+        """Every contextual link key with its label ("Learn" shows only where one exists)."""
+        return {k: str(v.get("label", "Learn more")) for k, v in self.cat.contexts.items()}
 
     def context(self, key: str) -> dict[str, Any]:
         link = self.cat.contexts.get(key)

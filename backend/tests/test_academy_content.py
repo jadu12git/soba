@@ -109,6 +109,22 @@ def test_every_exercise_is_solvable_and_rejects_wrong_answers(variant: int) -> N
         assert bad.criteria or bad.feedback
 
 
+@pytest.mark.parametrize("variant", range(4))
+def test_zone_answers_accept_a_reasonable_range_not_an_exact_position(variant: int) -> None:
+    """Scenario 3: a zone drawn a little off the turning points (as a hand on a chart would)
+    still passes; the learner never has to hit an exact pixel or price."""
+    zones = [x for _r, (_l, x) in catalog().exercises.items() if x.kind == "zone"]
+    assert zones
+    for x in zones:
+        sc = build(SECRET, x, variant)
+        z = sc.key["zones"][0]
+        atr = sc.key["atr"]
+        nudge = max(1, atr // 3)
+        sub = {"low": sc.price(z["low"] - nudge), "high": sc.price(z["high"] + nudge // 2)}
+        res = ev.exercise(x, sc, sub)
+        assert res.passed, (x.id, variant, res.to_json(True))
+
+
 def test_scenarios_are_deterministic_and_never_leak_future_candles() -> None:
     for _ref, (_les, x) in catalog().exercises.items():
         a, b = build(SECRET, x, 3), build(SECRET, x, 3)

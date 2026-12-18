@@ -76,6 +76,11 @@ def test_validation_errors_are_problems(app: App) -> None:  # noqa: F811
     assert r.status_code == 422 and r.json()["code"] == "invalid_answer"
     r = app.post("/v1/academy/onboarding", {"path": "wizard"})
     assert r.status_code == 422
+    r = app.post(
+        "/v1/academy/onboarding",
+        {"experience": "none", "candles": "basic", "goals": ["charts"], "timezone": "UTC"},
+    )
+    assert r.status_code == 200 and r.json()["path"] == "beginner"
     r = app.post("/v1/academy/calculators/position_size", {"symbol": "SBX", "equity": "x"})
     assert r.status_code == 422 and r.json()["code"] == "invalid_input"
     ok = app.post(

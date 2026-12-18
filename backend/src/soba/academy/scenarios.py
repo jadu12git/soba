@@ -136,8 +136,9 @@ class Scenario:
     def public(self) -> dict[str, Any]:
         return {
             "generator": self.generator,
-            "symbol": EDU.symbol,
-            "instrument": "Academy practice instrument (simulated)",
+            # Drills about a real catalog instrument name it in ``info``; charts use EDU.
+            "symbol": self.info.get("symbol", EDU.symbol),
+            "instrument": self.info.get("name", "Academy practice instrument") + " (simulated)",
             "tick_size": str(self.fmt.tick_size),
             "precision": self.fmt.decimals,
             "timeframe": self.tf.code,

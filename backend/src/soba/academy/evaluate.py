@@ -418,7 +418,7 @@ def ex_swing_mark(ex: Exercise, sc: Scenario, sub: dict[str, Any]) -> Result:
         min(1.0, good / need) * (1.0 if bad <= 1 else 0.5),
         ok,
         f"You marked {len(pts)} point(s)",
-        " ".join(details[:8]),
+        ". ".join(details[:8]) + ("." if details else ""),
         crit,
         expected=f"confirmed swing {side}s at {_swing_text(sc, sorted(valid), side)}",
         explanation=f"A point counts if it is within one candle and {sc.price(tol)} of a "

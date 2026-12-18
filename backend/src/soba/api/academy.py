@@ -57,7 +57,12 @@ class _In(BaseModel):
 class OnboardIn(_In):
     skip: bool = False
     path: Literal["beginner", "developing", "experienced"] | None = None
-    answers: dict[str, str] = Field(default_factory=dict)
+    experience: Annotated[str, Field(max_length=20)] | None = None
+    markets: Annotated[str, Field(max_length=20)] | None = None
+    candles: Annotated[str, Field(max_length=20)] | None = None
+    orders: Annotated[str, Field(max_length=20)] | None = None
+    risk: Annotated[str, Field(max_length=20)] | None = None
+    pace: Annotated[str, Field(max_length=20)] | None = None
     goals: list[Annotated[str, Field(max_length=30)]] = Field(default_factory=list, max_length=10)
     timezone: Annotated[str, Field(max_length=64)] | None = None
 
@@ -150,6 +155,13 @@ async def glossary(
     _user(request, authorization)
     out: dict[str, object] = _svc(request).glossary(q, letter)
     return out
+
+
+@router.get("/contexts")
+async def contexts(request: Request, authorization: Auth = None) -> dict[str, object]:
+    """Keys of the places in the app that link to a lesson, glossary entry or lab."""
+    _user(request, authorization)
+    return {"contexts": _svc(request).contexts()}
 
 
 @router.get("/context/{key}")
