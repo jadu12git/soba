@@ -166,7 +166,7 @@ class InstrumentSpec:
 SOBA_ORIGINALS: tuple[InstrumentSpec, ...] = (
     InstrumentSpec(
         symbol="SBX",
-        name="Soba 500 Index (simulated)",
+        name="Soba 500 Index",
         asset_class="index",
         description="Soba's own fictional stock index. Traded like an index future: 10 USD per "
         "index point per contract.",
@@ -186,7 +186,7 @@ SOBA_ORIGINALS: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="ARCZEN",
-        name="Arcadian Crown / Zenith Dollar (simulated)",
+        name="Arcadian Crown / Zenith Dollar",
         asset_class="fx",
         description="A fictional currency pair: Arcadian Crowns priced in Zenith Dollars (ZND is "
         "pegged 1:1 to the simulated US dollar). Quantities are in units of the base currency.",
@@ -208,7 +208,7 @@ SOBA_ORIGINALS: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="KITE",
-        name="Kite Coin (simulated)",
+        name="Kite Coin",
         asset_class="crypto",
         description="A fictional cryptocurrency, traded in fractions of a coin with a percentage "
         "commission.",
@@ -236,7 +236,7 @@ SOBA_ORIGINALS: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="OREX",
-        name="Orex Crude (simulated)",
+        name="Orex Crude",
         asset_class="commodity",
         description="A fictional crude oil. One contract is 100 barrels.",
         profile="energy",
@@ -335,7 +335,7 @@ def crypto(annual_vol: float, half_spread: int, volume: float) -> ProcessParams:
 INSPIRED: tuple[InstrumentSpec, ...] = (
     InstrumentSpec(
         symbol="EURUSD",
-        name="Euro / US Dollar-inspired (simulated)",
+        name="Euro / US Dollar-inspired",
         asset_class="fx",
         tick_size=Decimal("0.00001"),
         initial_price=Decimal("1.08500"),
@@ -355,7 +355,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="GBPUSD",
-        name="British Pound / US Dollar-inspired (simulated)",
+        name="British Pound / US Dollar-inspired",
         asset_class="fx",
         tick_size=Decimal("0.00001"),
         initial_price=Decimal("1.27000"),
@@ -375,7 +375,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="XAUUSD",
-        name="Gold-inspired (simulated)",
+        name="Gold-inspired",
         asset_class="commodity",
         tick_size=Decimal("0.01"),
         initial_price=Decimal("2350.00"),
@@ -397,7 +397,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="XAGUSD",
-        name="Silver-inspired (simulated)",
+        name="Silver-inspired",
         asset_class="commodity",
         tick_size=Decimal("0.001"),
         initial_price=Decimal("28.500"),
@@ -419,7 +419,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="NAS100",
-        name="Nasdaq 100-inspired index (simulated)",
+        name="Nasdaq 100-inspired index",
         asset_class="index",
         tick_size=Decimal("0.1"),
         initial_price=Decimal("18500.0"),
@@ -438,7 +438,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="SPX500",
-        name="S&P 500-inspired index (simulated)",
+        name="S&P 500-inspired index",
         asset_class="index",
         tick_size=Decimal("0.1"),
         initial_price=Decimal("5300.0"),
@@ -457,7 +457,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="BTCUSD",
-        name="Bitcoin-inspired coin (simulated)",
+        name="Bitcoin-inspired coin",
         asset_class="crypto",
         tick_size=Decimal("0.01"),
         initial_price=Decimal("65000.00"),
@@ -478,7 +478,7 @@ INSPIRED: tuple[InstrumentSpec, ...] = (
     ),
     InstrumentSpec(
         symbol="ETHUSD",
-        name="Ethereum-inspired coin (simulated)",
+        name="Ethereum-inspired coin",
         asset_class="crypto",
         tick_size=Decimal("0.01"),
         initial_price=Decimal("3400.00"),

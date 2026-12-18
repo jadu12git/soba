@@ -54,7 +54,7 @@ def build_registry(
         days = -(-preroll_ms // DAY_MS)
         genesis = (now // DAY_MS - days) * DAY_MS
     shared = MarketRuntime(
-        MarketConfig("global", "Global market (simulated)", "shared", genesis, instruments),
+        MarketConfig("global", "Global market", "shared", genesis, instruments),
         settings.master_secret,
         SimClock(now, 1.0, wall),
         hub,
@@ -65,7 +65,7 @@ def build_registry(
         demo = MarketRuntime(
             MarketConfig(
                 "practice-demo",
-                f"Practice demo at {settings.demo_speed:g}x (simulated)",
+                f"Practice demo at {settings.demo_speed:g}x",
                 "personal",
                 demo_genesis,
                 instruments,
