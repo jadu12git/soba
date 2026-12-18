@@ -14,6 +14,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from soba import __version__
+from soba.analytics.service import Analytics
+from soba.api import analytics as analytics_api
 from soba.api import broker as broker_api
 from soba.api import journal as journal_api
 from soba.api import markets, problems
@@ -105,6 +107,13 @@ def create_app(
     journal = Journal(store, broker, registry, wall)
     broker.add_listener(journal.on_broker_events)
     journal.sync_all()
+    # Performance analytics records equity observations after each brokerage operation and, while
+    # positions are open, on live ticks (throttled). It only reads brokerage and journal records.
+    analytics = Analytics(store, broker, journal, registry, wall)
+    broker.add_listener(analytics.recorder.on_broker_events)
+    for rt in registry:
+        rt.add_tick_listener(analytics.recorder.on_ticks)
+    analytics.recorder.compact()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -128,6 +137,7 @@ def create_app(
     app.state.broker = broker
     app.state.watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
     app.state.journal = journal
+    app.state.analytics = analytics
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
@@ -142,6 +152,7 @@ def create_app(
     app.include_router(broker_api.router)
     app.include_router(watchlists_api.router)
     app.include_router(journal_api.router)
+    app.include_router(analytics_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

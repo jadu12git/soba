@@ -44,8 +44,9 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 4  # 2: executions unique per (order, quote, price level); 3: watchlists;
-# 4: trading journal (journal_* tables; see soba/journal/service.py)
+SCHEMA_VERSION = 5  # 2: executions unique per (order, quote, price level); 3: watchlists;
+# 4: trading journal (journal_* tables; see soba/journal/service.py);
+# 5: performance analytics (analytics_* tables; see soba/analytics/)
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -492,6 +493,47 @@ CREATE TABLE IF NOT EXISTS journal_prefs (
   updated_at INTEGER NOT NULL
 );
 
+-- Performance analytics (version 5). Observations are recorded from the moment this version
+-- runs; nothing is back-filled or invented for earlier times. Like the journal, these tables
+-- only REFERENCE brokerage records and can't change a balance, an order or a trade.
+CREATE TABLE IF NOT EXISTS analytics_equity (
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  period_id TEXT NOT NULL REFERENCES account_periods(id),
+  wall_t INTEGER NOT NULL,          -- real practice time (server ms)
+  sim_t INTEGER NOT NULL,           -- simulated market time of the account's market
+  balance TEXT NOT NULL,
+  equity TEXT NOT NULL,             -- balance + unrealized P&L at the latest quotes
+  unrealized TEXT NOT NULL,
+  used_margin TEXT NOT NULL,
+  exposure TEXT NOT NULL,           -- gross notional of open positions
+  long_exposure TEXT NOT NULL,
+  short_exposure TEXT NOT NULL,
+  open_positions INTEGER NOT NULL,
+  working_orders INTEGER NOT NULL,
+  event_seq INTEGER NOT NULL,       -- the account's event sequence when observed
+  source TEXT NOT NULL CHECK (source IN ('event', 'sample')),
+  PRIMARY KEY (account_id, wall_t, source)
+);
+CREATE INDEX IF NOT EXISTS analytics_equity_period
+  ON analytics_equity(account_id, period_id, wall_t);
+
+-- Observed market conditions when a position opened (only information available then).
+CREATE TABLE IF NOT EXISTS analytics_conditions (
+  position_id TEXT PRIMARY KEY REFERENCES positions(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  symbol TEXT NOT NULL,
+  sim_t INTEGER NOT NULL,
+  method TEXT NOT NULL,             -- classification version
+  data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS analytics_conditions_account ON analytics_conditions(account_id);
+
+CREATE TABLE IF NOT EXISTS analytics_prefs (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  data TEXT NOT NULL,               -- layout, saved filters, report sections
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS marks (
   instance TEXT NOT NULL,
   symbol TEXT NOT NULL,
@@ -546,7 +588,7 @@ class Store:
                 if row[0] < 2:
                     self._upgrade_to_2()
                 if row[0] < SCHEMA_VERSION:
-                    # Versions 3 and 4 only add tables and indexes (created above by
+                    # Versions 3, 4 and 5 only add tables and indexes (created above by
                     # CREATE ... IF NOT EXISTS), so nothing else has to change.
                     self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
