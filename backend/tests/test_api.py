@@ -71,7 +71,7 @@ def test_instruments_have_no_engine_params(fake_wall: FakeWall) -> None:
             "trading", "tradable", "trading_hours", "simulated",
         }  # fmt: skip
         assert set(inst) == keys
-        assert "simulated" in inst["name"]
+        assert "simulated" not in inst["name"].lower()  # the app-wide banner says it once
         assert inst["simulated"] is True and inst["description"] and inst["profile_label"]
         text = str(inst).lower()
         assert "seed" not in text and "annual_vol" not in text and "regime" not in text
