@@ -1,0 +1,124 @@
+{
+  "id": "spread-and-costs",
+  "version": 1,
+  "module": "execution",
+  "title": "Spread, commission and slippage",
+  "description": "The three costs of every trade and how to estimate a round trip before you enter.",
+  "difficulty": "beginner",
+  "minutes": 7,
+  "status": "published",
+  "objectives": [
+    "Name the three main execution costs",
+    "Estimate the cost of a round trip in money",
+    "Explain why costs matter more for small targets and frequent trading"
+  ],
+  "prerequisites": [{"id": "bid-ask-long-short", "required": false}],
+  "skills": ["execution", "risk"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Every trade starts behind",
+      "blocks": [
+        {"type": "text", "md": "Even a perfectly timed trade pays costs. They are small per trade, but they add up quickly, and they matter most when targets are small or trades are frequent. This lesson shows how to estimate them before you enter."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Three costs",
+      "blocks": [
+        {"type": "definition", "term": "Spread cost", "md": "You buy at the ask and sell at the bid, so a round trip at an unchanged price loses about **one spread x quantity x multiplier**.", "glossary": "spread"},
+        {"type": "definition", "term": "Commission", "md": "A fee per trade. In SOBA it depends on the instrument: some charge per unit (for example 2 USD per index contract **each side**, so 4 USD for opening and closing one contract), others a percentage of the traded value (for example 0.1% each side for the simulated crypto coins).", "glossary": "commission"},
+        {"type": "definition", "term": "Slippage", "md": "The difference between the price you expected and the price you got. It comes from price moving while the order travels, jumps through stop levels, and large orders using up the best prices in SOBA's simulated order book.", "glossary": "slippage"},
+        {"type": "formula", "title": "Estimated round-trip cost (per-unit commission)", "expr": "cost = spread x quantity x multiplier + 2 x commission per unit x quantity", "where": [{"symbol": "spread", "meaning": "ask - bid, in price units"}, {"symbol": "multiplier", "meaning": "money per 1.0 price move per unit"}, {"symbol": "2 x commission", "meaning": "one charge to open, one to close"}], "example": "1 index contract, spread 0.4 points, multiplier 10, commission 2 each side: 4 + 4 = 8 USD"},
+        {"type": "callout", "tone": "info", "md": "Slippage can't be known in advance, so it is not in the estimate. SOBA's analytics show what your real fills cost, so you can compare planned and realized costs over time."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Cost calculator",
+      "blocks": [
+        {"type": "calculator", "calc": "transaction_cost", "preset": {"symbol": "SBX", "quantity": "2", "spread": "0.4"}, "note": "Uses the instrument's real SOBA contract specification. The spread is an assumption you can change: live spreads vary."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-new-loss"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-round-trip"},
+        {"type": "question", "id": "q-cost-share"},
+        {"type": "question", "id": "q-costs-list"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Spread, commission and slippage are paid on every trade.",
+          "Round trip at an unchanged price costs about one spread plus two commissions.",
+          "Costs take a bigger share of small targets and of frequent trading.",
+          "Slippage can't be estimated in advance; review your actual fills afterwards."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-new-loss", "type": "single", "skills": ["execution"], "difficulty": 1,
+      "prompt": "You open a long and the price on the chart doesn't move, yet your position shows a small loss. Why?",
+      "choices": [
+        {"id": "a", "text": "You bought at the ask but the position is valued at the bid, and commission was charged"},
+        {"id": "b", "text": "The broker made an error"},
+        {"id": "c", "text": "Unrealized losses always start at 1%"}
+      ],
+      "answer": "a",
+      "explanation": "A new long is valued at the bid, one spread below where it was bought, and the opening commission is already paid. That is the cost of entering.",
+      "concept": "spread"
+    },
+    {
+      "id": "q-round-trip", "type": "numeric", "skills": ["execution", "risk"], "difficulty": 2,
+      "prompt": "3 contracts of an index future: multiplier 10 USD per point, spread 0.4 points, commission 2 USD per contract each side. Estimated round-trip cost in USD at an unchanged price?",
+      "answer": "24", "tolerance": "0.01", "unit": "USD",
+      "explanation": "Spread: 0.4 x 3 x 10 = 12 USD. Commission: 2 x 2 x 3 = 12 USD (open and close). Total 24 USD.",
+      "hints": ["Spread cost = spread x quantity x multiplier.", "Commission is charged when opening AND closing."],
+      "mistakes": [{"value": "18", "feedback": "Commission is charged on both the open and the close: 2 sides x 2 USD x 3 contracts."}, {"value": "12", "feedback": "That's only one of the two costs; add spread and commission."}],
+      "concept": "commission"
+    },
+    {
+      "id": "q-cost-share", "type": "single", "skills": ["risk"], "difficulty": 2,
+      "prompt": "Two traders pay the same 8 USD round-trip cost per trade. Trader A targets 16 USD per trade, trader B targets 160 USD. For whom are costs the bigger problem?",
+      "choices": [
+        {"id": "a", "text": "Trader A: costs are half of the target"},
+        {"id": "b", "text": "Trader B: bigger targets mean bigger costs"},
+        {"id": "c", "text": "Both equally"}
+      ],
+      "answer": "a",
+      "explanation": "8 USD is 50% of a 16 USD target but only 5% of 160 USD. Small targets leave little room for costs.",
+      "concept": "commission"
+    },
+    {
+      "id": "q-costs-list", "type": "multi", "skills": ["execution"], "difficulty": 1,
+      "prompt": "Which of these are costs or frictions of executing a trade? Select all that apply.",
+      "choices": [
+        {"id": "a", "text": "The spread"},
+        {"id": "b", "text": "Commission"},
+        {"id": "c", "text": "Slippage"},
+        {"id": "d", "text": "The chart's timeframe"}
+      ],
+      "answer": ["a", "b", "c"],
+      "explanation": "Spread, commission and slippage affect your fills and results. The chart timeframe is only a view of prices.",
+      "concept": "slippage"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA transaction costs (backend/src/soba/broker/calc.py, market/instruments.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

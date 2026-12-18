@@ -1,0 +1,133 @@
+{
+  "id": "chart-timeframes",
+  "version": 1,
+  "module": "charts",
+  "title": "Chart timeframes",
+  "description": "How one stream of prices becomes 1-minute, 5-minute or 1-hour candles, and what changes when you switch.",
+  "difficulty": "beginner",
+  "minutes": 6,
+  "status": "published",
+  "objectives": [
+    "Explain what a timeframe is",
+    "Work out how candles of different timeframes relate",
+    "Know that switching timeframe never changes the market itself"
+  ],
+  "prerequisites": [{"id": "candlestick-anatomy", "required": false}],
+  "skills": ["charts"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Zooming in time",
+      "blocks": [
+        {"type": "text", "md": "A **timeframe** is the length of time one candle covers. The same market can be drawn with 1-minute candles to see detail or with 1-hour candles to see the bigger picture. Knowing how they relate stops you from being surprised when a chart looks different after you switch."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "One stream, many timeframes",
+      "blocks": [
+        {"type": "text", "md": "SOBA's market engine produces **one stream of prices** (one tick per simulated second). Every timeframe is built from that same stream:\n- a 5-minute candle covers five 1-minute candles;\n- its **open** is the open of the first of them, its **close** the close of the last;\n- its **high** is the highest high among them and its **low** the lowest low.\n\nThat is why switching timeframe in SOBA never changes prices, orders or positions: it only regroups the same history."},
+        {"type": "diagram", "name": "timeframes", "caption": "Five 1-minute candles combine into one 5-minute candle.", "describe": "On the left, five small one-minute candles. On the right, one five-minute candle whose open equals the first small candle's open, whose close equals the last one's close, and whose wicks reach the highest high and lowest low of the five."},
+        {"type": "formula", "title": "Candles per period", "expr": "number of candles = period length / timeframe length", "where": [{"symbol": "period length", "meaning": "for example 1 hour = 60 minutes"}, {"symbol": "timeframe length", "meaning": "for example 5 minutes"}], "example": "60 / 5 = 12 five-minute candles in one hour"},
+        {"type": "callout", "tone": "info", "md": "Higher timeframes show **fewer, larger** candles and hide small swings. Lower timeframes show **more detail and more noise**. Neither is \"more correct\"; they answer different questions."},
+        {"type": "misconception", "myth": "A pattern on the 1-minute chart and the 1-hour chart must agree.", "reality": "They often disagree: the 1-minute chart can trend down for twenty minutes inside a 1-hour candle that is still bullish. Each describes a different time scale."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Same market, different timeframe",
+      "blocks": [
+        {"type": "chart", "scenario": "candles", "params": {"bars": 72, "variant": 3, "tf": "5m"}, "caption": "72 simulated 5-minute candles (six hours). Switch timeframe to regroup the same prices.", "describe": "A candlestick chart of six hours of simulated prices in five-minute candles; a timeframe switch regroups the same prices into 15-minute or 1-hour candles.", "annotate": [], "allow_timeframes": true}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-count"},
+        {"type": "question", "id": "q-higher-tf-high"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-same-stream"},
+        {"type": "question", "id": "q-close-of-hour"},
+        {"type": "question", "id": "q-order-tf"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "A timeframe is how long one candle covers.",
+          "Higher timeframes are built from the same price stream as lower ones.",
+          "Open = first open, close = last close, high = highest high, low = lowest low.",
+          "Switching timeframe changes the view only, never the market or your orders."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-count", "type": "numeric", "skills": ["charts"], "difficulty": 1,
+      "prompt": "How many 15-minute candles make up 4 hours?",
+      "answer": "16", "tolerance": "0", "unit": "candles",
+      "explanation": "4 hours = 240 minutes, and 240 / 15 = 16.",
+      "hints": ["Convert 4 hours to minutes first."],
+      "mistakes": [{"value": "4", "feedback": "That's how many 1-hour candles make 4 hours."}],
+      "concept": "timeframe"
+    },
+    {
+      "id": "q-higher-tf-high", "type": "single", "skills": ["charts"], "difficulty": 2,
+      "prompt": "Five 1-minute candles have highs of 10.12, 10.18, 10.15, 10.21 and 10.09. What is the high of the 5-minute candle they form?",
+      "choices": [
+        {"id": "a", "text": "10.21"},
+        {"id": "b", "text": "10.09"},
+        {"id": "c", "text": "10.15 (the average)"}
+      ],
+      "answer": "a",
+      "explanation": "The higher-timeframe high is the highest high of its candles: 10.21. Nothing is averaged.",
+      "concept": "timeframe"
+    },
+    {
+      "id": "q-same-stream", "type": "truefalse", "skills": ["charts"], "difficulty": 1,
+      "prompt": "True or false: switching your SOBA chart from 1-minute to 1-hour candles changes the prices your open orders will fill at.",
+      "answer": false,
+      "explanation": "All timeframes are views of the same price stream. Orders always fill against the market's live bid and ask, whatever the chart shows.",
+      "concept": "timeframe"
+    },
+    {
+      "id": "q-close-of-hour", "type": "single", "skills": ["charts"], "difficulty": 2,
+      "prompt": "Which price is the close of a 1-hour candle from 10:00 to 11:00?",
+      "choices": [
+        {"id": "a", "text": "The close of the 10:55 five-minute candle"},
+        {"id": "b", "text": "The close of the 10:00 five-minute candle"},
+        {"id": "c", "text": "The highest close of the hour"}
+      ],
+      "answer": "a",
+      "explanation": "The hourly close is the last price of the hour, which is the close of its last lower-timeframe candle (10:55 to 11:00).",
+      "hints": ["The close is the last price of the period."],
+      "concept": "ohlc"
+    },
+    {
+      "id": "q-order-tf", "type": "ordering", "skills": ["charts"], "difficulty": 1,
+      "prompt": "Order these timeframes from the most candles per day to the fewest.",
+      "items": [
+        {"id": "a", "text": "1 minute"},
+        {"id": "b", "text": "5 minutes"},
+        {"id": "c", "text": "1 hour"},
+        {"id": "d", "text": "4 hours"}
+      ],
+      "answer": ["a", "b", "c", "d"],
+      "explanation": "Shorter candles mean more of them per day: 1,440 one-minute, 288 five-minute, 24 hourly and 6 four-hour candles.",
+      "concept": "timeframe"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA candle aggregation (backend/src/soba/market/candles.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

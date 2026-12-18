@@ -48,6 +48,9 @@ class Settings:
     # Which instruments the markets run (symbols). Empty = every instrument in the catalog.
     # Fewer instruments start faster (each one generates its own pre-roll history).
     instruments: tuple[str, ...] = ()
+    # Academy lab brokerage (SQLite file), kept apart from the personal broker database so lab
+    # accounts can never mix with practice accounts. ":memory:" for tests.
+    academy_lab_db: str = ":memory:"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -75,6 +78,7 @@ class Settings:
             engine_interval_ms=_int("SOBA_ENGINE_INTERVAL_MS", 50),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             broker_db=os.environ.get("SOBA_BROKER_DB", "data/soba-broker.db"),
+            academy_lab_db=os.environ.get("SOBA_ACADEMY_LAB_DB", "data/soba-academy-labs.db"),
             instruments=tuple(
                 s.strip().upper()
                 for s in os.environ.get("SOBA_INSTRUMENTS", "").split(",")

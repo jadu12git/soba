@@ -1,0 +1,118 @@
+{
+  "id": "win-rate",
+  "version": 1,
+  "module": "performance",
+  "title": "Win rate and why it isn't enough",
+  "description": "Win rate, average win and loss, and the break-even win rate that links them.",
+  "difficulty": "beginner",
+  "minutes": 8,
+  "status": "published",
+  "objectives": [
+    "Compute a win rate from a list of trades",
+    "Explain why a high win rate can still lose money",
+    "Compute the break-even win rate for a payoff ratio"
+  ],
+  "prerequisites": [{"id": "reward-to-risk", "required": false}],
+  "skills": ["performance", "statistics"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "90% winners, still losing?",
+      "blocks": [
+        {"type": "text", "md": "Win rate is the statistic people quote first, and the easiest to misread. Nine small wins and one big loss can be a 90% win rate and a losing record. This lesson shows how win rate and the size of wins and losses work together."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Win rate, payoff and break-even",
+      "blocks": [
+        {"type": "formula", "title": "Win rate", "expr": "win rate = winning trades / all trades x 100", "where": [{"symbol": "winning trade", "meaning": "net result above zero after costs (SOBA's convention)"}], "example": "6 winners out of 10 trades: 60%"},
+        {"type": "formula", "title": "Payoff ratio", "expr": "payoff = average win / average loss", "where": [{"symbol": "average loss", "meaning": "as a positive number"}], "example": "average win 50, average loss 100: payoff 0.5"},
+        {"type": "formula", "title": "Break-even win rate", "expr": "break-even win rate = 1 / (1 + payoff) x 100", "where": [{"symbol": "payoff", "meaning": "average win / average loss"}], "example": "payoff 0.5: 1 / 1.5 = 66.7%. Below that, the record loses money."},
+        {"type": "callout", "tone": "key", "md": "Win rate only counts **how often** you win, not **how much**. Always read it next to the average win and average loss. SOBA's Performance Analytics shows them side by side for this reason."},
+        {"type": "misconception", "myth": "A strategy that wins 80% of the time must be profitable.", "reality": "Not if its average loss is more than four times its average win. The break-even win rate for a payoff of 0.25 is 80%."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Break-even calculator",
+      "blocks": [
+        {"type": "calculator", "calc": "breakeven_winrate", "preset": {"avg_win": "50", "avg_loss": "100"}, "note": "The win rate at which this average win and average loss exactly cancel out (before costs)."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-wr-calc"},
+        {"type": "exercise", "id": "x-winrate"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-high-wr"},
+        {"type": "question", "id": "q-breakeven"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Win rate = winners / all trades; it says how often, not how much.",
+          "Payoff = average win / average loss.",
+          "Break-even win rate = 1 / (1 + payoff).",
+          "A high win rate with large losses can still lose money."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-wr-calc", "type": "numeric", "skills": ["performance"], "difficulty": 1,
+      "prompt": "Out of 20 trades, 13 had a positive net result, 6 a negative one and 1 was exactly zero. What is the win rate in percent?",
+      "answer": "65", "tolerance": "0.05", "unit": "%",
+      "explanation": "13 / 20 x 100 = 65%. The break-even trade counts in the total but not as a win.",
+      "hints": ["Divide winners by ALL trades, including the break-even one."],
+      "mistakes": [{"value": "68.4", "feedback": "That leaves the break-even trade out of the total. SOBA counts all trades."}],
+      "concept": "win-rate"
+    },
+    {
+      "id": "q-high-wr", "type": "single", "skills": ["performance", "statistics"], "difficulty": 2,
+      "prompt": "Over 10 trades: 8 wins of 30 USD each and 2 losses of 150 USD each. Win rate 80%. What is the net result?",
+      "choices": [
+        {"id": "a", "text": "-60 USD"},
+        {"id": "b", "text": "+240 USD"},
+        {"id": "c", "text": "+60 USD"}
+      ],
+      "answer": "a",
+      "explanation": "Wins: 8 x 30 = 240. Losses: 2 x 150 = 300. Net = -60 USD, despite an 80% win rate.",
+      "concept": "win-rate"
+    },
+    {
+      "id": "q-breakeven", "type": "numeric", "skills": ["performance", "statistics"], "difficulty": 2,
+      "prompt": "Average win 120 USD, average loss 80 USD. What is the break-even win rate in percent (one decimal)?",
+      "answer": "40", "tolerance": "0.1", "unit": "%",
+      "explanation": "Payoff = 120 / 80 = 1.5. Break-even = 1 / (1 + 1.5) = 40%.",
+      "hints": ["First compute the payoff ratio.", "Then 1 / (1 + payoff) x 100."],
+      "mistakes": [{"value": "60", "feedback": "That is 1 - break-even. Check: at 40% wins, 0.4 x 120 = 0.6 x 80."}],
+      "concept": "breakeven-win-rate"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-winrate", "kind": "trade_stats", "skills": ["performance"], "difficulty": 1,
+      "title": "Compute the win rate",
+      "prompt": "These are net results after costs, in order. Compute the win rate in percent (one decimal).",
+      "explanation": "The answer comes from the trade statistics function behind Performance Analytics.",
+      "hints": ["Count the positive results.", "Divide by the number of trades and multiply by 100."],
+      "concept": "win-rate",
+      "params": {"metric": "win_rate"}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA analytics trade statistics (backend/src/soba/analytics/metrics.py, docs/analytics/METHOD.md)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

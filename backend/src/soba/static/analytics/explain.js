@@ -15,10 +15,20 @@ export async function explain(api, key) {
   if (!d) return;
   const kind = { fact: "Fact from the broker's records", calculated: "Calculated from those facts", journal: "From your journal", sensitivity: "Sensitivity check" }[d.kind] ?? d.kind;
   const row = (h, t) => (t ? `<h3 class="jr-small jr-muted" style="margin:10px 0 2px">${h}</h3><p style="margin:0;line-height:1.5">${esc(t)}</p>` : "");
-  openDialog(d.label ?? d.title ?? key, `${kind ? `<span class="jr-pill">${esc(kind)}</span>` : ""}
+  // A "Learn in the Academy" link when the Academy has a lesson for this metric.
+  const learnKey = `analytics:${key}`;
+  const label = await window.soba?.academy?.learnLabel?.(learnKey).catch?.(() => null);
+  const dlg = openDialog(d.label ?? d.title ?? key, `${kind ? `<span class="jr-pill">${esc(kind)}</span>` : ""}
     ${row("What it is", d.what ?? d.text)}${row("How it's calculated", d.how)}${row("Why it matters", d.why)}${row("Limits", d.limits)}
     ${d.examples ? `<ul>${d.examples.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${d.note ? `<p class="jr-small jr-muted">${esc(d.note)}</p>` : ""}
-    <p class="jr-small jr-muted" style="margin-top:12px">${esc(defs.simulated)} Definitions version ${esc(defs.version)}.</p>`, { cancelLabel: "Close" });
+    <p class="jr-small jr-muted" style="margin-top:12px">${esc(defs.simulated)} Definitions version ${esc(defs.version)}.</p>`, {
+    cancelLabel: "Close",
+    extra: label ? `<button type="button" class="jr-ibtn learn">🎓 ${esc(label)}</button>` : "",
+  });
+  dlg.root.querySelector(".learn")?.addEventListener("click", () => {
+    dlg.close();
+    window.dispatchEvent(new CustomEvent("soba:learn", { detail: { key: learnKey } }));
+  });
 }
 
 /** Wire every (?) button inside root. */

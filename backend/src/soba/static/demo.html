@@ -69,6 +69,7 @@ import { addTrading } from "/static/trading/index.js";
 import { addMarketWatch } from "/static/marketwatch/index.js";
 import { addJournal } from "/static/journal/index.js";
 import { addAnalytics } from "/static/analytics/index.js";
+import { addAcademy } from "/static/academy/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -202,10 +203,19 @@ analytics = addAnalytics({
   setups: async () => { try { await journal.store.loadTemplates(); return journal.store.setups; } catch { return []; } },
   say: (text) => { $("status").textContent = text; },
 });
+// The Trading Academy (static/academy/): the graduation-cap icon under Analytics, a compact panel
+// and the full Academy (lessons, exercises on simulated charts, labs with a separate lab account).
+// It never pauses the market or touches the practice account.
+const academy = addAcademy({
+  sidebar: marketWatch.sidebar,
+  client: trading.client,
+  LC,
+  say: (text) => { $("status").textContent = text; },
+});
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, state };
 
 async function getJSON(path) {
   let r;

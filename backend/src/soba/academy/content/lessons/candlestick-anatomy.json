@@ -1,0 +1,137 @@
+{
+  "id": "candlestick-anatomy",
+  "version": 1,
+  "module": "charts",
+  "title": "Candlestick anatomy",
+  "description": "Open, high, low and close: what each part of a candle tells you, and what it doesn't.",
+  "difficulty": "beginner",
+  "minutes": 8,
+  "status": "published",
+  "objectives": [
+    "Name the four prices behind every candle",
+    "Tell a bullish candle from a bearish one",
+    "Read bodies and wicks",
+    "Explain why transformed chart types differ from executable prices"
+  ],
+  "prerequisites": [{"id": "bid-ask-long-short", "required": false}],
+  "skills": ["charts"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "One candle, four prices",
+      "blocks": [
+        {"type": "text", "md": "A candlestick summarises every price traded during one period (one minute, five minutes, one hour...). Four numbers are enough to draw it: the **open**, **high**, **low** and **close**, often shortened to **OHLC**. Once you can read one candle, you can read any candlestick chart."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Body and wicks",
+      "blocks": [
+        {"type": "diagram", "name": "candle", "caption": "A bullish and a bearish candle with their open, high, low and close.", "describe": "Two candles side by side. The bullish candle's body runs from the open at the bottom to the close at the top. The bearish candle's body runs from the open at the top to the close at the bottom. Thin lines (wicks) reach up to each candle's high and down to its low."},
+        {"type": "definition", "term": "Open and close", "md": "The first and the last price of the period. They form the **body**, the thick part of the candle.", "glossary": "ohlc"},
+        {"type": "definition", "term": "High and low", "md": "The highest and lowest prices reached during the period. The thin lines above and below the body, called **wicks** (or shadows), reach them.", "glossary": "wick"},
+        {"type": "text", "md": "- **Bullish candle**: the close is above the open (price ended higher). SOBA draws these in green.\n- **Bearish candle**: the close is below the open (price ended lower). SOBA draws these in red.\n- A long upper wick means price traded much higher during the period but did not stay there. A long lower wick means the opposite.\n\nColour is only a shortcut: you can always tell direction from where the close sits relative to the open."},
+        {"type": "callout", "tone": "caution", "md": "A candle **describes** what already happened. A long wick or a big body is not, on its own, a reliable forecast of the next candle."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "See it on a chart",
+      "blocks": [
+        {"type": "chart", "scenario": "candles", "params": {"bars": 60, "variant": 1}, "caption": "Simulated 5-minute candles from SOBA's market engine. The last candle is highlighted.", "describe": "A candlestick chart of 60 simulated five-minute candles. Hover or tab to a candle to read its open, high, low and close.", "annotate": ["ohlc"], "allow_types": true},
+        {"type": "text", "md": "Switch the chart type above. **Bars** and **line** charts draw the same data differently (a line joins only the closes). **Heikin Ashi** is different: it *averages* candles to smooth them, so its open and close are calculated values, **not prices you could trade at**. Orders in SOBA always use the real bid and ask."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-wick"},
+        {"type": "question", "id": "q-ha"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "exercise", "id": "x-ohlc"},
+        {"type": "question", "id": "q-bearish-close"},
+        {"type": "question", "id": "q-body-size"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Every candle has an open, high, low and close (OHLC).",
+          "The body spans open to close; wicks reach the high and the low.",
+          "Bullish: close above open. Bearish: close below open.",
+          "Transformed charts such as Heikin Ashi show calculated values, not executable prices."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-wick", "type": "single", "skills": ["charts"], "difficulty": 1,
+      "prompt": "A candle has open 50.20, close 50.60, high 51.40 and low 50.10. Which part is the long upper wick?",
+      "choices": [
+        {"id": "a", "text": "From 50.60 up to 51.40"},
+        {"id": "b", "text": "From 50.20 up to 50.60"},
+        {"id": "c", "text": "From 50.10 up to 50.20"}
+      ],
+      "answer": "a",
+      "explanation": "The body runs from the open (50.20) to the close (50.60). The upper wick runs from the top of the body (50.60) to the high (51.40), 0.80 long, much longer than the 0.10 lower wick.",
+      "hints": ["First find the body: open to close.", "The upper wick goes from the top of the body to the high."],
+      "concept": "wick"
+    },
+    {
+      "id": "q-ha", "type": "truefalse", "skills": ["charts"], "difficulty": 2,
+      "prompt": "True or false: on a Heikin Ashi chart, the close of each candle is a price at which you could have traded.",
+      "answer": false,
+      "explanation": "Heikin Ashi values are averages of real OHLC values, so they can be prices that never traded. Execution always uses the market's bid and ask.",
+      "concept": "heikin-ashi"
+    },
+    {
+      "id": "q-bearish-close", "type": "single", "skills": ["charts"], "difficulty": 1,
+      "prompt": "On a bearish candle, where is the close?",
+      "choices": [
+        {"id": "a", "text": "At the bottom of the body"},
+        {"id": "b", "text": "At the top of the body"},
+        {"id": "c", "text": "At the end of the lower wick"}
+      ],
+      "answer": "a",
+      "explanation": "Bearish means the close is below the open, so the close is the bottom edge of the body. The end of the lower wick is the low, which can be lower than the close.",
+      "hints": ["Bearish means price ended lower than it started."],
+      "concept": "ohlc"
+    },
+    {
+      "id": "q-body-size", "type": "multi", "skills": ["charts"], "difficulty": 2,
+      "prompt": "A candle has a very small body and long wicks on both sides. Which statements are accurate? Select all that apply.",
+      "choices": [
+        {"id": "a", "text": "Price ended close to where it started"},
+        {"id": "b", "text": "Price moved both well above and well below the open during the period"},
+        {"id": "c", "text": "The next candle will certainly reverse direction"},
+        {"id": "d", "text": "The candle describes past price movement"}
+      ],
+      "answer": ["a", "b", "d"],
+      "explanation": "A small body means open and close were close together; long wicks mean the high and low were far apart. It describes the past. It does not determine the next candle.",
+      "concept": "ohlc"
+    }
+  ],
+  "exercises": [
+    {
+      "id": "x-ohlc", "kind": "candle_ohlc", "skills": ["charts"], "difficulty": 1,
+      "title": "Identify the candle's parts",
+      "prompt": "Four price markers (A to D) sit at the highlighted candle's open, high, low and close, in random order. Match each part to its marker and say whether the candle is bullish or bearish.",
+      "explanation": "The high and low are the extremes of the candle. Which body edge is the open and which is the close depends on direction.",
+      "hints": ["The high is the highest marker and the low the lowest.", "Is the candle green (bullish) or red (bearish)?", "For a bullish candle the close is the upper body edge."],
+      "concept": "ohlc",
+      "params": {"bars": 40}
+    }
+  ],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA chart types (backend/src/soba/static/chart-types.js)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}

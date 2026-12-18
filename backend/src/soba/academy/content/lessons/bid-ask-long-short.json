@@ -1,0 +1,139 @@
+{
+  "id": "bid-ask-long-short",
+  "version": 1,
+  "module": "fundamentals",
+  "title": "Long, short, bid, ask and spread",
+  "description": "The two directions you can trade, the two prices every market quotes, and the gap between them.",
+  "difficulty": "beginner",
+  "minutes": 7,
+  "status": "published",
+  "objectives": [
+    "Explain how a long and a short position make or lose money",
+    "Know which price a buy and a sell order use",
+    "Calculate a spread",
+    "Describe liquidity in plain words"
+  ],
+  "prerequisites": [{"id": "what-is-a-market", "required": false}],
+  "skills": ["fundamentals", "execution"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "Two directions, two prices",
+      "blocks": [
+        {"type": "text", "md": "You can trade a market in either direction, and every market shows two prices at once. Knowing which price applies to you explains why a new position usually starts with a small loss on screen."}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Long and short",
+      "blocks": [
+        {"type": "definition", "term": "Long position", "md": "You **buy first** and sell later. You gain if the price rises and lose if it falls.", "glossary": "long"},
+        {"type": "definition", "term": "Short position", "md": "You **sell first** and buy back later. You gain if the price falls and lose if it rises. In SOBA, a short is a simulated contract position: you never need to own the instrument.", "glossary": "short"},
+        {"type": "diagram", "name": "long_short", "caption": "A long gains when price rises; a short gains when price falls.", "describe": "Two arrows. The long position's arrow points up from entry to a higher exit, marked as a gain. The short position's arrow points down from entry to a lower exit, also marked as a gain. The opposite moves are marked as losses."},
+        {"type": "heading", "text": "Bid, ask and spread"},
+        {"type": "definition", "term": "Bid", "md": "The price at which you can **sell** right now.", "glossary": "bid"},
+        {"type": "definition", "term": "Ask", "md": "The price at which you can **buy** right now. It is always at or above the bid.", "glossary": "ask"},
+        {"type": "formula", "title": "Spread", "expr": "spread = ask - bid", "where": [{"symbol": "ask", "meaning": "best price to buy"}, {"symbol": "bid", "meaning": "best price to sell"}], "example": "bid 1.10250, ask 1.10262: spread = 0.00012"},
+        {"type": "diagram", "name": "bid_ask", "caption": "Buy orders pay the ask; sell orders receive the bid. The chart line is the mid price in between.", "describe": "A vertical price ladder showing the ask above and the bid below, with the gap between them labelled spread and the mid price in the middle."},
+        {"type": "text", "md": "**How SOBA applies them:** buy orders fill at the ask and sell orders fill at the bid. An open long is valued at the bid (the price you could close it at) and a short at the ask. SOBA's charts draw the **mid price**, halfway between bid and ask, so a fill can sit slightly above or below the candle you see.\n\nBecause you buy at the ask but could only sell back at the bid, a brand-new long shows a small loss equal to the spread. That is a cost of trading, not a mistake."},
+        {"type": "definition", "term": "Liquidity", "md": "How easily you can trade without moving the price. A liquid market has many buyers and sellers, tight spreads and room for larger orders. When liquidity is thin, spreads widen and large orders fill at worse prices. SOBA's simulation widens spreads during volatile or illiquid periods.", "glossary": "liquidity"}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-short-profit"},
+        {"type": "question", "id": "q-long-close"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Check your understanding",
+      "blocks": [
+        {"type": "question", "id": "q-buy-at-ask"},
+        {"type": "question", "id": "q-spread-calc"},
+        {"type": "question", "id": "q-liquidity"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Long: buy first, gain if price rises. Short: sell first, gain if price falls.",
+          "Buy orders pay the ask; sell orders receive the bid.",
+          "Spread = ask - bid. A new position starts down by about the spread.",
+          "SOBA's charts show the mid price; fills use bid and ask."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-short-profit", "type": "single", "skills": ["fundamentals"], "difficulty": 1,
+      "prompt": "You open a short position at 100.00. Later the price is 95.00. Ignoring costs, is your position showing a gain or a loss?",
+      "choices": [
+        {"id": "a", "text": "A gain, because the price fell", "feedback": "Yes: a short sold at 100 can buy back at 95."},
+        {"id": "b", "text": "A loss, because the price fell", "feedback": "That would be true for a long position."},
+        {"id": "c", "text": "Neither until the position is closed", "feedback": "The position has an unrealized gain now; it becomes realized when closed."}
+      ],
+      "answer": "a",
+      "explanation": "A short sells first. Buying back lower than you sold leaves a gain: 100.00 - 95.00 = 5.00 per unit before costs.",
+      "hints": ["A short sells first. Would you rather buy back cheaper or dearer?"],
+      "concept": "short"
+    },
+    {
+      "id": "q-long-close", "type": "single", "skills": ["execution"], "difficulty": 2,
+      "prompt": "You hold a long position. Which price will a market order to close it use in SOBA?",
+      "choices": [
+        {"id": "a", "text": "The bid"},
+        {"id": "b", "text": "The ask"},
+        {"id": "c", "text": "The mid price shown on the chart"}
+      ],
+      "answer": "a",
+      "explanation": "Closing a long means selling, and sell orders fill at the bid. The chart's mid price is for display only.",
+      "hints": ["Closing a long means you sell.", "Which price do sellers receive?"],
+      "concept": "bid"
+    },
+    {
+      "id": "q-buy-at-ask", "type": "single", "skills": ["execution"], "difficulty": 1,
+      "prompt": "The quote is bid 4,812.3 / ask 4,812.7. You send a market order to buy one contract and the quote doesn't change. At what price does it fill?",
+      "choices": [
+        {"id": "a", "text": "4,812.3"},
+        {"id": "b", "text": "4,812.5"},
+        {"id": "c", "text": "4,812.7"}
+      ],
+      "answer": "c",
+      "explanation": "Buy orders fill at the ask: 4,812.7. 4,812.5 is the mid price the chart draws, and 4,812.3 is the bid, which sellers receive.",
+      "hints": ["Buyers pay the higher of the two prices."],
+      "concept": "ask"
+    },
+    {
+      "id": "q-spread-calc", "type": "numeric", "skills": ["fundamentals"], "difficulty": 1,
+      "prompt": "Bid 1.24995, ask 1.25007. What is the spread?",
+      "answer": "0.00012", "tolerance": "0.000001",
+      "explanation": "Spread = ask - bid = 1.25007 - 1.24995 = 0.00012.",
+      "hints": ["Spread = ask - bid."],
+      "mistakes": [{"value": "-0.00012", "feedback": "Subtract the bid from the ask, not the other way round: the spread is never negative."}],
+      "concept": "spread"
+    },
+    {
+      "id": "q-liquidity", "type": "multi", "skills": ["fundamentals", "execution"], "difficulty": 2,
+      "prompt": "Which are signs of lower liquidity? Select all that apply.",
+      "choices": [
+        {"id": "a", "text": "Wider spreads"},
+        {"id": "b", "text": "Large orders filling at worse average prices"},
+        {"id": "c", "text": "Guaranteed price increases"},
+        {"id": "d", "text": "Fewer buyers and sellers at each price"}
+      ],
+      "answer": ["a", "b", "d"],
+      "explanation": "Thin liquidity means fewer participants at each price, so spreads widen and big orders move further through the available prices. It says nothing about direction.",
+      "concept": "liquidity"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA broker execution rules (backend/src/soba/broker/quotes.py, calc.py)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-18. Human content review pending."
+}
