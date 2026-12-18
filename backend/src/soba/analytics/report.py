@@ -135,35 +135,85 @@ def build(svc: Analytics, user: str, q: dict[str, Any], sections: list[str]) -> 
     return out
 
 
+GROUP_COLS = (
+    "label", "trades", "net", "win_rate", "profit_factor", "expectancy", "avg_win", "avg_loss",
+    "avg_r", "r_trades", "largest_loss", "review_rate",
+)  # fmt: skip
+
+
 def to_csv(rep: dict[str, Any]) -> str:
+    """One CSV file with a titled table per selected section (blank line between tables)."""
     buf = io.StringIO()
     w = csv.writer(buf)
+
+    def table(title: str, cols: tuple[str, ...] | list[str], rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        w.writerow([f"# {title}"])
+        w.writerow(cols)
+        for r in rows:
+            w.writerow([_csv_safe(r.get(c)) for c in cols])
+        w.writerow([])
+
     w.writerow(["# SOBA performance report (simulated practice, not real money)"])
     w.writerow(["# " + rep["meta"]["scope"] + " · " + rep["meta"]["period"]["label"]])
-    st = (rep.get("summary") or {}).get("stats")
+    w.writerow(["# definitions " + str(rep["meta"].get("version", ""))])
+    w.writerow([])
+    summ = rep.get("summary") or {}
+    st = summ.get("stats")
     if st:
-        w.writerow(["metric", "value"])
-        for k in (
-            "trades",
-            "net",
-            "win_rate",
-            "profit_factor",
-            "expectancy",
-            "avg_win",
-            "avg_loss",
-            "avg_r",
-            "r_trades",
-            "review_rate",
-            "costs",
-        ):
-            w.writerow([k, _csv_safe(st.get(k))])
-        w.writerow([])
+        flat = [
+            {"metric": k, "value": v}
+            for k, v in st.items()
+            if not isinstance(v, (dict, list)) and k != "sample"
+        ]
+        live = summ.get("live") or {}
+        flat += [
+            {"metric": f"account_{k}", "value": v}
+            for k, v in live.items()
+            if not isinstance(v, (dict, list))
+        ]
+        table("Summary", ("metric", "value"), flat)
+    eq = rep.get("equity") or {}
+    if eq.get("available"):
+        src = eq["equity"] if (eq.get("equity") or {}).get("available") else eq.get("balance")
+        table(
+            "Equity" if src is eq.get("equity") else "Balance (realized)",
+            ("t", "v"),
+            (src or {}).get("points") or [],
+        )
+    risk = rep.get("risk") or {}
+    if risk.get("r"):
+        table("R-multiple buckets", ("label", "count", "share"), risk["r"]["buckets"])
+    strat = rep.get("strategy") or {}
+    table("Setups", GROUP_COLS, strat.get("setups") or [])
+    table("Long vs short", GROUP_COLS, strat.get("direction") or [])
+    inst = rep.get("instruments") or {}
+    table("Instruments", GROUP_COLS, inst.get("instruments") or [])
+    beh = rep.get("behavior") or {}
+    tag_cols = ("label", "kind", "count", "of", "frequency", "combined_net", "avg_net", "avg_r")
+    table("Mistake tags", tag_cols, beh.get("mistakes") or [])
+    table("Positive tags", tag_cols, beh.get("positives") or [])
+    learn = rep.get("learning") or {}
+    if learn.get("comparison"):
+        table(
+            "Comparison: "
+            + learn["comparison"]["previous_label"]
+            + " vs "
+            + learn["comparison"]["current_label"],
+            ("label", "previous", "current", "abs_change", "change_unit", "rel_change_pct"),
+            learn["comparison"]["rows"],
+        )
+    emo = rep.get("emotions") or {}
+    for ph in emo.get("phases") or []:
+        table(
+            "Emotions (private): " + ph["label"],
+            ("emotion", "trades", "avg_net", "avg_planned_risk", "followed_plan"),
+            ph["rows"],
+        )
     trades = rep.get("trades") or []
     if trades:
-        cols = list(trades[0])
-        w.writerow(cols)
-        for r in trades:
-            w.writerow([_csv_safe(r.get(c)) for c in cols])
+        table("Trades", list(trades[0]), trades)
     return buf.getvalue()
 
 

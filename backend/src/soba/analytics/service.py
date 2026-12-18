@@ -128,6 +128,8 @@ class Analytics:
         self.loader = Loader(store, broker)
         self.recorder = eq.Recorder(store, broker, registry, wall)
         self._sem = threading.BoundedSemaphore(4)  # at most 4 heavy queries at once
+        self._hcache: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._hlock = threading.Lock()
 
     # ================================================================== context
     def _ctx(self, user: str, q: dict[str, Any]) -> Ctx:
@@ -263,6 +265,39 @@ class Analytics:
 
     # =============================================================== equity history
     def _history(self, c: Ctx) -> dict[str, Any]:
+        """Cached :meth:`_build_history`. The key covers everything the result depends on: the
+        scope, the time basis and window, the dataset fingerprint (any brokerage event or
+        journal write), the latest equity observation (periodic samples between events) and a
+        5-second time bucket for the live end point.
+        Callers must treat the result as read-only."""
+        if c.single_account is None:
+            return self._build_history(c)
+        obs = self.store.row(
+            "SELECT COUNT(*), IFNULL(MAX(wall_t), 0) FROM analytics_equity WHERE account_id=?",
+            (c.single_account,),
+        )
+        key = (
+            c.ds.user,
+            c.single_account,
+            tuple(c.periods),
+            c.f.basis,
+            c.window_ms,
+            c.ds.fingerprint,
+            tuple(obs) if obs is not None else (),
+            c.now // 5000,  # the live "now" point is at most 5 s old
+        )
+        with self._hlock:
+            hit = self._hcache.get(key)
+        if hit is not None:
+            return hit
+        h = self._build_history(c)
+        with self._hlock:
+            if len(self._hcache) >= 64:
+                self._hcache.pop(next(iter(self._hcache)))
+            self._hcache[key] = h
+        return h
+
+    def _build_history(self, c: Ctx) -> dict[str, Any]:
         """Equity, balance and realized series for a single-account scope (basis time)."""
         if c.single_account is None:
             return {
@@ -610,9 +645,7 @@ class Analytics:
 
     def equity(self, user: str, q: dict[str, Any]) -> dict[str, Any]:
         c = self._ctx(user, q)
-        h = self._history(c)
-        for k in ("_balance_pts", "_equity_dd", "_balance_dd"):
-            h.pop(k, None)
+        h = {k: v for k, v in self._history(c).items() if not k.startswith("_")}
         return {"meta": c.meta(), **h}
 
     def _risk_adjusted(self, c: Ctx, h: dict[str, Any]) -> dict[str, Any]:
