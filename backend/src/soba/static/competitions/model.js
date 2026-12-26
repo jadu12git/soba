@@ -150,7 +150,7 @@ export function confirmations(d) {
 
 // ------------------------------------------------------------------------------- learning assist
 const GAIN = {
-  return: "It grows with the net result after costs, and stops growing at its published top. A bigger risk than that top needs earns nothing extra.",
+  return: "It grows with the net result after costs, and stops growing at its published top. Taking more risk than it needs to get there earns nothing extra.",
   drawdown: "It falls with the largest drop from an equity peak, open positions included, and never recovers within a round.",
   consistency: "It compares the time windows you traded in: how many didn't lose, and how evenly the result is spread over them.",
   compliance: "It starts at 100 and only recorded rule breaks lower it. A refused order costs nothing.",

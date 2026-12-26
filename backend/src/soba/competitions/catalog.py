@@ -224,6 +224,13 @@ def policies(d: s.CompetitionDef, ending: str) -> list[dict[str, str]]:
             "account has its own copy of the order book, so others can't use up your liquidity.",
         ),
         (
+            "Tools",
+            "Allowed for everyone: all indicators and drawings, the order ticket and Learning "
+            "Assist, which explains rules and scores and never says what to trade. Not available: "
+            "replay, pausing and a change of speed. This is for trading by hand; orders sent by a "
+            "program are not allowed.",
+        ),
+        (
             "End",
             "When the time is over, working orders are canceled and open positions are closed at "
             "the last price, with normal costs.",

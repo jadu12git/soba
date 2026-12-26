@@ -52,8 +52,12 @@ const CSS = `
   .cp-ws h2.grow { flex:1 1 100%; }
   .cp-vs { grid-template-columns:1fr; } .cp-vs .mid { justify-self:center; }
   .cp-table .opt { display:none; } .cp-dlg-list { grid-template-columns:1fr; gap:2px; } .cp-dlg-list dd { margin-bottom:8px; }
-  .cp-ws .jr-ws-nav button { min-height:40px; }
+  .cp-ws .jr-ws-nav button { min-height:44px; }
 }
+@media (pointer: coarse) {
+  .cp-ws button:not(.ch-link), .cp-ws select, .cp-ws input:not([type="checkbox"]):not([type="radio"]) { min-height:44px; }
+}
+.cp-ws main:focus { outline:none; }
 `;
 
 /** A podium: the icon under the challenges' trophy. */

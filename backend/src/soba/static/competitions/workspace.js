@@ -58,6 +58,7 @@ export function createWorkspace(ctx) {
 
   async function show(sec, arg = null, { keep = false } = {}) {
     page?.destroy?.(); page = null;
+    if (!Object.hasOwn(PAGES, sec)) { sec = "overview"; arg = null; } // an old or mistyped link
     section = sec; current = arg;
     const nav = NAV[sec] ?? sec, my = ++showing, top = main.scrollTop;
     root.querySelectorAll("[data-sec]").forEach((b) => { if (b.dataset.sec === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });

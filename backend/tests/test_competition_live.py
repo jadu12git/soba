@@ -35,7 +35,8 @@ def test_registration_shows_and_requires_the_rules() -> None:
     u = a.users[0]
     d = a.svc.views.detail(u, c)
     assert d["can"]["register"] and d["me"] is None
-    assert {p["title"] for p in d["definition"]["policies"]} >= {"Market", "Clock", "Loss limit"}
+    titles = {p["title"] for p in d["definition"]["policies"]}
+    assert titles >= {"Market", "Clock", "Tools", "Loss limit"}
     assert sum(x["weight"] for x in d["definition"]["scoring"]["components"]) == 100
     assert fails(lambda: a.svc.register(u, c.id, "other", True)) == "rules_changed"
     assert fails(lambda: a.svc.register(u, c.id, c.fingerprint, False)) == "confirmation_required"
