@@ -359,6 +359,32 @@ class Views:
             "seasons": [{k: x[k] for k in ("id", "name")} for x in self.svc.seasons.all()],
         }
 
+    def lessons_from(self, user: str) -> list[dict[str, Any]]:
+        """What the Academy may reward or recommend: the latest finalized official
+        results, oldest first."""
+        out = []
+        for p in reversed(repo.parts_of(self.store, user)[:20]):
+            c = self.svc._get(p.competition_id)
+            if p.status is not PS.FINALIZED or c.owner_id is not None or p.result is None:
+                continue
+            if p.outcome not in ("completed", "eliminated"):
+                continue
+            r = report.build(self.svc, c, p, curves=False)
+            part = {x["id"]: float(x["score"] or 0) for x in p.result["components"]}
+            valid = p.outcome == "completed" and bool(p.eligible)
+            safe = part.get("drawdown", 0) >= 80 and part.get("compliance", 0) >= 95
+            out.append(
+                {
+                    "participant_id": p.id,
+                    "def_id": c.d.id,
+                    "xp": c.d.xp,
+                    "valid": valid,
+                    "safe": valid and safe,
+                    "recommendations": r["recommendations"],
+                }
+            )
+        return out
+
     # -------------------------------------------------------------------------------- overview
     def overview(self, user: str) -> dict[str, Any]:
         svc, now = self.svc, self.svc.wall()

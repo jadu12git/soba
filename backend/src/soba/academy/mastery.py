@@ -115,6 +115,16 @@ XP_RULES: dict[str, tuple[int, str]] = {
         "Raised your educational score by 10 points or more in a later attempt with the same rules "
         "(once per challenge)",
     ),
+    "competition": (
+        0,
+        "Finished an official competition or assessment with a valid result, whatever the place "
+        "(once per kind of competition; the amount is on its card)",
+    ),
+    "competition_risk": (
+        10,
+        "Scored 80 or more in drawdown control and 95 or more in rule compliance in an official "
+        "competition (once per kind of competition)",
+    ),
 }
 MAX_VARIANT_REWARDS = 3
 MAX_REVIEW_REWARDS_PER_DAY = 10

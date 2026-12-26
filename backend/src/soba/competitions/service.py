@@ -314,6 +314,8 @@ class Competitions:
                                        "minute before the start.")  # fmt: skip
             if now >= c.closes_at:
                 self._close_registration(c)
+                if self._get(c.id).status is CS.CANCELED:
+                    return
         if c.status is CS.REGISTRATION_CLOSED:
             with self.store.tx():
                 repo.set_status(self.store, c, CS.SCHEDULED)
@@ -1004,6 +1006,8 @@ class Competitions:
                     raise conflict("checkin_closed", "Check-in is over")
                 repo.move(self.store, p, PS.CHECKED_IN, checked_in_at=now)
                 self.event(c, "checked_in")
+            elif p.status not in WAITING:
+                raise conflict("not_registered", "You aren't registered for this competition")
             return self.views.detail(user, c)
 
     def _mine(self, c: Comp, user: str) -> Part:

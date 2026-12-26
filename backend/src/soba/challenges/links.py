@@ -18,10 +18,6 @@ from soba.broker.store import Store
 PERSONAL = "account_id NOT IN (SELECT account_id FROM challenge_phases)"
 
 
-def is_group(scope: str | None) -> bool:
-    return bool(scope) and (scope == "challenges" or ":" in str(scope))
-
-
 def links(store: Store, user: str) -> dict[str, dict[str, Any]]:
     """Account id -> the attempt and phase it belongs to."""
     rows = store.rows(

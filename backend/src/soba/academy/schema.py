@@ -443,6 +443,8 @@ class AchievementDef(Strict):
         "challenge_category_passed",
         "challenge_plan_followed",
         "challenges_reviewed",
+        # Finalized official competitions; ``ref`` names a fact in soba/competitions/awards.py.
+        "competition",
     ]
     ref: str = ""
     count: Annotated[int, Field(ge=1)] = 1

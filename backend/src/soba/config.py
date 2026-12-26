@@ -51,6 +51,8 @@ class Settings:
     # Academy lab brokerage (SQLite file), kept apart from the personal broker database so lab
     # accounts can never mix with practice accounts. ":memory:" for tests.
     academy_lab_db: str = ":memory:"
+    # User ids that may review competitions (integrity queue, appeals). Nobody by default.
+    admin_users: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -79,6 +81,9 @@ class Settings:
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             broker_db=os.environ.get("SOBA_BROKER_DB", "data/soba-broker.db"),
             academy_lab_db=os.environ.get("SOBA_ACADEMY_LAB_DB", "data/soba-academy-labs.db"),
+            admin_users=tuple(
+                s.strip() for s in os.environ.get("SOBA_ADMIN_USERS", "").split(",") if s.strip()
+            ),
             instruments=tuple(
                 s.strip().upper()
                 for s in os.environ.get("SOBA_INSTRUMENTS", "").split(",")

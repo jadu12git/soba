@@ -314,7 +314,18 @@
     {"id": "first-evaluation", "title": "First evaluation passed", "description": "Pass an official Simulated Evaluation.", "rule": "challenge_category_passed", "ref": "evaluation"},
     {"id": "multi-phase-evaluation", "title": "Multi-phase evaluation", "description": "Pass The Two-Phase Evaluation.", "rule": "challenge_passed", "ref": "evaluation-two-phase"},
     {"id": "challenge-stress-test", "title": "Strategy stress test", "description": "Pass the Strategy Stress Test.", "rule": "challenge_passed", "ref": "strategy-stress-test"},
-    {"id": "challenge-review", "title": "Challenge reviewed", "description": "Write a review of an official challenge attempt you finished, passed or not.", "rule": "challenges_reviewed", "count": 1}
+    {"id": "challenge-review", "title": "Challenge reviewed", "description": "Write a review of an official challenge attempt you finished, passed or not.", "rule": "challenges_reviewed", "count": 1},
+    {"id": "first-competition", "title": "First competition completed", "description": "Finish an official competition or assessment with a valid result, whatever the place.", "rule": "competition", "ref": "completed", "count": 1},
+    {"id": "first-ranked-match", "title": "First ranked match", "description": "Finish a rated head-to-head match, won or lost.", "rule": "competition", "ref": "ranked_match", "count": 1},
+    {"id": "first-victory", "title": "First tournament victory", "description": "Finish first in a ranked live competition with at least two placed traders.", "rule": "competition", "ref": "victory", "count": 1},
+    {"id": "first-top-ten", "title": "First top 10 finish", "description": "Finish in the top 10 of a ranked live competition with at least 20 placed traders.", "rule": "competition", "ref": "top_ten", "count": 1},
+    {"id": "capital-defense-specialist", "title": "Capital defense specialist", "description": "Score 90 or more in drawdown control in Capital Defense or its assessment.", "rule": "competition", "ref": "capital_defense", "count": 1},
+    {"id": "gold-masters-podium", "title": "Gold Masters podium", "description": "Finish in the top 3 of Gold Masters with at least 6 placed traders.", "rule": "competition", "ref": "gold_podium", "count": 1},
+    {"id": "verified-risk-management", "title": "Verified risk management", "description": "Keep drawdown control at 80 or more and rule compliance at 95 or more in 5 ranked results in a row.", "rule": "competition", "ref": "risk_verified", "count": 1},
+    {"id": "season-participant", "title": "Season participant", "description": "Finish a season with at least 3 counted results.", "rule": "competition", "ref": "season_participant", "count": 1},
+    {"id": "season-champion", "title": "Season champion", "description": "Finish a season in first place.", "rule": "competition", "ref": "season_champion", "count": 1},
+    {"id": "diamond-division", "title": "Diamond division reached", "description": "Reach the Diamond division through finished ranked matches.", "rule": "competition", "ref": "diamond", "count": 1},
+    {"id": "grandmaster-division", "title": "Grandmaster division reached", "description": "Reach the Grandmaster division through finished ranked matches.", "rule": "competition", "ref": "grandmaster", "count": 1}
   ],
   "levels": [
     {"id": "explorer", "title": "Explorer", "min_xp": 0, "description": "Getting started with the Academy."},

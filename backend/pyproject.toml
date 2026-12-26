@@ -35,6 +35,7 @@ soba = [
   "academy/content/*.json",
   "academy/content/lessons/*.json",
   "challenges/content/*.json",
+  "competitions/content/*.json",
 ]
 
 [tool.pytest.ini_options]

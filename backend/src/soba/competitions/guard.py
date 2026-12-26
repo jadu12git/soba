@@ -283,7 +283,7 @@ def inputs(x: EntryState, ev: Evidence) -> Inputs:
     return Inputs(
         initial=x.initial,
         equity=x.equity,
-        drawdown_pct=x.drawdown_pct,
+        drawdown_pct=scoring.q6(x.drawdown_pct),  # as stored, so anybody can repeat the score
         periods=periods,
         windows=len(x.windows),
         trades=len(ev.closed),

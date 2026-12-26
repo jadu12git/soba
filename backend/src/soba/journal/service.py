@@ -36,11 +36,11 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from soba import scopes
 from soba.broker.instruments import BrokerInstrument
 from soba.broker.models import Position
 from soba.broker.service import Broker
 from soba.broker.store import Store
-from soba.challenges import links
 from soba.journal import assess, catalog, facts
 from soba.journal import text as tx
 from soba.journal.text import JournalError, invalid, not_found
@@ -247,8 +247,8 @@ class Journal:
         the learner's own practice accounts (challenge accounts are only ever asked for)."""
         if not scope:
             return None
-        if links.is_group(scope):
-            found = links.group(self.store, user, scope)
+        if scopes.is_group(scope):
+            found = scopes.group(self.store, user, scope)
             if found is None:
                 raise not_found("attempt")
             return found[0]
@@ -258,7 +258,7 @@ class Journal:
         """SQL condition on journal_entries for a scope."""
         ids = self._ids(user, scope)
         if ids is None:
-            return f"user_id=? AND {links.PERSONAL}", (user,)
+            return f"user_id=? AND {scopes.PERSONAL}", (user,)
         return f"user_id=? AND account_id IN ({','.join('?' * len(ids))})", (user, *ids)
 
     def _inst(self, market_id: str, symbol: str) -> BrokerInstrument:
@@ -550,7 +550,7 @@ class Journal:
 
     def _rows(self, user: str, account_id: str | None, period_id: str | None) -> list[sqlite3.Row]:
         where, args = self._where(user, account_id)
-        if account_id and not links.is_group(account_id):
+        if account_id and not scopes.is_group(account_id):
             if period_id in (None, "", "current"):
                 where += " AND period_id=?"
                 args = (*args, self._account(user, account_id).period_id)
@@ -722,8 +722,8 @@ class Journal:
     def _scope(self, user: str, account_id: str | None, period_id: str | None) -> dict[str, Any]:
         if not account_id:
             return {"kind": "all_accounts", "label": "All your practice accounts and periods"}
-        if links.is_group(account_id):
-            found = links.group(self.store, user, account_id)
+        if scopes.is_group(account_id):
+            found = scopes.group(self.store, user, account_id)
             return {"kind": "challenges", "id": account_id, "label": found[1] if found else ""}
         acc = self._account(user, account_id)
         if period_id == "all":
@@ -1623,7 +1623,7 @@ class Journal:
         """A playbook setup with its journal trades and a simple outcome comparison."""
         r = self._template(user, tid, "setup")
         rows = self.store.rows(
-            f"SELECT * FROM journal_entries WHERE user_id=? AND setup_id=? AND {links.PERSONAL} "
+            f"SELECT * FROM journal_entries WHERE user_id=? AND setup_id=? AND {scopes.PERSONAL} "
             "ORDER BY closed_at",
             (user, tid),
         )
@@ -1640,7 +1640,7 @@ class Journal:
     def compare_setups(self, user: str) -> list[dict[str, Any]]:
         rows = self.store.rows(
             "SELECT * FROM journal_entries WHERE user_id=? AND setup_id IS NOT NULL AND "
-            + links.PERSONAL,
+            + scopes.PERSONAL,
             (user,),
         )
         by: dict[str, list[dict[str, Any]]] = {}
@@ -1768,7 +1768,7 @@ class Journal:
         acts: list[dict[str, Any]] = []
         for r in self.store.rows(
             f"SELECT id, symbol, closed_at FROM journal_entries WHERE user_id=? AND "
-            f"{links.PERSONAL} ORDER BY closed_at DESC LIMIT ?",
+            f"{scopes.PERSONAL} ORDER BY closed_at DESC LIMIT ?",
             (user, limit),
         ):
             acts.append(
@@ -1932,7 +1932,7 @@ class Journal:
         items = self._summaries(
             self.store.rows(
                 "SELECT * FROM journal_entries WHERE user_id=? AND closed_at>=? AND closed_at<? "
-                f"AND {links.PERSONAL}",
+                f"AND {scopes.PERSONAL}",
                 (user, prev_start, end),
             )
         )
