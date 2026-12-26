@@ -225,7 +225,9 @@ indicators (swings, BOS/CHoCH, fair value gaps, order blocks...) are in
 [`docs/indicators/STRUCTURE.md`](docs/indicators/STRUCTURE.md). The drawing tools roadmap is in
 [`docs/drawings/PLAN.md`](docs/drawings/PLAN.md). The broker and execution engine (every
 trading rule: fills, margin, liquidation, the ledger) is described in
-[`docs/broker/PLAN.md`](docs/broker/PLAN.md).
+[`docs/broker/PLAN.md`](docs/broker/PLAN.md). Trading Challenges (the rules, how each limit is
+calculated, and what was tested) are in [`docs/challenges/METHOD.md`](docs/challenges/METHOD.md) and
+[`docs/challenges/REPORT.md`](docs/challenges/REPORT.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >

@@ -304,6 +304,27 @@ def test_report_is_written_once_and_failure_facts_are_checkable() -> None:
     assert recs and all(r["why"] for r in recs)
 
 
+def test_the_score_follows_the_process_not_the_profit() -> None:
+    """Scenario 19: a careful loser can score higher than a careless winner."""
+    scoring = {"criteria": [{"id": "risk_management", "weight": 100}], "min_weight": 10}
+    floor = rule("static_drawdown", limit=amount(5000))
+
+    careless = Kit(definition([floor], [TARGET], scoring=scoring))
+    win(careless)
+    careful = Kit(definition([floor], [TARGET], scoring=scoring), env=careless.env)
+    for _ in range(10):
+        if careful.status != "active":
+            break
+        careful.buy(100, stop_loss=Decimal("4990.0"))
+        careful.tick(SPX500="4989.0")  # the stop fills
+        careful.tick(SPX500="5000.0")
+
+    won, lost = careless.report(), careful.report()
+    assert won["outcome"]["status"] == "passed" and lost["outcome"]["status"] == "failed"
+    assert won["assessment"]["score"] == 0  # no stop, so its planned risk was unknown
+    assert lost["assessment"]["score"] == 100
+
+
 def test_attempt_numbers_versions_and_comparison() -> None:
     k = Kit(definition([], [TARGET]))
     win(k)

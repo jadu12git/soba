@@ -53,7 +53,7 @@ function limitHtml(f, view, live) {
   const st = LIMIT_STATE[f.state] ?? LIMIT_STATE.unavailable;
   const title = ruleTitle(view.detail, live.phase, f.id);
   return `<div class="ch-limit" data-limit="${esc(f.id)}"><div class="top"><b>${esc(title)}</b><span class="ch-st ${st.tone}"><span aria-hidden="true">${st.icon}</span>${st.label}</span></div>
-    <div class="ch-row"><span class="left">${esc(fmtMoney(f.remaining))}</span><span class="jr-small jr-muted">left of ${esc(usd(f.allowance))} allowed</span></div>
+    <div class="ch-row"><span class="left">${esc(fmtMoney(f.remaining))}</span><span class="jr-small jr-muted">${+f.remaining > +f.allowance ? `left: the ${esc(usd(f.allowance))} allowance plus gains since the reference` : `left of ${esc(usd(f.allowance))} allowed`}</span></div>
     <div class="ch-meter ${st.tone === "good" ? "" : st.tone}" role="meter" aria-label="${esc(`${title}: allowance used`)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${f.used_pct}"><i style="width:${f.used_pct}%"></i></div>
     <span class="jr-small">Breaks when ${esc(f.measure)} reaches <b>${esc(fmtMoney(f.threshold))}</b>${f.capped ? " (its highest level)" : ""}. <span class="jr-muted">Set from the ${esc(f.reference_name)}: ${esc(usd(f.reference))}.</span></span></div>`;
 }
