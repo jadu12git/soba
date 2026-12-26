@@ -2,6 +2,7 @@
 // server's catalogue (/v1/analytics/definitions): what it is, how it's calculated, why it
 // matters and its limits. The same text is used in reports, so the page and the files agree.
 
+import { askButton } from "../coach/ask.js";
 import { esc } from "./model.js";
 import { openDialog } from "../journal/ui.js";
 
@@ -23,7 +24,7 @@ export async function explain(api, key) {
     ${d.examples ? `<ul>${d.examples.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${d.note ? `<p class="jr-small jr-muted">${esc(d.note)}</p>` : ""}
     <p class="jr-small jr-muted" style="margin-top:12px">${esc(defs.simulated)} Definitions version ${esc(defs.version)}.</p>`, {
     cancelLabel: "Close",
-    extra: label ? `<button type="button" class="jr-ibtn learn">🎓 ${esc(label)}</button>` : "",
+    extra: (defs.metrics[key] ? askButton("metric", key) : "") + (label ? `<button type="button" class="jr-ibtn learn">🎓 ${esc(label)}</button>` : ""),
   });
   dlg.root.querySelector(".learn")?.addEventListener("click", () => {
     dlg.close();

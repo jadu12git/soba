@@ -115,6 +115,7 @@ const CSS = `
 .jr-thumbs img { width:150px; height:94px; object-fit:cover; border-radius:6px; border:1px solid #2e3442; background:#12151b; cursor:zoom-in; }
 .jr-thumbs figcaption { font-size:11px; color:#8b93a1; }
 .jr-dlg-back { position:fixed; inset:0; z-index:95; background:rgba(0,0,0,.5); display:grid; place-items:center; }
+.jr-dlg:focus { outline:none; }
 .jr-dlg { width:min(560px, calc(100vw - 20px)); max-height:90vh; overflow:auto; background:#1d2029; border:1px solid #2e3442; border-radius:12px; padding:16px; color:#e6e8eb; font-size:13px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
 .jr-dlg.wide { width:min(900px, calc(100vw - 20px)); }
 .jr-dlg h2 { margin:0 0 10px; font-size:15px; }

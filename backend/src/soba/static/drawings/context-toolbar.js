@@ -47,7 +47,7 @@ const ICON = {
   gear: '<circle cx="14" cy="14" r="3.5"/><path d="M14 3.5v3M14 21.5v3M3.5 14h3M21.5 14h3M6.6 6.6l2.1 2.1M19.3 19.3l2.1 2.1M6.6 21.4l2.1-2.1M19.3 8.7l2.1-2.1"/>',
 };
 
-export function createContextToolbar(wrap, { controller, store, prefs, editText, openSettings, showGuide, prepareOrder }) {
+export function createContextToolbar(wrap, { controller, store, prefs, editText, openSettings, showGuide, prepareOrder, askCoach }) {
   if (!document.getElementById("drawings-ctx-css")) {
     const s = document.createElement("style"); s.id = "drawings-ctx-css"; s.textContent = CSS; document.head.appendChild(s);
   }
@@ -102,6 +102,11 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
     // still check and submit the order yourself. Drawings never place orders.
     if (list.length === 1 && prepareOrder && (d.type === "longPosition" || d.type === "shortPosition")) {
       const b = button("Prepare order", "Prepare an order from this plan (opens the order ticket, sends nothing)", () => prepareOrder(d));
+      b.classList.add("txt");
+      bar.appendChild(b);
+    }
+    if (list.length === 1 && askCoach) {
+      const b = button("✦ Ask AI", "Ask the AI Coach about this drawing (opens the coach, sends nothing yet)", () => askCoach(d.id));
       b.classList.add("txt");
       bar.appendChild(b);
     }

@@ -2,6 +2,7 @@
 // money, the rules and the learning assessment. The explanation of a broken rule comes from the
 // audit record the server wrote at that moment; nothing is reconstructed afterwards.
 
+import { askButton } from "../coach/ask.js";
 import { equityChart } from "./equity-chart.js";
 import { createReplay } from "./replay.js";
 import { KINDS } from "./attempt.js";
@@ -21,7 +22,7 @@ export async function createReportPage(ctx, view, at) {
   main.innerHTML = `<div class="ch-row"><h2 class="grow">${esc(accountTitle(view).replace("Challenge Account — ", ""))}</h2><span class="jr-muted">Attempt ${a.number}, version ${a.version}</span></div>
     <div class="jr-card"><div class="ch-row" style="font-size:18px">${statusHtml(o.status)}</div><p style="margin-top:6px">${esc(o.text)}</p>${o.reason && !f ? `<p>${esc(o.reason)}</p>` : ""}
       <p class="jr-muted jr-small">${plural(o.phases_completed, "phase")} of ${o.phases_total} completed. ${esc(realDate(view.started_at ?? view.created_at))}, took ${esc(duration(view.ended_at - (view.started_at ?? view.created_at)))}. ${esc(rep.integrity.note)}</p>
-      <div class="ch-btns" style="margin-top:8px"><button type="button" class="jr-btn" data-detail="${esc(view.challenge_id)}">Try again with a new market</button><button type="button" class="jr-ibtn jrn">Trades in the journal</button><button type="button" class="jr-ibtn ana">Open analytics</button>${ctx.accounts.current()?.id === view.id ? '<button type="button" class="jr-ibtn prac">Back to the practice account</button>' : ""}</div></div>
+      <div class="ch-btns" style="margin-top:8px"><button type="button" class="jr-btn" data-detail="${esc(view.challenge_id)}">Try again with a new market</button>${askButton("challenge", view.id)}<button type="button" class="jr-ibtn jrn">Trades in the journal</button><button type="button" class="jr-ibtn ana">Open analytics</button>${ctx.accounts.current()?.id === view.id ? '<button type="button" class="jr-ibtn prac">Back to the practice account</button>' : ""}</div></div>
     ${f ? failureHtml(f) : ""}
     <div class="jr-ws-cols">
       <div class="jr-card"><h3>Objectives</h3>${o.objectives_met.length || o.objectives_unmet.length ? `<ul class="ch-obj">${o.objectives_met.map((x) => objLine(x, true)).join("")}${o.objectives_unmet.map((x) => objLine(x, false)).join("")}</ul>` : "<p>None recorded.</p>"}</div>

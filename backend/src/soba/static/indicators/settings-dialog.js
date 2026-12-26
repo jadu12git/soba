@@ -82,7 +82,7 @@ export function createSettingsDialog(state) {
         <button role="tab" id="indset-tab-style" data-tab="style">Style</button>
         <button role="tab" id="indset-tab-visibility" data-tab="visibility">Visibility</button></div>
       <div role="tabpanel"></div>
-      <footer><button class="b" data-act="reset">Reset to defaults</button><span class="sp"></span>
+      <footer><button class="b" data-act="reset">Reset to defaults</button><button class="b" data-act="ask" title="Keeps these settings and opens the AI Coach. Nothing is sent yet.">✦ Ask AI</button><span class="sp"></span>
         <button class="b" data-act="cancel">Cancel</button><button class="b primary" data-act="ok">OK</button></footer></div>`;
     document.body.appendChild(root);
     const panel = root.querySelector("[role=tabpanel]");
@@ -215,6 +215,11 @@ export function createSettingsDialog(state) {
       const t = e.target;
       if (t === root || t.closest(".x") || t.closest("[data-act=cancel]")) return finish(false);
       if (t.closest("[data-act=ok]")) return finish(true);
+      if (t.closest("[data-act=ask]") && !Object.keys(errors).length) {
+        finish(true);
+        window.dispatchEvent(new CustomEvent("soba:ask-indicator", { detail: { name: def.label(state.instance(uid).params) } }));
+        return;
+      }
       if (t.closest("[data-act=reset]")) {
         draft = { params: defaultParams(def), style: defaultStyle(def), timeframes: null, calcTf: null, mtfProvisional: false };
         preview(); render(); return;

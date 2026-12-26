@@ -77,6 +77,7 @@ import { addAnalytics } from "/static/analytics/index.js";
 import { addAcademy } from "/static/academy/index.js";
 import { addChallenges } from "/static/challenges/index.js";
 import { addCompetitions } from "/static/competitions/index.js";
+import { addCoach } from "/static/coach/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -110,6 +111,7 @@ view = createChartSeries(chart, LC, { type: typePicker.value, options: typePicke
 // they never open their own subscription and can't change the simulated market.
 // Extra subscriptions that indicators ask for (see subscribeCandles / subscribeOrderflow below).
 // Declared before addIndicators, which can ask for them straight away for saved indicators.
+let coach = null;                 // created last (its icon sits at the end of the right sidebar)
 const extraCandles = new Map();   // tf -> { id, h: { snapshot, candle } }
 const extraFlows = new Map();     // tf -> { id, h: { snapshot, footprint } }
 const indicators = addIndicators(chart, LC, {
@@ -135,6 +137,7 @@ const drawings = addDrawings(chart, {
   getInstrument: () => { const i = state.instruments[state.symbol]; return { tickSize: +(i?.tick_size ?? 0.01), precision: i?.precision ?? 2, trading: i?.trading }; },
   getSpread: () => state.spread ?? 0,
   onPrepareOrder: (plan) => trading.prepareOrder(plan),
+  onAskCoach: (id) => coach?.askDrawing(id),
 });
 
 // Trading (order ticket, Buy/Sell on the chart, position and order lines, the panel underneath)
@@ -163,7 +166,7 @@ const trading = addTrading(chart, LC, {
   reviewedPositions: () => journal?.reviewedPositions() ?? {},
   // Trading Challenges and Competitions (below) add their rules to the order ticket and word
   // their own events. An account belongs to at most one of them.
-  onAccount: () => { challenges?.onAccount(); competitions?.onAccount(); },
+  onAccount: () => { challenges?.onAccount(); competitions?.onAccount(); coach?.onAccount(); },
   eventNotice: (ev) => challenges?.notice(ev) ?? competitions?.notice(ev) ?? null,
   challengeReview: (preview) => (competitions?.accounts.current() ? competitions : challenges)?.ticketReview(preview) ?? "",
   accountLabel: () => challenges?.accountLabel() ?? competitions?.accountLabel() ?? null,
@@ -254,10 +257,20 @@ competitions = addCompetitions({
   connected: () => marketWatch.feed.connected,
   say: (text, level) => trading.say(text, level),
 });
+// AI Trading Coach (static/coach/): the speech bubble under the podium. It explains and reviews with
+// the context you choose to share. It reads the chart but never trades and never re-creates it.
+coach = addCoach({
+  sidebar: marketWatch.sidebar,
+  trading, chart, indicators, drawings, state, journal, analytics, academy, challenges, competitions,
+  wrap: document.querySelector(".chart-wrap"),
+  view: () => view,
+  openSymbol: (symbol, tf) => { selectSymbol(symbol); if (tf && tf !== state.tf) state.tfPicker.select(tf); },
+  say: (text, level) => trading.say(text, level),
+});
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, coach, state };
 
 async function getJSON(path) {
   let r;
@@ -476,7 +489,7 @@ addChartViewControls(chart, document.querySelector(".chart-wrap"));
 
 async function init() {
   // The timeframe bar and its dropdown (favorites, recents, search) live in timeframe-picker.js.
-  addTimeframePicker($("tf-picker"), { value: state.tf, onChange: (tf) => { state.tf = tf; subscribe(); } });
+  state.tfPicker = addTimeframePicker($("tf-picker"), { value: state.tf, onChange: (tf) => { state.tf = tf; subscribe(); } });
   const markets = (await getJSON("/v1/markets")).markets;
   for (const m of markets) state.markets[m.id] = m;
   state.market = state.home = markets[0].id;
