@@ -67,6 +67,12 @@ class SimClock:
             self._anchor_sim = self.now_ms()
             self._paused = True
 
+    def freeze(self, sim_ms: int) -> None:
+        """Pause at ``sim_ms``, a moment already reached, and forget the time since. For a server
+        that stood still itself: nobody saw that time, so it must not count."""
+        self._anchor_sim = self._last = sim_ms
+        self._paused = True
+
     def resume(self) -> None:
         if self._paused:
             self._anchor_wall = self._wall()

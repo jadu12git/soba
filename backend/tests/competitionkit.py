@@ -81,6 +81,9 @@ class Clock:
     def now_ms(self) -> int:
         return self.rt.sim_now_ms
 
+    def freeze(self, sim: int) -> None:
+        self.rt.sim_now_ms = sim
+
 
 class Fake(FakeRuntime):
     def __init__(self, d: s.CompetitionDef, index: int, mid: str, sim: int) -> None:
@@ -203,6 +206,7 @@ class Live:
             rt.last[sym], rt.quoted[sym] = k, q
             for fn in rt.listeners:
                 fn(rt.market_id, sym, [k])
+        room.turned = 0  # the test moved the clock; the server didn't stand still
         self.svc.step(room)
 
     def at(self, t: int, **quotes: str) -> None:

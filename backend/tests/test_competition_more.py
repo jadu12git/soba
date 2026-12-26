@@ -441,6 +441,32 @@ def test_a_failed_batch_changes_nobody_and_is_repeated(monkeypatch: Any) -> None
     assert real is None or callable(real)
 
 
+def test_a_stalled_server_extends_the_round_for_everybody() -> None:
+    """Real engine and clock: a laptop that slept for two minutes must not skip the market."""
+    from soba.competitions import markets
+    from tests.conftest import SECRET
+
+    a = Arena(definition(speed=60), users=2)
+    a.svc.builder = lambda d, i, mid, solo, until: markets.build(  # type: ignore[assignment]
+        d, i, mid, SECRET, a.hub, a.wall, until
+    )
+    live = a.started()
+    for _ in range(5):
+        a.wall.ms += 1000
+        a.svc.pump()
+    sim, ends = live.room.row.sim, a.comp(live.id).ends_at
+    a.wall.ms += 120_000
+    a.svc.pump()
+    assert live.room.row.sim - sim < 5_000
+    assert a.comp(live.id).ends_at == ends + 120_000
+    a.wall.ms += 1000
+    a.svc.pump()
+    assert sim < live.room.row.sim <= sim + 65_000
+    a.wall.ms += 31 * 60_000
+    a.svc.pump()
+    assert a.comp(live.id).status is CS.CANCELED
+
+
 # ------------------------------------------------------------------------------ leaderboards
 def test_a_large_leaderboard_is_paged_and_rebuilt_from_the_records() -> None:
     a = Arena(DUEL, users=1)

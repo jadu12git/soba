@@ -60,6 +60,7 @@ REVIEW_MS = 30_000  # results stay provisional at least this long
 HOLD_MS = 7 * 86_400_000  # an undecided review ends here
 MAX_OUTAGE_MS = {"live": 30 * 60_000, "duel": 10 * 60_000}
 BEAT_MS = 5_000
+STALL_MS = 30_000  # a longer gap between two turns is an outage of the server, not of a user
 LATE_MS = 5 * 60_000  # a live competition that couldn't start this long after its time is canceled
 ARCHIVE_MS = 60 * 86_400_000
 PURGE_MS = 7 * 86_400_000
@@ -80,6 +81,7 @@ class LiveRoom:
     ended: bool = False
     published: int = 0
     beat: int = 0
+    turned: int = 0  # wall time of the last turn
     table: list[dict[str, Any]] = field(default_factory=list)  # the last standings
     seen: list[tuple[int, dict[str, int]]] = field(default_factory=list)  # places over time
 
@@ -552,6 +554,9 @@ class Competitions:
         if room.ended:
             return
         rt, end = room.rt, room.row.end_sim
+        turned, room.turned = room.turned, self.wall()
+        if turned and room.turned - turned > STALL_MS and not self._stalled(room, turned):
+            return
         if not room.buffer:
             rt.advance(min(rt.clock.now_ms() if target is None else target, end))
         if room.buffer:
@@ -593,6 +598,23 @@ class Competitions:
         if room.mode != "solo" and now - room.published >= every:
             room.published = now
             self.publish_standings(room)
+
+    def _stalled(self, room: LiveRoom, since: int) -> bool:
+        """The whole server stood still (a sleeping computer, a long pause). Nobody could trade,
+        so the round goes on from the last moment everybody saw, later for all alike; a live one
+        that was away for longer than its limit is canceled. False = it is over."""
+        away = self.wall() - since
+        c = self._get(room.comp_id)
+        if room.mode != "solo" and away > MAX_OUTAGE_MS[room.mode]:
+            self.cancel(c, "outage", "The server was interrupted for longer than the rules allow.")
+            return False
+        room.rt.clock.freeze(room.row.sim)
+        room.rt.resume()
+        if room.mode != "solo":
+            with self.store.tx():
+                repo.update(self.store, c, ends_at=c.ends_at + away)
+                self.event(c, "extended", {"by_ms": away, "ends_at": c.ends_at})
+        return True
 
     def _interrupt(self, room: LiveRoom, on: bool) -> None:
         """No price may pass that somebody's account hasn't seen: time stops for all of them."""
