@@ -40,6 +40,7 @@ from soba.analytics.filters import (
 )
 from soba.broker.service import Broker
 from soba.broker.store import Store
+from soba.challenges import links
 from soba.journal.service import Journal
 from soba.journal.text import JournalError, not_found
 from soba.market.clock import wall_ms
@@ -134,7 +135,13 @@ class Analytics:
     # ================================================================== context
     def _ctx(self, user: str, q: dict[str, Any]) -> Ctx:
         f = Filters.parse(q)
-        if f.account_id:
+        found = None
+        if links.is_group(f.account_id):
+            found = links.group(self.store, user, str(f.account_id))
+            if found is None:
+                raise not_found("attempt")
+            self.journal.sync(user, found[0])
+        elif f.account_id:
             st = self.broker.accounts.get(f.account_id)
             if st is None or st.account.user_id != user:
                 raise not_found("account")
@@ -143,7 +150,11 @@ class Analytics:
             self.journal.sync(user)
         ds = self.loader.load(user)
         now = self.wall()
-        if f.account_id:
+        if found is not None:
+            accounts, label = found
+            periods = [p["id"] for p in ds.periods.values() if p["account_id"] in accounts]
+            single = accounts[0] if len(accounts) == 1 else None
+        elif f.account_id:
             acc = ds.accounts[f.account_id]
             accounts = [acc["id"]]
             mine = [p for p in ds.periods.values() if p["account_id"] == acc["id"]]
@@ -164,8 +175,9 @@ class Analytics:
                 )
             single = acc["id"]
         else:
-            accounts = list(ds.accounts)
-            periods = list(ds.periods)
+            # Challenge accounts have their own scopes; they never mix into practice results.
+            accounts = [k for k, a in ds.accounts.items() if a["type"] != "challenge"]
+            periods = [p["id"] for p in ds.periods.values() if p["account_id"] in accounts]
             label = f"All {len(accounts)} practice accounts, all periods"
             single = None
         lo, hi, wlabel = date_range(f, now, ds.tz)

@@ -1,0 +1,140 @@
+{
+  "id": "account-risk-limits",
+  "version": 1,
+  "module": "risk",
+  "title": "Account limits: static, trailing and daily",
+  "description": "How limits on the whole account work, which of them move, and why an open profit can raise one.",
+  "difficulty": "intermediate",
+  "minutes": 12,
+  "status": "published",
+  "objectives": [
+    "Compute a static, a trailing and a daily loss threshold",
+    "Explain why an unrealized gain can raise a trailing threshold",
+    "Tell intraday trailing from end-of-day trailing",
+    "Find which limit is closest when several apply"
+  ],
+  "prerequisites": [{"id": "drawdown", "required": false}, {"id": "planned-risk", "required": false}],
+  "skills": ["risk"],
+  "sections": [
+    {
+      "stage": "introduction",
+      "title": "A limit on the account, not on the trade",
+      "blocks": [
+        {"type": "text", "md": "A stop loss limits **one trade**. An account limit watches **everything together**: closed trades, open trades and costs. It can be reached while every single stop is still far away, and Trading Challenges use limits like these."},
+        {"type": "definition", "term": "Equity", "md": "Your balance (closed results) plus the unrealized profit or loss of open positions. Unless a rule says otherwise, account limits are checked against equity at every price.", "glossary": "equity"}
+      ]
+    },
+    {
+      "stage": "concept",
+      "title": "Four kinds of threshold",
+      "blocks": [
+        {"type": "formula", "title": "Static drawdown", "expr": "threshold = starting balance - allowance", "where": [{"symbol": "allowance", "meaning": "the most the account may lose"}], "example": "100,000 - 5,000 = 95,000. It never moves, whatever happens."},
+        {"type": "formula", "title": "Trailing drawdown (intraday)", "expr": "threshold = highest equity so far - allowance", "where": [{"symbol": "highest equity", "meaning": "open profit included, updated at every price"}], "example": "Allowance 3,000: at the start 97,000. Equity touches 104,000, so the threshold becomes 101,000 and stays there."},
+        {"type": "formula", "title": "End-of-day trailing drawdown", "expr": "threshold = highest end-of-session value - allowance", "where": [{"symbol": "end-of-session value", "meaning": "read once, when a simulated session ends"}], "example": "The same peak in the middle of a session changes nothing until the session ends. The threshold is still checked all day long."},
+        {"type": "formula", "title": "Daily loss limit", "expr": "threshold = session reference - daily allowance", "where": [{"symbol": "session reference", "meaning": "for example equity or balance when the session began"}], "example": "The session began at 103,000 with an allowance of 1,000: the threshold is 102,000 until the next session."},
+        {"type": "callout", "tone": "caution", "md": "With an intraday trailing limit, **giving back open profit counts as drawdown**. An account can break the limit while it is above its starting balance: from a peak of 104,000 to 100,950 is a fall of 3,050, more than an allowance of 3,000."},
+        {"type": "callout", "tone": "info", "md": "Some trailing rules have a **cap**: once the threshold reaches, say, the starting balance, it stops rising. A trailing threshold never moves down."}
+      ]
+    },
+    {
+      "stage": "visual",
+      "title": "Several limits at once",
+      "blocks": [
+        {"type": "text", "md": "Equity is **103,000** and three limits apply. The static limit of 5,000 has its threshold at 95,000 and leaves 8,000. The trailing limit of 3,000, after a peak of 104,000, has its threshold at 101,000 and leaves 2,000. The daily limit of 1,000, in a session that began at 103,000, has its threshold at 102,000 and leaves 1,000."},
+        {"type": "text", "md": "Every limit is checked by itself. The one with the **least room left** decides how much you can really lose now: here 1,000, not 8,000. A position whose stop would lose 1,500 breaks the daily limit **before its stop is reached**."}
+      ]
+    },
+    {
+      "stage": "guided",
+      "title": "Guided practice",
+      "blocks": [
+        {"type": "question", "id": "q-static"},
+        {"type": "question", "id": "q-trailing"}
+      ]
+    },
+    {
+      "stage": "independent",
+      "title": "Your turn",
+      "blocks": [
+        {"type": "question", "id": "q-eod"},
+        {"type": "question", "id": "q-closest"},
+        {"type": "question", "id": "q-stop-first"}
+      ]
+    },
+    {
+      "stage": "summary",
+      "title": "Summary",
+      "blocks": [
+        {"type": "summary", "points": [
+          "Account limits watch equity: closed results, open results and costs together.",
+          "Static limits stay put. Trailing limits follow the peak up and never come back down.",
+          "End-of-day trailing moves its threshold only when a session ends, but is checked all the time.",
+          "With several limits, the one with the least room left is your real limit."
+        ]}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-static", "type": "numeric", "skills": ["risk"], "difficulty": 1,
+      "prompt": "An account starts at 50,000 USD with a static maximum drawdown of 4%. At what equity does the rule break?",
+      "answer": "48000", "tolerance": "0.5", "unit": "USD",
+      "explanation": "4% of 50,000 is 2,000. 50,000 - 2,000 = 48,000, for the whole attempt.",
+      "hints": ["First turn the percentage into money."],
+      "mistakes": [{"value": "2000", "feedback": "That is the allowance. The threshold is the starting balance minus the allowance."}],
+      "concept": "drawdown"
+    },
+    {
+      "id": "q-trailing", "type": "numeric", "skills": ["risk"], "difficulty": 2,
+      "prompt": "An intraday trailing drawdown allows 2,000 USD. The account started at 50,000, touched 53,500 with an open position and is now at 52,000. What is the threshold now?",
+      "answer": "51500", "tolerance": "0.5", "unit": "USD",
+      "explanation": "The peak counts, open profit included: 53,500 - 2,000 = 51,500. Falling back to 52,000 doesn't lower it.",
+      "hints": ["Use the highest equity reached, not the current one."],
+      "mistakes": [
+        {"value": "50000", "feedback": "That uses the current equity. The threshold follows the peak and never moves down."},
+        {"value": "48000", "feedback": "That is where the threshold was at the start. It has risen with the peak since."}
+      ],
+      "concept": "drawdown"
+    },
+    {
+      "id": "q-eod", "type": "single", "skills": ["risk"], "difficulty": 2,
+      "prompt": "An END-OF-DAY trailing rule allows 3,000 USD. Starting at 100,000, equity rises to 104,000 in the middle of the first session. What is the threshold at that moment?",
+      "choices": [
+        {"id": "a", "text": "97,000"},
+        {"id": "b", "text": "101,000"},
+        {"id": "c", "text": "104,000"}
+      ],
+      "answer": "a",
+      "explanation": "The reference is read only when a session ends. Until then the threshold is 100,000 - 3,000 = 97,000.",
+      "concept": "drawdown"
+    },
+    {
+      "id": "q-closest", "type": "single", "skills": ["risk"], "difficulty": 2,
+      "prompt": "Equity is 26,000. Three limits apply, with thresholds at 23,750 (static), 25,200 (trailing) and 25,500 (daily). How much can the account lose before a rule breaks?",
+      "choices": [
+        {"id": "a", "text": "500"},
+        {"id": "b", "text": "800"},
+        {"id": "c", "text": "2,250"}
+      ],
+      "answer": "a",
+      "explanation": "The highest threshold below equity is reached first: 26,000 - 25,500 = 500.",
+      "concept": "drawdown"
+    },
+    {
+      "id": "q-stop-first", "type": "single", "skills": ["risk", "decisions"], "difficulty": 2,
+      "prompt": "Your daily limit leaves 400 USD. You plan a trade that loses 600 USD at its stop. What does the stop protect here?",
+      "choices": [
+        {"id": "a", "text": "The daily limit: the stop closes the trade before the limit is reached"},
+        {"id": "b", "text": "Not the daily limit: that breaks at a loss of 400, before the stop is reached"},
+        {"id": "c", "text": "Both, because stops are always checked first"}
+      ],
+      "answer": "b",
+      "explanation": "At a loss of 400 the account limit is reached while the stop is still 200 away. To stay inside, the planned loss (with costs and possible slippage) must be smaller than the room left.",
+      "concept": "drawdown"
+    }
+  ],
+  "exercises": [],
+  "completion": {"pass_pct": 70},
+  "sources": ["SOBA challenge rule engine (backend/src/soba/challenges/rules.py, docs/challenges/METHOD.md)"],
+  "reviewed": "Self-reviewed by the author against SOBA's code, 2026-12-26. Human content review pending."
+}

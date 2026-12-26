@@ -37,6 +37,7 @@ from soba.broker.errors import BrokerError
 from soba.broker.instruments import BrokerInstrument
 from soba.broker.requests import OrderRequest, ProtectionRequest
 from soba.broker.store import Store
+from soba.challenges import repo as challenge_repo
 from soba.market.candles import Timeframe
 from soba.market.clock import wall_ms
 
@@ -476,6 +477,7 @@ class Academy:
                 "SELECT * FROM academy_achievements WHERE user_id = ?", (user,)
             )
         }
+        ch = self._challenge_record(user)
         out = []
         for a in self.cat.curriculum.achievements:
             have, need = {
@@ -488,6 +490,11 @@ class Academy:
                 "assessment_passed": (int(a.ref in assessed), 1),
                 "learning_days": (ndays, a.count),
                 "curriculum_completed": (sum(1 for x in published if x in done), len(published)),
+                "challenges_passed": (len(ch["passed"]), a.count),
+                "challenge_passed": (int(a.ref in ch["passed"]), 1),
+                "challenge_category_passed": (int(a.ref in ch["categories"]), 1),
+                "challenge_plan_followed": (len(ch["plan"]), a.count),
+                "challenges_reviewed": (len(ch["reviewed"]), a.count),
             }[a.rule]
             out.append(
                 {
@@ -499,6 +506,107 @@ class Academy:
                 }
             )
         return out
+
+    # ============================================================= challenges
+    def _challenge_record(self, user: str) -> dict[str, set[str]]:
+        """What official challenge attempts prove. Private challenges earn nothing: their rules
+        can be made trivial."""
+        out: dict[str, set[str]] = {k: set() for k in ("passed", "categories", "plan", "reviewed")}
+        for a in challenge_repo.attempts(self.store, user):
+            if not a.official or a.outcome is None or a.report is None:
+                continue
+            if a.outcome == "passed":
+                out["passed"].add(a.challenge_id)
+                out["categories"].add(a.category)
+            if any(c["id"] == "plan_adherence" for c in a.report["demonstrated"]):
+                out["plan"].add(a.challenge_id)
+            if a.outcome != "withdrawn" and self._challenge_reviewed(a.id):
+                out["reviewed"].add(a.challenge_id)
+        return out
+
+    def _challenge_reviewed(self, attempt_id: str) -> bool:
+        r = self.store.row("SELECT data FROM challenge_reviews WHERE attempt_id = ?", (attempt_id,))
+        return r is not None and sum(len(v) for v in json.loads(r["data"]).values()) >= 40
+
+    def sync_challenges(self, user: str) -> list[dict[str, Any]]:
+        """XP, achievements and recommendations from finished challenge attempts, computed from
+        the server's own records. Safe to run any number of times: every reward has one key."""
+        out: list[dict[str, Any]] = []
+        ended = [
+            a
+            for a in reversed(challenge_repo.attempts(self.store, user))
+            if a.outcome is not None and a.report is not None
+        ]
+        with self.store.tx():
+            best: dict[tuple[str, str], int] = {}
+            for a in ended:
+                if not a.official or a.outcome == "withdrawn":
+                    continue
+                assert a.report is not None
+                cid = a.challenge_id
+                if a.outcome == "passed":
+                    xp = a.definition.rewards.xp
+                    out += self._xp(user, f"challenge:{cid}", xp, "challenge", cid)
+                for c in a.report["demonstrated"]:
+                    key = f"challenge-skill:{cid}:{c['id']}"
+                    out += self._xp(user, key, M.XP_RULES["challenge_skill"][0], "skill", cid)
+                if self._challenge_reviewed(a.id):
+                    n = M.XP_RULES["challenge_review"][0]
+                    out += self._xp(user, f"challenge-review:{cid}", n, "challenge review", cid)
+                score = a.report["assessment"]["score"]
+                if score is not None:
+                    first = best.setdefault((cid, a.fingerprint), score)
+                    if score >= first + 10:
+                        n = M.XP_RULES["challenge_improvement"][0]
+                        key = f"challenge-improvement:{cid}"
+                        out += self._xp(user, key, n, "improvement", cid)
+            if self.profile(user)["prefs"]["recommendations"]:
+                self._challenge_recommendations(user, ended)
+            out += self._achievements(user)
+        return out
+
+    def challenge_rewards(self, user: str) -> dict[str, Any]:
+        """Progress on the achievements challenges can earn, and what earns XP."""
+        xp = self.store.row(
+            "SELECT COALESCE(SUM(amount), 0) AS s FROM academy_xp WHERE user_id = ? AND key LIKE "
+            "'challenge%'",
+            (user,),
+        )
+        return {
+            "achievements": [
+                a for a in self._achievement_progress(user) if a["rule"].startswith("challenge")
+            ],
+            "xp": int(xp["s"]) if xp else 0,
+            "rules": [
+                {"key": k, "xp": v[0], "description": v[1]}
+                for k, v in M.XP_RULES.items()
+                if k.startswith("challenge")
+            ],
+            "note": "Only official challenges count. Private challenges, trades, profits and "
+            "repeated attempts earn nothing.",
+        }
+
+    def _challenge_recommendations(self, user: str, ended: list[challenge_repo.AttemptRow]) -> None:
+        """One recommendation per rule and target, with every attempt that supports it."""
+        found: dict[tuple[str, str], list[tuple[dict[str, Any], str]]] = defaultdict(list)
+        for a in ended:
+            for r in (a.report or {}).get("recommendations", []):
+                found[(r["rule"], r["target"])].append((r, a.id))
+        for (rule, target), rows in found.items():
+            r = rows[-1][0]
+            why = r["why"]
+            if len(rows) > 1:
+                why += f" It came up in {len(rows)} attempts."
+            self._upsert_rec(
+                user,
+                rule,
+                r["skill"] if r["skill"] in SKILLS else "risk",
+                r["kind"],
+                target,
+                {"source": "challenge", "attempts": [x[1] for x in rows], "count": len(rows)},
+                why,
+                len(rows),
+            )
 
     def _achievements(self, user: str) -> list[dict[str, Any]]:
         """Idempotent: an achievement row can only be inserted once."""
@@ -1379,9 +1487,9 @@ class Academy:
             "personalized": p["prefs"]["recommendations"],
             "next_lesson": nxt,
             "items": recs,
-            "rules": "Recommendations come from fixed rules: questions you missed repeatedly, and "
-            "mistake tags you chose "
-            "yourself in reviewed journal entries. They never suggest trades or market positions, "
+            "rules": "Recommendations come from fixed rules: questions you missed repeatedly, "
+            "mistake tags you chose yourself in reviewed journal entries, and rules broken in "
+            "your challenge attempts. They never suggest trades or market positions, "
             "and never guess "
             "feelings or motives from your trading.",
         }

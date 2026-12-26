@@ -33,7 +33,7 @@ from soba.broker.errors import BrokerError, conflict, invalid, not_found
 from soba.broker.models import AccountType, ExitReason
 from soba.broker.quotes import Quote
 from soba.broker.service import LEVERAGE_CHOICES, AccountState, Broker, account_topic
-from soba.challenges import catalog, custom, objectives, repo, report, rules
+from soba.challenges import catalog, custom, links, objectives, repo, report, rules
 from soba.challenges import schema as s
 from soba.challenges.guard import PhaseGuard
 from soba.challenges.lifecycle import OPEN, RUNNING, InvalidLifecycle, Status
@@ -545,10 +545,19 @@ class Challenges:
             self.broker.attach_market(ArchivedMarket(r["market_id"], r["instance"], specs, sim))
         for a in repo.attempts(self.store, None, sorted(RUNNING)):
             self.recovering.add(a.id)
-        # ended but the server stopped before the report was written
+
+    def finish_pending(self) -> None:
+        """At start-up, once the ``on_ended`` hooks are connected: attempts whose server stopped
+        between their end and their report, or before the rewards were given. Repeating a hook
+        changes nothing."""
+        last: dict[str, AttemptRow] = {}
         for a in repo.attempts(self.store, None, None):
             if a.outcome is not None and a.report is None:
                 self._finalize(a)
+            elif a.outcome is not None:
+                last.setdefault(a.user_id, a)
+        for a in last.values():
+            self._finalize(a)
 
     def _rebuild(self, aid: str) -> tuple[AttemptRow, PhaseRow, MarketRuntime]:
         a = self._row(aid)
@@ -1482,25 +1491,8 @@ class Challenges:
         return self.prefs(user)
 
     def links(self, user: str) -> dict[str, dict[str, Any]]:
-        """Account id -> which attempt and phase it belongs to (journal and analytics)."""
-        rows = self.store.rows(
-            "SELECT p.account_id, p.market_id, p.idx, a.id, a.challenge_id, a.name, a.number, "
-            "a.category FROM challenge_phases p JOIN challenge_attempts a ON a.id = p.attempt_id "
-            "WHERE a.user_id = ?",
-            (user,),
-        )
-        return {
-            r["account_id"]: {
-                "attempt_id": r["id"],
-                "challenge_id": r["challenge_id"],
-                "name": r["name"],
-                "number": r["number"],
-                "category": r["category"],
-                "phase": r["idx"] + 1,
-                "market_id": r["market_id"],
-            }
-            for r in rows
-        }
+        """Account id -> which attempt and phase it belongs to."""
+        return links.links(self.store, user)
 
 
 class ConfigRejected(BrokerError):

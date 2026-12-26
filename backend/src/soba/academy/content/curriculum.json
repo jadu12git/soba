@@ -1,5 +1,5 @@
 {
-  "version": "2026.12-1",
+  "version": "2026.12-2",
   "schema_version": 1,
   "modules": [
     {
@@ -170,7 +170,7 @@
       "prerequisites": [],
       "skills": ["risk"],
       "status": "published",
-      "lessons": ["planned-risk", "position-sizing", "reward-to-risk", "drawdown"],
+      "lessons": ["planned-risk", "position-sizing", "reward-to-risk", "drawdown", "account-risk-limits"],
       "planned": [
         {"title": "Leverage, margin and exposure", "summary": "Notional exposure, margin use and liquidation in practice."},
         {"title": "Correlated exposure and concentration", "summary": "Why two positions can be one bet."},
@@ -305,7 +305,16 @@
     {"id": "performance-fundamentals", "title": "Performance analytics fundamentals", "description": "Complete the Performance Analysis module.", "rule": "module_completed", "ref": "performance"},
     {"id": "discipline-lab", "title": "Rules over results", "description": "Complete the Trading Discipline Lab.", "rule": "lab_completed", "ref": "discipline-lab"},
     {"id": "consistent-learning", "title": "Consistent learning", "description": "Learn on 5 different days (they don't have to be in a row).", "rule": "learning_days", "count": 5},
-    {"id": "curriculum-complete", "title": "Published curriculum completed", "description": "Complete every published lesson.", "rule": "curriculum_completed"}
+    {"id": "curriculum-complete", "title": "Published curriculum completed", "description": "Complete every published lesson.", "rule": "curriculum_completed"},
+    {"id": "first-challenge", "title": "First challenge passed", "description": "Pass any official Trading Challenge.", "rule": "challenges_passed", "count": 1},
+    {"id": "first-risk-challenge", "title": "First risk management challenge", "description": "Pass an official Risk Management challenge.", "rule": "challenge_category_passed", "ref": "risk"},
+    {"id": "challenge-execution", "title": "Order execution challenge", "description": "Pass Order Execution Master.", "rule": "challenge_passed", "ref": "order-execution-master"},
+    {"id": "challenge-capital-protector", "title": "Capital Protector", "description": "Pass the Capital Protector challenge.", "rule": "challenge_passed", "ref": "capital-protector"},
+    {"id": "challenge-plan", "title": "Trading plan followed", "description": "In an official challenge with a trading plan, reach a plan adherence score of 80 or more.", "rule": "challenge_plan_followed", "count": 1},
+    {"id": "first-evaluation", "title": "First evaluation passed", "description": "Pass an official Simulated Evaluation.", "rule": "challenge_category_passed", "ref": "evaluation"},
+    {"id": "multi-phase-evaluation", "title": "Multi-phase evaluation", "description": "Pass The Two-Phase Evaluation.", "rule": "challenge_passed", "ref": "evaluation-two-phase"},
+    {"id": "challenge-stress-test", "title": "Strategy stress test", "description": "Pass the Strategy Stress Test.", "rule": "challenge_passed", "ref": "strategy-stress-test"},
+    {"id": "challenge-review", "title": "Challenge reviewed", "description": "Write a review of an official challenge attempt you finished, passed or not.", "rule": "challenges_reviewed", "count": 1}
   ],
   "levels": [
     {"id": "explorer", "title": "Explorer", "min_xp": 0, "description": "Getting started with the Academy."},
@@ -335,18 +344,18 @@
     "beginner": [
       "what-is-a-market", "bid-ask-long-short", "candlestick-anatomy", "chart-timeframes",
       "market-and-limit-orders", "stop-loss-take-profit", "spread-and-costs",
-      "planned-risk", "position-sizing", "reward-to-risk", "drawdown",
+      "planned-risk", "position-sizing", "reward-to-risk", "drawdown", "account-risk-limits",
       "swings-and-trends", "support-resistance", "trading-discipline", "journal-fundamentals",
       "win-rate", "expectancy"
     ],
     "developing": [
       "planned-risk", "position-sizing", "reward-to-risk", "stop-loss-take-profit", "spread-and-costs",
-      "swings-and-trends", "support-resistance", "drawdown", "win-rate", "expectancy",
+      "swings-and-trends", "support-resistance", "drawdown", "account-risk-limits", "win-rate", "expectancy",
       "trading-discipline", "journal-fundamentals", "market-and-limit-orders",
       "candlestick-anatomy", "chart-timeframes", "what-is-a-market", "bid-ask-long-short"
     ],
     "experienced": [
-      "position-sizing", "expectancy", "win-rate", "drawdown", "reward-to-risk", "planned-risk",
+      "position-sizing", "expectancy", "win-rate", "drawdown", "account-risk-limits", "reward-to-risk", "planned-risk",
       "trading-discipline", "support-resistance", "swings-and-trends", "spread-and-costs",
       "stop-loss-take-profit", "journal-fundamentals", "market-and-limit-orders",
       "chart-timeframes", "candlestick-anatomy", "bid-ask-long-short", "what-is-a-market"
