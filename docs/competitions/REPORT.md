@@ -113,7 +113,7 @@ have a word and a symbol, not only a color.
 | 11 | Rating after a match | `test_a_finished_match_changes_both_ratings_once`. Browser: a full 12-minute match, 73.5 to 67.5 points, ratings 1500 to 1662 and 1500 to 1338. The same numbers come out of a separate calculation from the published paper |
 | 12 | Repeated completion | `test_results_are_provisional_first_and_finalized_once`, `test_an_assessment_reaches_the_academy_once` |
 | 13 | Lost connection | Browser: one participant left for 15 seconds; account and position were back, the market had gone on |
-| 14 | Platform outage | `test_a_restart_continues_everybody_from_the_same_moment`, `test_a_long_outage_cancels_for_everybody`, `test_a_stalled_server_extends_the_round_for_everybody`. Browser: the server was stopped for about 15 seconds in the middle of a competition; everybody continued with their position from the saved moment, and the end moved by the same 20 seconds for all |
+| 14 | Platform outage | `test_a_restart_continues_everybody_from_the_same_moment`, `test_a_long_outage_cancels_for_everybody`, `test_a_stalled_server_extends_the_round_for_everybody`. Browser: the server was stopped for about 15 seconds in the middle of a competition; everybody continued with their position from the saved moment, the end moved by the same 20 seconds for all, and the chart went on by itself |
 | 15 | Private competition | `test_private_competitions_need_the_code_and_change_no_rating`. Browser: created, played and finished; no rating changed |
 | 16 | Season end | `test_season_points_and_archive` |
 | 17 | Future prices | `test_no_route_gives_prices_from_the_future`, `test_nothing_about_the_coming_market_is_published`. The Strategy Tester doesn't exist, so that part can't be tested |

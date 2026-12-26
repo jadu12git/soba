@@ -271,6 +271,7 @@ async function getJSON(path) {
 
 // Extra candle subscriptions on the SAME WebSocket, one per higher timeframe that a
 // multi-timeframe indicator needs (e.g. a 1h EMA on a 5m chart). indicators/index.js asks for them.
+let rejoins = 0, rejoinTimer = 0; // see the unknown_market error in onMessage()
 function subscribeCandles(tf, h) {
   const e = { id: null, h };
   extraCandles.set(tf, e);
@@ -378,11 +379,17 @@ function onMessage(ev) {
   } else if (m.type === "candle" && [...extraCandles.values()].some((e) => e.id === m.id)) {
     [...extraCandles.values()].find((e) => e.id === m.id).h.candle(m.candle, m.final);
   } else if (m.type === "candle" && m.id === state.candleSub) {
+    rejoins = 0;
     view.onCandle(m.candle, m.final);
     indicators.onCandle(m.candle, m.final);
     drawings.onCandle(m.candle, m.final);
     $("simtime").textContent = "Simulated time " + new Date(m.candle.t).toISOString().replace("T"," ").slice(0,16) + " UTC";
     $("seqinfo").textContent = "seq " + m.seq + (m.final ? " (candle closed)" : "");
+  } else if (m.type === "error" && m.code === "unknown_market" && state.market !== state.home && rejoins < 30) {
+    // After a server restart the market of a challenge or competition needs some seconds to be
+    // built again. Ask again on a fresh connection; everything on the page subscribes anew.
+    $("status").textContent = "This market is being prepared again…";
+    rejoinTimer ||= setTimeout(() => { rejoinTimer = 0; rejoins++; state.ws?.close(); }, 1500);
   } else if (m.type === "error") {
     $("status").textContent = "Server error: " + m.code + " " + m.message;
   }
