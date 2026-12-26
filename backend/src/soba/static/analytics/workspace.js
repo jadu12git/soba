@@ -15,11 +15,12 @@ import { lineChart, barList, histogram, scatter, heatmap } from "./charts.js";
 import { createDrill } from "./drill.js";
 import { qBtn, wireExplain } from "./explain.js";
 import { injectAnalyticsCss } from "./styles.js";
-import { openDialog, options, readFields } from "../journal/ui.js";
+import { fillChallengeScopes, openDialog, options, readFields } from "../journal/ui.js";
 import { EMOTIONS, monthGrid, shiftMonth } from "../journal/model.js";
 
 const ASSET_CLASSES = ["fx", "index", "crypto", "commodity"];
-const EXITS = ["manual", "partial_close", "opposite_order", "stop_loss", "take_profit", "trailing_stop", "liquidation", "account_reset", "market_reset"];
+const EXITS = ["manual", "partial_close", "opposite_order", "stop_loss", "take_profit", "trailing_stop", "liquidation", "account_reset", "market_reset",
+  "challenge_breach", "challenge_rule", "challenge_end"];
 const DURS = ["under 1 min", "1-5 min", "5-15 min", "15-60 min", "1-4 h", "over 4 h"];
 const CONDITIONS = ["volatility:lower", "volatility:moderate", "volatility:elevated", "trend:upward", "trend:downward", "trend:range", "trend:mixed", "spread:tighter", "spread:typical", "spread:wider"];
 const REPORT_SECTIONS = [["summary", "Summary"], ["equity", "Equity & drawdown"], ["risk", "Risk"], ["strategy", "Strategies & setups"], ["instruments", "Instruments"],
@@ -54,7 +55,7 @@ export function createAnalyticsWorkspace(ctx) {
   root.innerHTML = `
     <div class="jr-ws-top"><h1>Performance analytics</h1><span class="jr-pill sim">Simulated practice</span>
       <label class="jr-small jr-muted">Accounts <select class="scope" aria-label="Which account history">
-        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option></select></label>
+        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup></select></label>
       <span class="grow"></span>
       <div class="an-period" role="group" aria-label="Dashboard layout"><button type="button" data-layout="beginner">Beginner</button><button type="button" data-layout="advanced">Advanced</button></div>
       <button type="button" class="jr-ibtn custom">Customize</button>
@@ -77,7 +78,7 @@ export function createAnalyticsWorkspace(ctx) {
   root.querySelector(".close").onclick = () => close();
   root.querySelector(".scope").onchange = (e) => {
     filters.scope = e.target.value;
-    filters.period = e.target.value === "all" ? "all" : "current";
+    filters.period = e.target.value === "all" || e.target.value.includes(":") || e.target.value === "challenges" ? "all" : "current";
     show(section);
   };
   root.querySelectorAll("[data-layout]").forEach((b) => { b.onclick = () => savePrefs({ layout: b.dataset.layout }).then(() => show(section)); });
@@ -183,6 +184,8 @@ export function createAnalyticsWorkspace(ctx) {
     } catch (e) { ctx.say(e.message); }
     if (!filters._init) filters = { ...defaultFilters(prefs), scope: "current", _init: true };
     if (opts.preset) filters.preset = opts.preset;
+    if (opts.scope) { filters.scope = opts.scope; filters.period = "all"; }
+    fillChallengeScopes(root.querySelector(".scope"), await ctx.challengeScopes?.().catch(() => []) ?? [], opts.scope, opts.label);
     root.querySelector(".scope").value = filters.scope ?? "current";
     paintTop(); paintFilters();
     show(sec);

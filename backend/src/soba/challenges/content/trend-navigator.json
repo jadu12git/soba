@@ -1,0 +1,161 @@
+{
+  "id": "trend-navigator",
+  "version": 1,
+  "name": "Trend Navigator",
+  "summary": "Follow a written trend plan in a directional market.",
+  "description": "Trends in this market start more often and last longer, but not every move is one and false starts happen. Use the plan to decide the direction, take entries only while its condition holds, and limit each trade's risk.",
+  "category": "market",
+  "difficulty": "intermediate",
+  "learning_objectives": [
+    "Read direction with a stated rule instead of a feeling",
+    "Enter only with the trend the rule shows",
+    "Keep losing trades small when a trend fails"
+  ],
+  "skills": [
+    "structure",
+    "technical",
+    "decisions"
+  ],
+  "prerequisites": [
+    "swings-and-trends",
+    "trading-discipline"
+  ],
+  "labs": [
+    "structure-lab"
+  ],
+  "est_minutes": 60,
+  "account": {
+    "balance": "25000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "SPX500",
+      "XAUUSD"
+    ],
+    "environment": "trending"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300,
+      600
+    ],
+    "default_speed": 120,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "plan": {
+    "summary": "Trade only in the direction of the 15-minute trend.",
+    "entry": "On the 15m chart, compare the 10-bar and 30-bar averages of closes. Buy only while the 10-bar average is above the 30-bar average and the last closed candle is above both. Sell only in the mirror image.",
+    "exit": "Take profit at 1.5 times the planned risk or more, or trail the stop behind the move.",
+    "invalidation": "Your stop loss marks where the trend idea is wrong. It may only be moved closer.",
+    "sizing": "Plan to lose at most 1% of equity per trade, costs included.",
+    "avoid": "Don't trade while the last close is between the averages.",
+    "condition": {
+      "kind": "trend_ma",
+      "timeframe": "15m",
+      "fast": 10,
+      "slow": 30
+    }
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Navigate the trend",
+      "max_days": 8,
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "5"
+          }
+        },
+        {
+          "id": "daily",
+          "type": "daily_loss",
+          "limit": {
+            "unit": "pct",
+            "value": "2.5"
+          },
+          "consequence": "lock_session"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "rr",
+          "type": "min_reward_risk",
+          "ratio": "1",
+          "consequence": "warn"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "80",
+          "min_entries": 6
+        },
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 6,
+          "protected": true
+        },
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 3
+        },
+        {
+          "id": "reflection",
+          "type": "final_reflection",
+          "prompts": [
+            "Which rule or part of the plan was hardest to follow, and what happened?",
+            "What will you do the same way next time, and what will you change?"
+          ]
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "plan_adherence",
+        "weight": 45,
+        "min_evidence": 5
+      },
+      {
+        "id": "risk_management",
+        "weight": 30,
+        "min_evidence": 5
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 15,
+        "min_evidence": 5
+      },
+      {
+        "id": "review",
+        "weight": 10,
+        "min_evidence": 1
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 120
+  }
+}

@@ -67,3 +67,18 @@ export function relTime(ms, now = Date.now()) {
 export function showImage(src, caption) {
   openDialog(caption || "Screenshot", `<img class="full" src="${esc(src)}" alt="${esc(caption || "Screenshot")}">`, { wide: true, cancelLabel: "Close" });
 }
+
+/**
+ * The "Challenges" group of a scope list (journal and analytics): every challenge trade, and one
+ * line per attempt. `want` keeps a requested attempt in the list while the others still load.
+ */
+export function fillChallengeScopes(select, scopes, want = null, label = "") {
+  const group = select.querySelector(".chs");
+  const list = [...scopes];
+  if (want && want !== "challenges" && !list.some((s) => s.value === want)) list.unshift({ value: want, label: label || "This attempt" });
+  const current = select.value;
+  if (!list.length && group.children.length) return;   // keep what is already there
+  group.hidden = !list.length;
+  group.innerHTML = list.length ? options(["challenges", ...list.map((s) => s.value)], null, { blank: null, label: (v) => (v === "challenges" ? "All challenge trades" : list.find((s) => s.value === v).label) }) : "";
+  if (current) select.value = current;
+}

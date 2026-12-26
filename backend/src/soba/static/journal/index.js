@@ -94,14 +94,15 @@ export function addJournal(opts) {
     workspace ??= createWorkspace({
       api, store, LC: opts.LC, accountId: opts.accountId, learning: opts.learning, say,
       uploadImage: (file, target) => capture.upload(file, target),
+      challengeScopes: opts.challengeScopes,
       changed: () => { panel?.refresh(); loadReviewed().catch(() => {}); },
       onClose: () => panel?.refresh(),
     });
     return workspace;
   }
-  async function openWorkspace(section, arg) {
+  async function openWorkspace(section, arg, o) {
     try { await init(); } catch (e) { say(`Journal unavailable: ${e.message}`); return; }
-    ws().open(section, arg);
+    ws().open(section, arg, o);
   }
 
   function startSession(done) {
@@ -197,11 +198,11 @@ export function addJournal(opts) {
       }
     },
     /** "Review" on a closed trade under the chart: open that trade's journal entry. */
-    async openReview(t) {
+    async openReview(t, scope = null) {
       try {
         await init();
         await api.sync();
-        const r = await api.entries({ account_id: opts.accountId(), period_id: "all", limit: 200 });
+        const r = await api.entries({ account_id: scope ?? opts.accountId(), period_id: "all", limit: 200 });
         const e = r.entries.find((x) => x.facts.position_id === t.position_id);
         if (e) ws().open("trade", e.id);
         else say("This trade's journal entry isn't ready yet (the position is still open).");

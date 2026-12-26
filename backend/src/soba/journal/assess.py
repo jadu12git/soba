@@ -172,6 +172,16 @@ def objective_checks(
         )
     elif reason == "liquidation":
         out.append(_check("exit_by_plan", "not_met", "The margin policy closed the position."))
+    elif reason == "challenge_breach":
+        out.append(
+            _check("exit_by_plan", "not_met", "A challenge rule broke, which closed the position.")
+        )
+    elif reason in ("challenge_rule", "challenge_end"):
+        out.append(
+            _check(
+                "exit_by_plan", "unavailable", "Closed by the challenge's time or session rules."
+            )
+        )
     elif reason in ("account_reset", "market_reset"):
         out.append(_check("exit_by_plan", "unavailable", "Closed by an account or market reset."))
     else:

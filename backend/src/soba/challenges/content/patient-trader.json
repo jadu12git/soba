@@ -1,0 +1,137 @@
+{
+  "id": "patient-trader",
+  "version": 1,
+  "name": "The Patient Trader",
+  "summary": "Wait for the plan's condition. Not trading is a valid answer.",
+  "description": "You get a written plan with one entry condition you can check on the chart. Trade only while it holds. When a session gives no valid entry, leave the account alone and write down why. Documented sessions without a trade count just as much as trades do.",
+  "category": "discipline",
+  "difficulty": "beginner",
+  "learning_objectives": [
+    "Check a written condition before every entry",
+    "Recognise and document a correct decision not to trade",
+    "Trade a small number of times on purpose"
+  ],
+  "skills": [
+    "decisions",
+    "technical"
+  ],
+  "prerequisites": [
+    "trading-discipline",
+    "swings-and-trends"
+  ],
+  "labs": [
+    "discipline-lab"
+  ],
+  "est_minutes": 45,
+  "account": {
+    "balance": "10000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "EURUSD"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300,
+      600
+    ],
+    "default_speed": 120,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "plan": {
+    "summary": "Follow the direction of the 1-hour trend, or stay out.",
+    "entry": "On the 1h chart, compare the 8-bar average of closes with the 20-bar average. Buy only while the 8-bar average is above the 20-bar average and the last closed candle is above both. Sell only in the mirror image. In any other case there is no trade.",
+    "exit": "Set a take profit when you enter, at least as far away as your stop. Close by hand only when the condition no longer holds.",
+    "invalidation": "The idea is wrong if price reaches your stop loss. Don't move the stop further away.",
+    "sizing": "Plan to lose at most 1% of equity, costs included.",
+    "avoid": "Stay out when the averages are close together and crossing back and forth, and after two trades in one session.",
+    "condition": {
+      "kind": "trend_ma",
+      "timeframe": "1h",
+      "fast": 8,
+      "slow": 20
+    }
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Three patient sessions",
+      "max_days": 7,
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "5"
+          }
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "trades_day",
+          "type": "max_trades_per_session",
+          "max": 2
+        }
+      ],
+      "objectives": [
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 3,
+          "qualify": "trade_or_review"
+        },
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "80",
+          "min_entries": 2,
+          "or_no_trade_sessions": 2
+        },
+        {
+          "id": "reviews",
+          "type": "session_reviews",
+          "min": 3
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "plan_adherence",
+        "weight": 50,
+        "min_evidence": 2
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 20,
+        "min_evidence": 2
+      },
+      {
+        "id": "review",
+        "weight": 30,
+        "min_evidence": 2
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 80
+  }
+}

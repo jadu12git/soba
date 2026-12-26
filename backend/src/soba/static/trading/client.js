@@ -29,7 +29,7 @@ export function loadSaved(storage) {
 }
 
 export class ApiError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, errors = null) { super(message); this.status = status; this.code = code; this.errors = errors; }
 }
 
 export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), storage = globalThis.localStorage } = {}) {
@@ -50,7 +50,7 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     const text = await r.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-    if (!r.ok) throw new ApiError(r.status, data?.code ?? "error", data?.detail ?? `${method} ${path} failed (${r.status})`);
+    if (!r.ok) throw new ApiError(r.status, data?.code ?? "error", data?.detail ?? `${method} ${path} failed (${r.status})`, data?.errors ?? null);
     return data;
   }
 
@@ -75,9 +75,14 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     }
   }
 
-  /** The practice account for a market, created on first use. */
+  // Accounts that belong to a market but were not opened here: a challenge phase brings its own
+  // account and its own market. They are never created, replaced or saved by this client.
+  const fixed = {};
+
+  /** The practice account for a market, created on first use (or a challenge's own account). */
   async function ensureAccount(market) {
     await ensureToken();
+    if (fixed[market]) return req("GET", `/v1/accounts/${fixed[market]}`);
     const known = saved.accounts[market];
     if (known) {
       try { return await req("GET", `/v1/accounts/${known}`); }
@@ -94,7 +99,8 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     setPrefs(p) { Object.assign(saved.prefs, p); save(); },
     /** Read storage again (another tab changed it). */
     reload() { Object.assign(saved, loadSaved(storage)); },
-    accountFor: (market) => saved.accounts[market] ?? null,
+    accountFor: (market) => fixed[market] ?? saved.accounts[market] ?? null,
+    registerAccount(market, accountId) { fixed[market] = accountId; },
     ensureToken, ensureAccount, req,
     preview: (aid, body) => req("POST", `/v1/accounts/${aid}/orders/preview`, body),
     submit: (aid, body, key) => req("POST", `/v1/accounts/${aid}/orders`, body, key ? { "Idempotency-Key": key } : {}),

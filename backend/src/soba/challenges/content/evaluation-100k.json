@@ -1,0 +1,118 @@
+{
+  "id": "evaluation-100k",
+  "version": 1,
+  "name": "The $100K Evaluation",
+  "summary": "A generic one-phase evaluation with virtual capital.",
+  "description": "An illustrative evaluation in the style used by proprietary trading firms: a profit target, a daily loss limit, a maximum drawdown and a minimum number of days. The numbers are SOBA training parameters. They aren't the rules of any real firm, and passing gives you no funded account and no qualification outside SOBA.",
+  "category": "evaluation",
+  "difficulty": "advanced",
+  "learning_objectives": [
+    "Reach an objective while two account limits apply at once",
+    "Track daily and total loss allowance at the same time",
+    "Realise profit instead of counting on open trades"
+  ],
+  "skills": [
+    "risk",
+    "decisions",
+    "performance"
+  ],
+  "prerequisites": [
+    "account-risk-limits",
+    "position-sizing",
+    "expectancy"
+  ],
+  "labs": [
+    "risk-lab",
+    "performance-lab"
+  ],
+  "est_minutes": 120,
+  "account": {
+    "balance": "100000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "SPX500",
+      "NAS100",
+      "XAUUSD",
+      "EURUSD"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300
+    ],
+    "default_speed": 120,
+    "suspend": "flat_only",
+    "offline": "pause_when_flat"
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Evaluation",
+      "max_days": 30,
+      "rules": [
+        {
+          "id": "daily",
+          "type": "daily_loss",
+          "limit": {
+            "unit": "amount",
+            "value": "2000"
+          },
+          "reference": "session_higher",
+          "measure": "equity"
+        },
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "amount",
+            "value": "5000"
+          },
+          "measure": "equity"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "target",
+          "type": "profit_target",
+          "target": {
+            "unit": "amount",
+            "value": "8000"
+          },
+          "basis": "realized_net"
+        },
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 5,
+          "qualify": "trade"
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "risk_management",
+        "weight": 40,
+        "min_evidence": 5
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 40,
+        "min_evidence": 5
+      },
+      {
+        "id": "objectives",
+        "weight": 20
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 200
+  }
+}

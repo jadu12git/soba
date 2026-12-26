@@ -437,6 +437,12 @@ class AchievementDef(Strict):
         "assessment_passed",
         "learning_days",
         "curriculum_completed",
+        # Official Trading Challenges only; never a private one.
+        "challenges_passed",
+        "challenge_passed",
+        "challenge_category_passed",
+        "challenge_plan_followed",
+        "challenges_reviewed",
     ]
     ref: str = ""
     count: Annotated[int, Field(ge=1)] = 1

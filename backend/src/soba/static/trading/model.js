@@ -336,8 +336,8 @@ export function eventMessage(ev) {
  * the last sequence number the page saw and the new snapshot. Returns the few messages worth
  * showing (most important first, at most `max`) and how many more there were.
  */
-export function catchUp(events, max = 3) {
-  const msgs = events.map(eventMessage).filter(Boolean);
+export function catchUp(events, max = 3, message = eventMessage) {
+  const msgs = events.map(message).filter(Boolean);
   const rank = (m) => (m.level === "warn" ? 0 : 1);
   const sorted = msgs.map((m, i) => [m, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([m]) => m);
   const fills = events.filter((e) => e.type === "execution").length;

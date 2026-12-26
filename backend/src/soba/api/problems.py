@@ -11,8 +11,15 @@ PROBLEM_JSON = "application/problem+json"
 
 
 class Problem(Exception):
-    def __init__(self, status: int, code: str, detail: str) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        detail: str,
+        errors: list[dict[str, str]] | None = None,  # one per field, when several are wrong
+    ) -> None:
         super().__init__(detail)
+        self.errors = errors
         self.status = status
         self.code = code
         self.detail = detail
@@ -26,7 +33,8 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(Problem)
     async def _problem(_: Request, exc: Problem) -> JSONResponse:
         return JSONResponse(
-            _body(exc.status, exc.code.replace("_", " ").capitalize(), exc.detail, exc.code),
+            _body(exc.status, exc.code.replace("_", " ").capitalize(), exc.detail, exc.code)
+            | ({} if exc.errors is None else {"errors": exc.errors}),
             status_code=exc.status,
             media_type=PROBLEM_JSON,
         )

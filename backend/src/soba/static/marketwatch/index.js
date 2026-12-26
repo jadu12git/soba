@@ -96,6 +96,7 @@ export function addMarketWatch(opts) {
         openTicket: () => opts.openTicket("buy"),
         showTrading: opts.showTrading,
         tradingState: opts.tradingState,
+        permitted: opts.permitted,
         learning: opts.learning,
         setLearning: opts.setLearning,
         characteristics, describeConditions, loadConditions,

@@ -28,5 +28,12 @@
   "analytics:max_drawdown": {"lesson": "drawdown", "glossary": "drawdown", "label": "Learn: drawdown"},
   "analytics:drawdown": {"lesson": "drawdown", "glossary": "drawdown", "label": "Learn: drawdown"},
   "analytics:avg_r": {"lesson": "reward-to-risk", "glossary": "r-multiple", "label": "Learn: R-multiples"},
-  "analytics:sample": {"lesson": "expectancy", "glossary": "sample-size", "label": "Learn: sample size"}
+  "analytics:sample": {"lesson": "expectancy", "glossary": "sample-size", "label": "Learn: sample size"},
+  "challenge:daily_loss": {"lesson": "account-risk-limits", "label": "Learn: daily loss limits"},
+  "challenge:static_drawdown": {"lesson": "account-risk-limits", "label": "Learn: static drawdown"},
+  "challenge:trailing_drawdown": {"lesson": "account-risk-limits", "label": "Learn: trailing drawdown"},
+  "challenge:eod_trailing_drawdown": {"lesson": "account-risk-limits", "label": "Learn: end-of-day trailing drawdown"},
+  "challenge:risk_per_trade": {"lesson": "position-sizing", "label": "Learn: position sizing"},
+  "challenge:consistency": {"lesson": "expectancy", "label": "Learn: judging results over many trades"},
+  "challenge:plan": {"lesson": "trading-discipline", "label": "Learn: following a trading plan"}
 }

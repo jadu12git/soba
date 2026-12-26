@@ -67,6 +67,7 @@ const CSS = `
 .mw .tr.stale .num, .mw .tr.disconnected .num { color:#6b7383 !important; font-style:italic; }
 .mw .badge { flex:none; font-size:9.5px; font-weight:700; border-radius:3px; padding:0 3px; line-height:14px; cursor:help; }
 .mw .badge.pos { background:#1d3b39; color:#4dd0c4; } .mw .badge.ord { background:#3b2f1d; color:#ffb070; }
+.mw .badge.chal { background:#1d3b2c; color:#8fd3b6; } .mw .badge.nochal { background:#3b2226; color:#ffb4b0; }
 .mw .fav { color:#ff7a1a; font-size:10px; }
 .mw .sec { display:flex; align-items:center; gap:4px; height:${ROW_H}px; padding:0 8px 0 2px; color:#8b93a1; font-size:10.5px; font-weight:700;
   text-transform:uppercase; letter-spacing:.06em; cursor:pointer; background:#151820; border-top:1px solid #222733; }
@@ -274,7 +275,9 @@ export function createMarketWatchPanel(root, ctx) {
     const ords = (st.orders ?? []).filter((o) => o.symbol === sym && !(o.position_id && (o.role === "stop_loss" || o.role === "take_profit")));
     const posTip = pos.map((p) => `${p.direction} ${p.quantity} @ ${p.avg_entry_price}, unrealized ${p.unrealized_pnl} (from the broker)`).join("\n");
     const ordTip = ords.map((o) => `${o.side} ${o.type} ${o.quantity}${o.limit_price ? ` @ ${o.limit_price}` : o.stop_price ? ` stop ${o.stop_price}` : ""}`).join("\n");
-    return (a.positions ? `<span class="badge pos" title="${esc(`Open position${a.positions > 1 ? "s" : ""}:\n${posTip}`)}" aria-label="${a.positions} open position${a.positions > 1 ? "s" : ""}">P</span>` : "") +
+    const allowed = ctx.permitted?.(sym) ?? null;
+    return (allowed === null ? "" : allowed ? '<span class="badge chal" title="Allowed in this challenge" aria-label="allowed in this challenge">✓</span>' : '<span class="badge nochal" title="Not part of this challenge" aria-label="not part of this challenge">✕</span>') +
+      (a.positions ? `<span class="badge pos" title="${esc(`Open position${a.positions > 1 ? "s" : ""}:\n${posTip}`)}" aria-label="${a.positions} open position${a.positions > 1 ? "s" : ""}">P</span>` : "") +
       (a.orders ? `<span class="badge ord" title="${esc(`Pending order${a.orders > 1 ? "s" : ""}:\n${ordTip}`)}" aria-label="${a.orders} pending order${a.orders > 1 ? "s" : ""}">O</span>` : "");
   }
 

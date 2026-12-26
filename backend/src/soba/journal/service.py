@@ -40,6 +40,7 @@ from soba.broker.instruments import BrokerInstrument
 from soba.broker.models import Position
 from soba.broker.service import Broker
 from soba.broker.store import Store
+from soba.challenges import links
 from soba.journal import assess, catalog, facts
 from soba.journal import text as tx
 from soba.journal.text import JournalError, invalid, not_found
@@ -240,6 +241,25 @@ class Journal:
 
     def _accounts(self, user: str) -> list[Any]:
         return [s.account for s in self.broker.accounts.values() if s.account.user_id == user]
+
+    def _ids(self, user: str, scope: str | None) -> list[str] | None:
+        """The accounts a scope covers: one account, a group of challenge accounts, or None for
+        the learner's own practice accounts (challenge accounts are only ever asked for)."""
+        if not scope:
+            return None
+        if links.is_group(scope):
+            found = links.group(self.store, user, scope)
+            if found is None:
+                raise not_found("attempt")
+            return found[0]
+        return [self._account(user, scope).id]
+
+    def _where(self, user: str, scope: str | None) -> tuple[str, tuple[Any, ...]]:
+        """SQL condition on journal_entries for a scope."""
+        ids = self._ids(user, scope)
+        if ids is None:
+            return f"user_id=? AND {links.PERSONAL}", (user,)
+        return f"user_id=? AND account_id IN ({','.join('?' * len(ids))})", (user, *ids)
 
     def _inst(self, market_id: str, symbol: str) -> BrokerInstrument:
         reg = self.broker.instruments.get(market_id)
@@ -529,19 +549,16 @@ class Journal:
         )
 
     def _rows(self, user: str, account_id: str | None, period_id: str | None) -> list[sqlite3.Row]:
-        where, args = "user_id=?", [user]
-        if account_id:
-            acc = self._account(user, account_id)
-            where += " AND account_id=?"
-            args.append(acc.id)
+        where, args = self._where(user, account_id)
+        if account_id and not links.is_group(account_id):
             if period_id in (None, "", "current"):
                 where += " AND period_id=?"
-                args.append(acc.period_id)
+                args = (*args, self._account(user, account_id).period_id)
             elif period_id != "all":
                 where += " AND period_id=?"
-                args.append(period_id)
+                args = (*args, period_id)
         return self.store.rows(
-            f"SELECT * FROM journal_entries WHERE {where} ORDER BY closed_at, rowid", tuple(args)
+            f"SELECT * FROM journal_entries WHERE {where} ORDER BY closed_at, rowid", args
         )
 
     def _tags_by_entry(self, entry_ids: list[str]) -> dict[str, list[str]]:
@@ -599,7 +616,7 @@ class Journal:
         """Filter, sort and page the journal. Unknown values are ``None``, never zero, and
         filters on them (R range...) leave those entries out rather than treat them as 0."""
         acct = q.get("account_id")
-        self.sync(user, [self._account(user, acct).id] if acct else None)
+        self.sync(user, self._ids(user, acct))
         rows = self._rows(user, acct, q.get("period_id"))
         items = self._summaries(rows)
         tz = self._tz(user)
@@ -705,6 +722,9 @@ class Journal:
     def _scope(self, user: str, account_id: str | None, period_id: str | None) -> dict[str, Any]:
         if not account_id:
             return {"kind": "all_accounts", "label": "All your practice accounts and periods"}
+        if links.is_group(account_id):
+            found = links.group(self.store, user, account_id)
+            return {"kind": "challenges", "id": account_id, "label": found[1] if found else ""}
         acc = self._account(user, account_id)
         if period_id == "all":
             return {
@@ -1355,12 +1375,9 @@ class Journal:
         r = self.store.row("SELECT * FROM journal_days WHERE user_id=? AND day=?", (user, day))
         tz = self._tz(user)
         start, end = self._day_bounds(day, tz)
-        self.sync(user, [self._account(user, account_id).id] if account_id else None)
-        where = "user_id=? AND closed_at>=? AND closed_at<?"
-        args: tuple[Any, ...] = (user, start, end)
-        if account_id:
-            where += " AND account_id=?"
-            args = (*args, account_id)
+        self.sync(user, self._ids(user, account_id))
+        where, args = self._where(user, account_id)
+        where, args = f"{where} AND closed_at>=? AND closed_at<?", (*args, start, end)
         rows = self.store.rows(
             f"SELECT * FROM journal_entries WHERE {where} ORDER BY closed_at", args
         )
@@ -1422,7 +1439,7 @@ class Journal:
         except ValueError:
             raise invalid("month must be YYYY-MM") from None
         tz = self._tz(user)
-        self.sync(user, [self._account(user, account_id).id] if account_id else None)
+        self.sync(user, self._ids(user, account_id))
         items = self._summaries(self._rows(user, account_id, period_id))
         nxt = date(first.year + (first.month == 12), first.month % 12 + 1, 1)
         days: dict[str, dict[str, Any]] = {}
@@ -1606,7 +1623,8 @@ class Journal:
         """A playbook setup with its journal trades and a simple outcome comparison."""
         r = self._template(user, tid, "setup")
         rows = self.store.rows(
-            "SELECT * FROM journal_entries WHERE user_id=? AND setup_id=? ORDER BY closed_at",
+            f"SELECT * FROM journal_entries WHERE user_id=? AND setup_id=? AND {links.PERSONAL} "
+            "ORDER BY closed_at",
             (user, tid),
         )
         items = self._summaries(rows)
@@ -1621,7 +1639,9 @@ class Journal:
 
     def compare_setups(self, user: str) -> list[dict[str, Any]]:
         rows = self.store.rows(
-            "SELECT * FROM journal_entries WHERE user_id=? AND setup_id IS NOT NULL", (user,)
+            "SELECT * FROM journal_entries WHERE user_id=? AND setup_id IS NOT NULL AND "
+            + links.PERSONAL,
+            (user,),
         )
         by: dict[str, list[dict[str, Any]]] = {}
         for e in self._summaries(rows):
@@ -1655,7 +1675,7 @@ class Journal:
 
     def analysis(self, user: str, account_id: str | None, period_id: str | None) -> dict[str, Any]:
         if account_id:
-            self.sync(user, [self._account(user, account_id).id])
+            self.sync(user, self._ids(user, account_id))
         reviewed = self._reviewed_rows(user, account_id, period_id)
         tags = self.tags(user)
         a = assess.tag_analysis(reviewed, tags)
@@ -1670,7 +1690,7 @@ class Journal:
 
     def overview(self, user: str, account_id: str | None, period_id: str | None) -> dict[str, Any]:
         if account_id:
-            self.sync(user, [self._account(user, account_id).id])
+            self.sync(user, self._ids(user, account_id))
         else:
             self.sync(user)
         items = self._summaries(self._rows(user, account_id, period_id))
@@ -1747,8 +1767,8 @@ class Journal:
     def activity(self, user: str, limit: int = 20) -> list[dict[str, Any]]:
         acts: list[dict[str, Any]] = []
         for r in self.store.rows(
-            "SELECT id, symbol, closed_at FROM journal_entries WHERE user_id=? ORDER BY "
-            "closed_at DESC LIMIT ?",
+            f"SELECT id, symbol, closed_at FROM journal_entries WHERE user_id=? AND "
+            f"{links.PERSONAL} ORDER BY closed_at DESC LIMIT ?",
             (user, limit),
         ):
             acts.append(
@@ -1911,7 +1931,8 @@ class Journal:
         self.sync(user)
         items = self._summaries(
             self.store.rows(
-                "SELECT * FROM journal_entries WHERE user_id=? AND closed_at>=? AND closed_at<?",
+                "SELECT * FROM journal_entries WHERE user_id=? AND closed_at>=? AND closed_at<? "
+                f"AND {links.PERSONAL}",
                 (user, prev_start, end),
             )
         )
@@ -2136,7 +2157,7 @@ class Journal:
         """Your journal as JSON (everything), CSV (one row per trade) or Markdown (reviews and
         days). Brokerage facts and your own words are in separate fields. Images are listed by
         id only: they are downloaded through the signed-in API, never a public link."""
-        self.sync(user, [self._account(user, account_id).id] if account_id else None)
+        self.sync(user, self._ids(user, account_id))
         rows = self._rows(user, account_id, period_id)
         items = self._summaries(rows)
         reviews = {r["id"]: _j(r["review"]) or {} for r in rows}

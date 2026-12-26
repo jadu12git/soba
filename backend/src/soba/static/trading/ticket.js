@@ -99,7 +99,16 @@ export function createTicket(wrap, ctx) {
     layout();
     ctx.onChange?.();
     clearTimeout(timer);
-    timer = setTimeout(preview, 250);
+    timer = setTimeout(() => { timer = 0; preview(); }, 250);
+  }
+  /**
+   * The account or prices moved: check this order again. On a fast market (300x) these updates
+   * come many times a second, so they never push back a check that is already waiting (or the
+   * estimate would never appear), and ask at most about once a second.
+   */
+  function recheck() {
+    ctx.onChange?.();
+    if (!timer) timer = setTimeout(() => { timer = 0; preview(); }, lastPreview ? 1000 : 250);
   }
 
   async function preview() {
@@ -107,7 +116,7 @@ export function createTicket(wrap, ctx) {
     const aid = ctx.accountId();
     const seq = ++previewSeq;
     const est = $(".est");
-    if (!aid) { est.textContent = "Connecting your practice account…"; return; }
+    if (!aid) { est.textContent = "Connecting your account…"; return; }
     try {
       const p = await ctx.client.preview(aid, body());
       if (seq !== previewSeq) return;   // an older answer arriving late
@@ -125,7 +134,7 @@ export function createTicket(wrap, ctx) {
   function renderPreview(p) {
     const est = $(".est");
     if (!p.valid) {
-      est.innerHTML = `<p class="bad"><b>Can't place this order:</b> ${esc(p.message)}</p>`;
+      est.innerHTML = `<p class="bad"><b>${p.rule_id ? "A challenge rule refuses this order:" : "Can't place this order:"}</b> ${esc(p.message)}</p>`;
       updateButton();
       return;
     }
@@ -147,6 +156,7 @@ export function createTicket(wrap, ctx) {
         ${row("Equity at risk", p.risk_pct_of_equity ? `${p.risk_pct_of_equity}%` : undefined)}
         ${row("Free margin after", fmtMoney(p.free_margin_after))}
       </dl>
+      ${ctx.challengeReview?.(p) ?? ""}
       ${ctx.learning() ? preTradeHtml(preTradeChecks(p)) : p.warnings?.length ? `<ul class="warn">${p.warnings.map((w) => `<li>${esc(w.message)}</li>`).join("")}</ul>` : ""}`;
     if (f.sizing.value !== "qty") $(".go").dataset.qty = p.quantity;
     updateButton();
@@ -216,7 +226,7 @@ export function createTicket(wrap, ctx) {
     // A new ticket starts clean: an old stop or target from an earlier order (maybe at another
     // price, or for the other side) would be misleading.
     if (fresh) for (const k of ["stop_loss", "take_profit"]) if (pre[k] === undefined) f[k].value = "";
-    $(".sym").textContent = `${ctx.symbol()} · simulated`;
+    $(".sym").textContent = `${ctx.symbol()} · ${ctx.accountLabel?.() ?? "simulated"}`;
     $(".unit").textContent = inst?.quantity_unit ? `(${inst.quantity_unit}s, step ${inst.quantity_step})` : "";
     if (pre.side) setSide(pre.side);
     source = pre.source ?? "ticket";
@@ -321,7 +331,7 @@ export function createTicket(wrap, ctx) {
     el, open, close,
     get open_() { return !el.hidden; },
     setQuote(q) { if (!q) return; $(".bid").textContent = q.bid; $(".ask").textContent = q.ask; $(".spr").textContent = q.spread; },
-    refresh() { if (!el.hidden) schedule(); },
+    refresh() { if (!el.hidden) recheck(); },
     /** The order being prepared, for the chart's draft lines (null when the ticket is closed). */
     draft() {
       if (el.hidden) return null;

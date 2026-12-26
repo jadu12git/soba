@@ -131,6 +131,67 @@ class MarketView(Protocol):
     def paused(self) -> bool: ...
 
 
+@dataclass(frozen=True, slots=True)
+class OrderReview:
+    """What a guard needs to judge an order the broker itself would accept."""
+
+    order_id: str | None  # None in a preview
+    symbol: str
+    side: Side
+    type: OrderType
+    quantity: Decimal
+    increasing: Decimal  # the part that adds exposure (0 = the order only reduces risk)
+    reference: Decimal  # expected fill price
+    stop_ticks: int | None
+    target_ticks: int | None
+    trailing: bool
+    planned_loss: Decimal | None  # estimated loss at the stop, costs included
+    planned_reward: Decimal | None
+    margin: Decimal
+    replacing: Order | None  # the working order this request would modify
+    metrics: dict[str, Any]
+    sim: int
+    dry_run: bool
+
+
+class AccountGuard(Protocol):
+    """Extra, server-side account rules (trading challenges) plugged into the broker's own
+    pipeline. All methods run under the broker's lock; the ones that write run inside the same
+    transaction as the brokerage change, so the two can never disagree."""
+
+    touched: bool  # set by the broker when the account changed since the last ``persist``
+
+    def review_order(self, st: AccountState, review: OrderReview) -> dict[str, Any]: ...
+
+    def review_protection(
+        self, st: AccountState, pos: Position, old_stop: int | None, new_stop: int | None
+    ) -> None: ...
+
+    def on_rejected(self, st: AccountState, rejection: Rejection, order: Order | None) -> None: ...
+
+    def before_time(self, st: AccountState, t: int) -> None: ...
+
+    def after_time(self, st: AccountState, t: int, symbols: list[str]) -> None: ...
+
+    def finished(self) -> bool: ...
+
+    def persist(self, st: AccountState) -> None: ...
+
+    def reload(self) -> None: ...
+
+    def on_event(
+        self,
+        st: AccountState,
+        type_: str,
+        data: dict[str, Any],
+        sim_t: int,
+        order_id: str | None,
+        position_id: str | None,
+    ) -> None: ...
+
+    def view(self, st: AccountState) -> dict[str, Any]: ...
+
+
 class Publisher(Protocol):
     def publish_latest(self, topic: Hashable, item: Any) -> None: ...
 
@@ -178,10 +239,11 @@ def _hash(obj: object) -> str:
 
 
 class Rejection(Exception):
-    def __init__(self, code: RejectCode, message: str) -> None:
+    def __init__(self, code: RejectCode, message: str, rule_id: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.rule_id = rule_id  # the challenge rule that refused the order, if one did
 
 
 class Broker:
@@ -208,6 +270,8 @@ class Broker:
         # Called after every committed operation with the events it created (the journal uses
         # this). A listener can never undo or block a brokerage operation: errors are logged.
         self._listeners: list[Callable[[str, list[dict[str, Any]]], None]] = []
+        # Extra account rules per market (one private market per challenge phase).
+        self.guards: dict[str, AccountGuard] = {}
         self._last_mark_save = 0
         # Simulated depth of the latest quote per (market, symbol), as it is used up by fills.
         self._depth: dict[tuple[str, str], tuple[int, dict[bool, list[list[Any]]]]] = {}
@@ -327,11 +391,20 @@ class Broker:
             try:
                 with self.store.tx():
                     yield
+                    guard = self._guard(st)
+                    if st is not None and guard is not None and guard.touched:
+                        guard.persist(st)
             except BaseException:
                 del self._outbox[mark:]
                 if st is not None:
                     self._load_account(self.store_account(st.account.id))
+                    guard = self._guard(st)
+                    if guard is not None:
+                        guard.reload()
                 raise
+
+    def _guard(self, st: AccountState | None) -> AccountGuard | None:
+        return self.guards.get(st.account.market_id) if st is not None and self.guards else None
 
     # ======================================================== attachable markets
     def attach_market(self, market: MarketView) -> None:
@@ -349,6 +422,7 @@ class Broker:
             self.save_marks()
             self.markets.pop(market_id, None)
             self.instruments.pop(market_id, None)
+            self.guards.pop(market_id, None)
             self.quotes.reset(market_id)
             self._depth = {k: v for k, v in self._depth.items() if k[0] != market_id}
 
@@ -408,6 +482,10 @@ class Broker:
             "data": data,
         }
         self._outbox.append((st.account.id, AccountEvent(st.account.id, ev), True))
+        guard = self._guard(st)
+        if guard is not None:
+            guard.touched = True
+            guard.on_event(st, type_, data, sim_t, order_id, position_id)
 
     def _publish_summary(self, st: AccountState) -> None:
         if self.hub is not None:
@@ -613,8 +691,12 @@ class Broker:
         if type_ is not AccountType.PRACTICE:
             raise invalid(
                 "unsupported_account_type",
-                "Only practice accounts can be created so far (competitive and challenge "
-                "accounts need the competition system)",
+                "Only practice accounts can be created here (a challenge creates its own account)",
+            )
+        if market.kind == "challenge":
+            raise invalid(
+                "challenge_market",
+                "This market belongs to a challenge; it only serves the challenge's own account",
             )
         self._check_balance_leverage(initial_balance, leverage)
         now = self.wall()
@@ -640,6 +722,74 @@ class Broker:
             self.accounts[acc.id] = st
             self._flush()
         return self.snapshot_state(st)
+
+    def create_managed_account(
+        self,
+        user_id: str,
+        market_id: str,
+        name: str,
+        initial_balance: Decimal,
+        leverage: int,
+        type_: AccountType,
+        sim: int,
+    ) -> AccountState:
+        """An account another part of the server owns (a challenge phase). It joins the
+        caller's transaction; the caller calls ``_flush`` through :meth:`flush_events` once that
+        transaction is over, or :meth:`forget_account` when it failed."""
+        self._market(market_id)
+        self._check_balance_leverage(initial_balance, leverage)
+        acc = Account(
+            id=_new_id("acc"),
+            user_id=user_id,
+            name=name[:60],
+            type=type_,
+            currency=ACCOUNT_CURRENCY,
+            market_id=market_id,
+            leverage=leverage,
+            initial_balance=money.pnl(initial_balance),
+            status=AccountStatus.ACTIVE,
+            period_id=_new_id("per"),
+            period_number=1,
+            created_at=self.wall(),
+        )
+        st = AccountState(account=acc, balance=money.ZERO)
+        with self.lock, self.store.tx():
+            self.store.save_account(acc)
+            self._open_period(st, sim)
+            self.accounts[acc.id] = st
+        return st
+
+    def forget_account(self, account_id: str) -> None:
+        """Drop an account from memory after the transaction that created it was rolled back."""
+        with self.lock:
+            st = self.accounts.pop(account_id, None)
+            if st is not None:
+                self._unindex(st)
+            self._outbox = [x for x in self._outbox if x[0] != account_id]
+
+    def flush_events(self) -> None:
+        with self.lock:
+            self._flush()
+
+    def close_account(self, st: AccountState, exit_reason: ExitReason, why: str, sim: int) -> None:
+        """Cancel every order, close every position at the current executable price, and close
+        the account for good. Runs inside the caller's ``_atomic``."""
+        self.flatten(st, exit_reason, why, sim)
+        self._set_status(st, AccountStatus.CLOSED, sim, why)
+        self.store.end_period(st.account.period_id, self.wall(), sim, why[:60], st.balance)
+
+    def flatten(self, st: AccountState, exit_reason: ExitReason, why: str, sim: int) -> None:
+        """Cancel entry orders, then close all positions at each instrument's current quote."""
+        for o in list(st.orders.values()):
+            if o.role in (OrderRole.ENTRY, OrderRole.CLOSE):
+                self._cancel(st, o, why, sim)
+        for p in sorted(st.positions.values(), key=lambda p: (p.opened_sim, p.symbol)):
+            q = self._quote(st, p.symbol)
+            if q is None:
+                raise conflict("no_quote", f"No price for {p.symbol} yet; try again")
+            self._close_now(st, p, p.quantity, q, exit_reason, "challenge")
+        for o in list(st.orders.values()):
+            self._cancel(st, o, why, sim)
 
     @staticmethod
     def _check_balance_leverage(balance: Decimal, leverage: int) -> None:
@@ -729,7 +879,11 @@ class Broker:
             "cooldown_until_sim": a.cooldown_until_sim,
             "event_seq": st.event_seq,
             "simulated": True,
-        }
+        } | self._guard_view(st)
+
+    def _guard_view(self, st: AccountState) -> dict[str, Any]:
+        guard = self._guard(st)
+        return {} if guard is None else {"challenge": guard.view(st)}
 
     def snapshot(self, user_id: str, account_id: str) -> dict[str, Any]:
         with self.lock:
@@ -789,6 +943,11 @@ class Broker:
     ) -> dict[str, Any]:
         with self.lock:
             st = self._owned(user_id, account_id)
+            if st.account.type is AccountType.CHALLENGE:
+                raise conflict(
+                    "challenge_rules_locked",
+                    "A challenge account follows its challenge's rules; they can't be changed",
+                )
             if st.account.type is not AccountType.PRACTICE and not settings.enforce:
                 raise invalid("risk_enforced", "Only practice accounts can use warning-only rules")
             with self._atomic(st):
@@ -815,7 +974,11 @@ class Broker:
         with self.lock:
             st = self._owned(user_id, account_id)
             if st.account.type is not AccountType.PRACTICE:
-                raise conflict("reset_not_allowed", "Only practice accounts can be reset")
+                raise conflict(
+                    "reset_not_allowed",
+                    "Only practice accounts can be reset. To try a challenge again, start a new "
+                    "attempt",
+                )
             new_balance = initial_balance or st.account.initial_balance
             new_leverage = leverage or st.account.leverage
             self._check_balance_leverage(new_balance, new_leverage)
@@ -862,7 +1025,12 @@ class Broker:
             try:
                 order, est = self._build_and_validate(st, req, dry_run=True)
             except Rejection as r:
-                return {"valid": False, "reject_code": r.code.value, "message": r.message}
+                out: dict[str, Any] = {
+                    "valid": False,
+                    "reject_code": r.code.value,
+                    "message": r.message,
+                }
+                return out | ({"rule_id": r.rule_id} if r.rule_id else {})
             return {"valid": True, "order": order_json(order, self._inst(st, order.symbol))} | est
 
     def submit(
@@ -898,6 +1066,9 @@ class Broker:
                 except Rejection as r:
                     order.reject_code, order.reject_message = r.code.value, r.message
                     self._transition(st, order, OrderStatus.REJECTED, sim, reason=r.message)
+                    guard = self._guard(st)
+                    if guard is not None:
+                        guard.on_rejected(st, r, order)
                     est = {}
                 else:
                     self._transition(st, order, OrderStatus.ACCEPTED, sim)
@@ -1193,6 +1364,32 @@ class Broker:
             if blocking:
                 raise Rejection(RejectCode.RISK_LIMIT, blocking[0])
 
+        guard = self._guard(st)
+        if guard is not None:
+            est["challenge"] = guard.review_order(
+                st,
+                OrderReview(
+                    order_id=order.id if order is not None and not dry_run else None,
+                    symbol=req.symbol,
+                    side=side,
+                    type=otype,
+                    quantity=qty,
+                    increasing=inc,
+                    reference=ref_price,
+                    stop_ticks=sl,
+                    target_ticks=tp,
+                    trailing=trailing is not None,
+                    planned_loss=loss,
+                    planned_reward=reward,
+                    margin=margin_needed,
+                    replacing=replacing,
+                    metrics=base,
+                    sim=sim,
+                    dry_run=dry_run,
+                ),
+            )
+            est["warnings"] += est["challenge"].get("warnings", [])
+
         target = order or Order(
             id="preview",
             account_id=acc.id,
@@ -1395,6 +1592,7 @@ class Broker:
             try:
                 self._build_and_validate(st, new, dry_run=True, order=scratch, replacing=o)
             except Rejection as r:
+                self._note_rejection(st, r)
                 raise invalid(r.code.value, r.message) from None
             sim = self._sim_now(st)
             with self._atomic(st):
@@ -1421,6 +1619,14 @@ class Broker:
                 self._publish_summary(st)
             self._flush()
             return order_json(o, inst)
+
+    def _note_rejection(self, st: AccountState, r: Rejection) -> None:
+        """Let the guard record a refused change (new orders are recorded with the order)."""
+        guard = self._guard(st)
+        if guard is not None and r.rule_id is not None:
+            with self._atomic(st):
+                guard.on_rejected(st, r, None)
+            self._flush()
 
     def _order_gone(self, st: AccountState, order_id: str) -> BrokerError:
         for o in self.store.orders(st.account.id, limit=100_000):
@@ -1534,7 +1740,11 @@ class Broker:
                 if sl is None:
                     trailing = None
                 self._check_protection(inst, pos, mark, sl, tp)
+                guard = self._guard(st)
+                if guard is not None:
+                    guard.review_protection(st, pos, sl_cur.stop_ticks if sl_cur else None, sl)
             except Rejection as r:
+                self._note_rejection(st, r)
                 raise invalid(r.code.value, r.message) from None
             sim = self._sim_now(st)
             with self._atomic(st):
@@ -1795,6 +2005,65 @@ class Broker:
                 st = self.accounts.get(aid)
                 if st is not None:
                     self._publish_summary(st)
+            if wall - self._last_mark_save >= MARK_SAVE_WALL_MS:
+                self.save_marks()
+            self._flush()
+
+    def on_tick_batch(self, market_id: str, batches: dict[str, list[Tick]]) -> None:
+        """New ticks of ALL instruments of a guarded market (a challenge), as one transaction.
+
+        Ticks are processed in simulated-time order across instruments (ties in the market's
+        instrument order), so an account holding several instruments is always valued with the
+        prices that belonged to the same moment. For each simulated time ``t``:
+
+        1. the guard's time events (session boundary, expiry), on the prices before ``t``;
+        2. per instrument: the new quote, then stops, take profits, closes, entries, margin;
+        3. the guard's continuous rules, then its objectives.
+        """
+        if market_id not in self.markets:
+            return
+        with self.lock:
+            guard = self.guards.get(market_id)
+            st = next((a for a in self.accounts.values() if a.account.market_id == market_id), None)
+            if guard is None or st is None:
+                for symbol, ticks in batches.items():
+                    self.on_ticks(market_id, symbol, ticks)
+                return
+            aid = st.account.id
+            wall = self.wall()
+            order = {s: i for i, s in enumerate(self.markets[market_id].specs)}
+            merged = sorted(
+                ((k.t, order[s], s, k) for s, ks in batches.items() for k in ks),
+                key=lambda x: (x[0], x[1], x[3].seq),
+            )
+            if not merged:
+                return
+            before = {sym: self.quotes.get(market_id, sym) for sym in batches}
+            try:
+                with self._atomic(st):
+                    i, n = 0, len(merged)
+                    while i < n and not guard.finished():
+                        t = merged[i][0]
+                        guard.before_time(self.accounts[aid], t)
+                        symbols = []
+                        while i < n and merged[i][0] == t:
+                            _, _, symbol, tick = merged[i]
+                            i += 1
+                            q = Quote.from_tick(market_id, symbol, tick, wall)
+                            if not self.quotes.update(q):
+                                self.stats["duplicate_ticks"] += 1
+                                continue
+                            self.stats["ticks"] += 1
+                            self._process_quote(q)
+                            symbols.append(symbol)
+                        if not guard.finished():
+                            guard.after_time(self.accounts[aid], t, symbols)
+                    guard.touched = True  # the simulated time moved: save it with the state
+            except BaseException:
+                # Nothing was saved, so the caller may offer the same ticks again.
+                self.quotes.restore(market_id, before)
+                raise
+            self._publish_summary(self.accounts[aid])
             if wall - self._last_mark_save >= MARK_SAVE_WALL_MS:
                 self.save_marks()
             self._flush()

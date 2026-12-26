@@ -26,11 +26,14 @@ export function defaultFilters(prefs = {}) {
   return { period: "current", preset: prefs.default_preset ?? "all", basis: prefs.basis ?? "practice" };
 }
 
+/** "challenges", "challenge:<id>" or "attempt:<id>": challenge accounts, kept apart from practice. */
+export const isChallengeScope = (s) => s === "challenges" || /^(challenge|attempt):/.test(s ?? "");
+
 /** Filter object -> query params (drops empty values; arrays become comma lists). */
 export function toQuery(f, accountId) {
   const out = {};
   for (const k of FILTER_KEYS) {
-    let v = k === "account_id" ? (f.scope === "everything" ? null : accountId) : f[k];
+    let v = k === "account_id" ? (f.scope === "everything" ? null : isChallengeScope(f.scope) ? f.scope : accountId) : f[k];
     if (Array.isArray(v)) v = v.filter(Boolean).join(",");
     if (v !== null && v !== undefined && v !== "") out[k] = v;
   }

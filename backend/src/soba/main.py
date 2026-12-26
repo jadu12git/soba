@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +23,7 @@ from soba.analytics.service import Analytics
 from soba.api import academy as academy_api
 from soba.api import analytics as analytics_api
 from soba.api import broker as broker_api
+from soba.api import challenges as challenges_api
 from soba.api import journal as journal_api
 from soba.api import markets, problems
 from soba.api import watchlists as watchlists_api
@@ -28,6 +31,8 @@ from soba.broker.auth import Identity, RateLimiter
 from soba.broker.market_adapter import RuntimeMarket
 from soba.broker.service import Broker
 from soba.broker.store import Store
+from soba.challenges.repo import AttemptRow
+from soba.challenges.service import Challenges
 from soba.config import Settings
 from soba.journal.service import Journal
 from soba.market.candles import Timeframe
@@ -107,6 +112,9 @@ def create_app(
     broker = Broker(store, [RuntimeMarket(rt) for rt in registry], hub, wall)
     for rt in registry:
         rt.add_tick_listener(broker.on_ticks)
+    # Challenges first: it makes the markets of earlier attempts known to the broker again, which
+    # the journal and the analytics need to read those attempts' trades.
+    challenges = Challenges(broker, registry, hub, settings.master_secret, wall)
     # The journal listens to the broker (after each commit) and writes only journal tables.
     journal = Journal(store, broker, registry, wall)
     broker.add_listener(journal.on_broker_events)
@@ -117,6 +125,7 @@ def create_app(
     broker.add_listener(analytics.recorder.on_broker_events)
     for rt in registry:
         rt.add_tick_listener(analytics.recorder.on_ticks)
+    challenges.tick_listeners.append(analytics.recorder.on_ticks)
     analytics.recorder.compact()
     # The Academy reads its versioned content once at start (an invalid curriculum stops the
     # server, like a failed migration). Labs trade on a separate lab broker and database.
@@ -124,12 +133,22 @@ def create_app(
     academy = Academy(store, Catalog.load(), labs, settings.master_secret, wall)
     academy.expire_labs()
 
+    def after_challenge(a: AttemptRow, _report: dict[str, Any]) -> None:
+        academy.sync_challenges(a.user_id)
+
+    challenges.on_ended.append(after_challenge)
+    challenges.finish_pending()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.autostart:
             for rt in registry:
                 rt.start(settings.engine_interval_ms / 1000.0)
+        runner = asyncio.create_task(challenges.run_forever(), name="challenges")
         yield
+        runner.cancel()
+        await asyncio.gather(runner, return_exceptions=True)
+        await challenges.shutdown()
         for rt in registry:
             await rt.stop()
         broker.save_marks()
@@ -148,6 +167,9 @@ def create_app(
     app.state.journal = journal
     app.state.analytics = analytics
     app.state.academy = academy
+    app.state.challenges = challenges
+    app.state.challenge_locks = {}
+    app.state.challenge_builds = asyncio.Semaphore(2)  # markets built at once; the rest wait
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
@@ -164,6 +186,7 @@ def create_app(
     app.include_router(journal_api.router)
     app.include_router(analytics_api.router)
     app.include_router(academy_api.router)
+    app.include_router(challenges_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

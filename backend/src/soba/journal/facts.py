@@ -34,7 +34,16 @@ from soba.broker.instruments import BrokerInstrument
 from soba.broker.models import Execution, Order, OrderRole, Position, Trade
 from soba.broker.views import execution_json, trade_json
 
-SYSTEM_EXITS = frozenset({"liquidation", "account_reset", "market_reset"})
+SYSTEM_EXITS = frozenset(
+    {
+        "liquidation",
+        "account_reset",
+        "market_reset",
+        "challenge_breach",
+        "challenge_rule",
+        "challenge_end",
+    }
+)
 PROTECTIVE_EXITS = frozenset({"stop_loss", "take_profit", "trailing_stop"})
 TWO = Decimal("0.01")
 
@@ -170,6 +179,8 @@ def protection_history(rec: TradeRecords, inst: BrokerInstrument) -> list[dict[s
         elif ev["type"] == "order" and d.get("to") == "cancelled":
             reason = d.get("reason") or ""
             if reason in ("position_closed", "oco_sibling_filled", "account_reset", "market_reset"):
+                continue
+            if reason.startswith("challenge"):  # the system's doing, not the learner's
                 continue
             out.append(
                 {

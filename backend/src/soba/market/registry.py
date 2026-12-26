@@ -16,6 +16,9 @@ class MarketRegistry:
             raise ValueError(f"market {runtime.market_id} already registered")
         self._markets[runtime.market_id] = runtime
 
+    def remove(self, market_id: str) -> None:
+        self._markets.pop(market_id, None)
+
     def get(self, market_id: str) -> MarketRuntime | None:
         return self._markets.get(market_id)
 

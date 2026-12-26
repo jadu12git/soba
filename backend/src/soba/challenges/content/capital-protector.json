@@ -1,0 +1,144 @@
+{
+  "id": "capital-protector",
+  "version": 1,
+  "name": "Capital Protector",
+  "summary": "Trade for three sessions without letting the account fall far.",
+  "description": "Protecting capital comes before making it. Take a few trades of your own over three simulated sessions, each with a stop loss and a small planned risk, and keep the whole account above its floor. There is no profit target: finishing with a small loss inside the rules still passes.",
+  "category": "risk",
+  "difficulty": "beginner",
+  "learning_objectives": [
+    "Keep an account above a fixed drawdown floor",
+    "Plan a small risk on every trade before opening it",
+    "Use a stop loss on every trade"
+  ],
+  "skills": [
+    "risk",
+    "execution"
+  ],
+  "prerequisites": [
+    "planned-risk",
+    "stop-loss-take-profit",
+    "account-risk-limits"
+  ],
+  "labs": [
+    "risk-lab"
+  ],
+  "est_minutes": 40,
+  "account": {
+    "balance": "10000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "EURUSD",
+      "SPX500"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300,
+      600
+    ],
+    "default_speed": 120,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Three protected sessions",
+      "max_days": 8,
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "4"
+          }
+        },
+        {
+          "id": "daily",
+          "type": "daily_loss",
+          "limit": {
+            "unit": "pct",
+            "value": "2"
+          },
+          "reference": "session_equity"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "exposure",
+          "type": "max_exposure",
+          "limit": {
+            "unit": "pct",
+            "value": "1000"
+          }
+        },
+        {
+          "id": "positions",
+          "type": "max_positions",
+          "max": 2
+        }
+      ],
+      "objectives": [
+        {
+          "id": "sessions",
+          "type": "sessions_completed",
+          "min": 3
+        },
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 3,
+          "protected": true
+        },
+        {
+          "id": "reviews",
+          "type": "session_reviews",
+          "min": 2
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "risk_management",
+        "weight": 40,
+        "min_evidence": 3
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 30,
+        "min_evidence": 3
+      },
+      {
+        "id": "objectives",
+        "weight": 10
+      },
+      {
+        "id": "review",
+        "weight": 20,
+        "min_evidence": 1
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 80
+  }
+}

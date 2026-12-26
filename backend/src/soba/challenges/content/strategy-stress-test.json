@@ -1,0 +1,329 @@
+{
+  "id": "strategy-stress-test",
+  "version": 1,
+  "name": "Strategy Stress Test",
+  "summary": "Run one written strategy through four unseen markets.",
+  "description": "A strategy that worked once may only have met a market that suited it. Trade the same written breakout strategy by hand through four independent markets whose character stays hidden until each one is over. A failed scenario doesn't end the test: three of the four must be completed within the rules. This checks how you execute a documented strategy. SOBA has no automated strategy tester yet, so nothing is traded for you.",
+  "category": "strategy",
+  "difficulty": "advanced",
+  "learning_objectives": [
+    "Execute one documented strategy without changing it",
+    "See how results differ between independent markets",
+    "Judge a strategy on rules and spread of results, not on one profit"
+  ],
+  "skills": [
+    "strategy",
+    "statistics",
+    "decisions"
+  ],
+  "prerequisites": [
+    "expectancy",
+    "win-rate",
+    "trading-discipline"
+  ],
+  "labs": [
+    "performance-lab",
+    "discipline-lab"
+  ],
+  "est_minutes": 150,
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "SPX500"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300,
+      600
+    ],
+    "default_speed": 300,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "plan": {
+    "summary": "A 15-minute breakout strategy, traded the same way in every scenario.",
+    "entry": "Buy after a 15m candle closes above the highest high of the 20 candles before it. Sell after a close below their lowest low. The signal lasts until the next 15m candle closes.",
+    "exit": "Stop loss at the middle of the 20-candle range or closer. Take profit at 1.5 times the planned risk or more.",
+    "invalidation": "The breakout failed if price reaches the stop. Don't enter the same breakout again.",
+    "sizing": "Plan to lose at most 1% of equity per trade, costs included.",
+    "avoid": "No entry without a new 15m close beyond the range, even if price touched it.",
+    "condition": {
+      "kind": "breakout",
+      "timeframe": "15m",
+      "lookback": 20
+    }
+  },
+  "phases": [
+    {
+      "id": "s1",
+      "name": "Scenario A",
+      "max_days": 4,
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "trending",
+        "hidden": true
+      },
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "4"
+          },
+          "consequence": "fail_phase"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "types",
+          "type": "allowed_order_types",
+          "types": [
+            "market",
+            "limit"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 3,
+          "protected": true
+        },
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "75",
+          "min_entries": 3
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "name": "Scenario B",
+      "max_days": 4,
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "ranging",
+        "hidden": true
+      },
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "4"
+          },
+          "consequence": "fail_phase"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "types",
+          "type": "allowed_order_types",
+          "types": [
+            "market",
+            "limit"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 3,
+          "protected": true
+        },
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "75",
+          "min_entries": 3
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "name": "Scenario C",
+      "max_days": 4,
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "news_shocks",
+        "hidden": true
+      },
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "4"
+          },
+          "consequence": "fail_phase"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "types",
+          "type": "allowed_order_types",
+          "types": [
+            "market",
+            "limit"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 3,
+          "protected": true
+        },
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "75",
+          "min_entries": 3
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "name": "Scenario D",
+      "max_days": 4,
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "changing_volatility",
+        "hidden": true
+      },
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "4"
+          },
+          "consequence": "fail_phase"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          }
+        },
+        {
+          "id": "types",
+          "type": "allowed_order_types",
+          "types": [
+            "market",
+            "limit"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 3,
+          "protected": true
+        },
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "75",
+          "min_entries": 3
+        },
+        {
+          "id": "reflection",
+          "type": "final_reflection",
+          "prompts": [
+            "Which rule or part of the plan was hardest to follow, and what happened?",
+            "What will you do the same way next time, and what will you change?"
+          ]
+        }
+      ]
+    }
+  ],
+  "phases_required": 3,
+  "scoring": {
+    "criteria": [
+      {
+        "id": "plan_adherence",
+        "weight": 40,
+        "min_evidence": 6
+      },
+      {
+        "id": "robustness",
+        "weight": 25,
+        "min_evidence": 3
+      },
+      {
+        "id": "risk_management",
+        "weight": 20,
+        "min_evidence": 6
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 15,
+        "min_evidence": 3
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 220
+  }
+}

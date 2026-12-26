@@ -100,6 +100,21 @@ XP_RULES: dict[str, tuple[int, str]] = {
         "Correct answer to a question that was due for review (once per item per day, up to 10 a "
         "day)",
     ),
+    "challenge": (
+        0,
+        "Passed an official challenge (once per challenge; the amount is on its card)",
+    ),
+    "challenge_skill": (
+        10,
+        "Showed a skill in an official challenge: a criterion scored 80 or more with enough "
+        "evidence, whether or not the challenge was passed (once per criterion and challenge)",
+    ),
+    "challenge_review": (20, "Reviewed an official challenge you finished (once per challenge)"),
+    "challenge_improvement": (
+        25,
+        "Raised your educational score by 10 points or more in a later attempt with the same rules "
+        "(once per challenge)",
+    ),
 }
 MAX_VARIANT_REWARDS = 3
 MAX_REVIEW_REWARDS_PER_DAY = 10
