@@ -506,7 +506,7 @@ const CSS = `
 .trd-quick .oc{white-space:nowrap;display:flex;align-items:center;gap:4px;color:#8b93a1;font-size:11px;padding:0 4px;cursor:pointer}
 .trd-quick.busy .q{opacity:.6;pointer-events:none}
 .trd-ticket{position:absolute;top:8px;left:8px;bottom:8px;z-index:8;width:300px;overflow:auto;background:#171a21;border:1px solid #2e3442;border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13px}
-.trd-ticket header{display:flex;justify-content:space-between;align-items:center}
+.trd-ticket header{display:flex;flex-wrap:nowrap;padding:0 0 6px;justify-content:space-between;align-items:center}
 .trd-ticket h2{font-size:15px;margin:0}.trd-ticket h2 small{color:#8b93a1;font-weight:400}
 .trd-ticket .x{background:none;border:0;font-size:20px;color:#8b93a1;cursor:pointer}
 .trd-ticket .quote{display:flex;justify-content:space-between;margin:8px 0;font-variant-numeric:tabular-nums;text-align:center}

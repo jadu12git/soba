@@ -146,7 +146,7 @@ export function createPanel(host, ctx) {
     const st = ctx.state();
     const a = st.account;
     $(".acct").innerHTML = a
-      ? `<b>${esc(a.name)}</b> <span class="tag">${a.type === "challenge" ? "challenge" : "practice"} · virtual money</span> Balance <b>${money(a.balance)}</b> Equity <b>${money(a.equity)}</b> P&amp;L ${signed(a.unrealized_pnl)}${a.status !== "active" ? ` <span class="tag warn">${esc(a.status.replace("_", " "))}</span>` : ""}`
+      ? `<b>${esc(a.name)}</b> <span class="tag">${a.type === "challenge" ? "challenge" : a.type === "competitive" ? "competition" : "practice"} · virtual money</span> Balance <b>${money(a.balance)}</b> Equity <b>${money(a.equity)}</b> P&amp;L ${signed(a.unrealized_pnl)}${a.status !== "active" ? ` <span class="tag warn">${esc(a.status.replace("_", " "))}</span>` : ""}`
       : "Connecting your account…";
     const counts = { positions: st.positions.length, orders: st.orders.length };
     for (const b of el.querySelectorAll("[data-tab]")) {
@@ -216,7 +216,7 @@ export function createPanel(host, ctx) {
       ${r("Return", `${a.return_pct}%`, `from ${money(a.initial_balance)}`)}
       ${r("Account", `${esc(a.id)} · period ${a.period_number}`, esc(a.market))}
     </dl>
-    ${a.type === "challenge" ? '<p class="note">Virtual money on simulated prices. This account belongs to a challenge: its rules, balance and leverage are fixed, and it can\'t be reset.</p>' : `<p class="note">Practice rules: ${esc(riskRulesSummary(a.risk_settings ?? {}))}. <button type="button" data-rules>Practice rules…</button></p>
+    ${a.type === "challenge" || a.type === "competitive" ? `<p class="note">Virtual money on simulated prices. This account belongs to a ${a.type === "challenge" ? "challenge" : "competition"}: its rules, balance and leverage are fixed, and it can't be reset.</p>` : `<p class="note">Practice rules: ${esc(riskRulesSummary(a.risk_settings ?? {}))}. <button type="button" data-rules>Practice rules…</button></p>
     <p class="note">Virtual money on simulated prices. <button type="button" data-reset>Reset account…</button></p>`}`;
   }
   function bindAccount(body) {

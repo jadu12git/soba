@@ -10,9 +10,9 @@ export const statusHtml = (s) => { const x = statusOf(s); return `<span class="c
 const cap = (s) => String(s ?? "").replace(/^./, (c) => c.toUpperCase());
 export const CONSEQUENCE = { info: "Information", warn: "Warning", deduct: "Costs educational points", reject: "Order refused", restrict: "No new risk this session", lock_session: "Session locked", liquidate: "Position closed", fail_phase: "Phase fails", fail: "Challenge fails" };
 
-export function ruleHtml(r, { open = false } = {}) {
+export function ruleHtml(r, { open = false, words = CONSEQUENCE } = {}) {
   return `<article class="ch-rule ${esc(r.severity)}" data-rule="${esc(r.id)}">
-    <h4>${esc(r.title)} <span class="ch-tag">${esc(CONSEQUENCE[r.consequence] ?? r.consequence)}</span></h4>
+    <h4>${esc(r.title)} <span class="ch-tag">${esc(words[r.consequence] ?? r.consequence)}</span></h4>
     <p>${esc(r.what)}</p><p class="cons">${esc(r.consequence_text)}</p>
     ${r.facts?.length ? `<dl class="ch-facts">${r.facts.map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join("")}</dl>` : ""}
     <details${open ? " open" : ""}><summary>How it's calculated, with an example</summary><p>${esc(r.how)}</p>${r.example ? `<p><b>Example.</b> ${esc(r.example)}</p>` : ""}</details>

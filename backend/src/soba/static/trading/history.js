@@ -15,7 +15,7 @@ const dash = (v, fn = esc) => (v === null || v === undefined || v === "" ? "–"
 const EXIT_NAMES = {
   manual: "Closed by you", stop_loss: "Stop loss", take_profit: "Take profit", trailing_stop: "Trailing stop",
   liquidation: "Margin close-out", market_reset: "Market restarted", account_reset: "Account reset", partial_close: "Partly closed by you", opposite_order: "Opposite order",
-  challenge_breach: "Closed by a challenge limit", challenge_rule: "Closed by a challenge rule", challenge_end: "Challenge ended",
+  challenge_breach: "Closed by a loss limit", challenge_rule: "Closed by a rule", challenge_end: "Challenge or competition ended",
 };
 
 /** The Performance tab. `stats` is the server's /stats answer. */

@@ -276,7 +276,7 @@ export function createMarketWatchPanel(root, ctx) {
     const posTip = pos.map((p) => `${p.direction} ${p.quantity} @ ${p.avg_entry_price}, unrealized ${p.unrealized_pnl} (from the broker)`).join("\n");
     const ordTip = ords.map((o) => `${o.side} ${o.type} ${o.quantity}${o.limit_price ? ` @ ${o.limit_price}` : o.stop_price ? ` stop ${o.stop_price}` : ""}`).join("\n");
     const allowed = ctx.permitted?.(sym) ?? null;
-    return (allowed === null ? "" : allowed ? '<span class="badge chal" title="Allowed in this challenge" aria-label="allowed in this challenge">✓</span>' : '<span class="badge nochal" title="Not part of this challenge" aria-label="not part of this challenge">✕</span>') +
+    return (allowed === null ? "" : allowed ? '<span class="badge chal" title="Tradable with this account" aria-label="tradable with this account">✓</span>' : '<span class="badge nochal" title="Not tradable with this account" aria-label="not tradable with this account">✕</span>') +
       (a.positions ? `<span class="badge pos" title="${esc(`Open position${a.positions > 1 ? "s" : ""}:\n${posTip}`)}" aria-label="${a.positions} open position${a.positions > 1 ? "s" : ""}">P</span>` : "") +
       (a.orders ? `<span class="badge ord" title="${esc(`Pending order${a.orders > 1 ? "s" : ""}:\n${ordTip}`)}" aria-label="${a.orders} pending order${a.orders > 1 ? "s" : ""}">O</span>` : "");
   }

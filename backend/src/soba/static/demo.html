@@ -45,6 +45,7 @@
   <div id="ind-button"></div>
 </header>
 <div id="challenge-bar" hidden></div>
+<div id="competition-bar" hidden></div>
 <div class="workspace">
   <div id="draw-toolbar"></div>
   <div class="chart-wrap">
@@ -75,6 +76,7 @@ import { addJournal } from "/static/journal/index.js";
 import { addAnalytics } from "/static/analytics/index.js";
 import { addAcademy } from "/static/academy/index.js";
 import { addChallenges } from "/static/challenges/index.js";
+import { addCompetitions } from "/static/competitions/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -142,6 +144,7 @@ const drawings = addDrawings(chart, {
 let journal = null;   // created below, after Market Watch (its icon sits under Market Watch's)
 let analytics = null; // created below, after the journal (its icon sits under the Journal's)
 let challenges = null; // created below, after the Academy (its icon sits under the Academy's)
+let competitions = null; // created below, last (its icon sits under the challenges' trophy)
 const trading = addTrading(chart, LC, {
   wrap: document.querySelector(".chart-wrap"),
   chartEl: $("chart"),
@@ -155,14 +158,15 @@ const trading = addTrading(chart, LC, {
   // The trading journal (below) plugs in here.
   planTrade: (d) => journal?.planTrade(d) ?? null,
   beforeSubmit: (body) => journal?.beforeSubmit(body) ?? true,
-  onAccountEvent: (ev, accountId) => { journal?.onAccountEvent(ev); analytics?.onAccountEvent(ev); challenges?.onAccountEvent(ev, accountId); },
+  onAccountEvent: (ev, accountId) => { journal?.onAccountEvent(ev); analytics?.onAccountEvent(ev); challenges?.onAccountEvent(ev, accountId); competitions?.onAccountEvent(ev); },
   openReview: (t) => journal?.openReview(t),
   reviewedPositions: () => journal?.reviewedPositions() ?? {},
-  // Trading Challenges (below) adds its rules to the order ticket and words its own events.
-  onAccount: () => challenges?.onAccount(),
-  eventNotice: (ev) => challenges?.notice(ev) ?? null,
-  challengeReview: (preview) => challenges?.ticketReview(preview) ?? "",
-  accountLabel: () => challenges?.accountLabel() ?? null,
+  // Trading Challenges and Competitions (below) add their rules to the order ticket and word
+  // their own events. An account belongs to at most one of them.
+  onAccount: () => { challenges?.onAccount(); competitions?.onAccount(); },
+  eventNotice: (ev) => challenges?.notice(ev) ?? competitions?.notice(ev) ?? null,
+  challengeReview: (preview) => (competitions?.accounts.current() ? competitions : challenges)?.ticketReview(preview) ?? "",
+  accountLabel: () => challenges?.accountLabel() ?? competitions?.accountLabel() ?? null,
 });
 // Market Watch (the right-hand sidebar: watchlists, live prices, instrument search) lives in
 // static/marketwatch/. Its live prices come from ONE shared subscription on the same WebSocket,
@@ -179,7 +183,7 @@ const marketWatch = addMarketWatch({
   tradingState: () => trading.state,
   openTicket: (side) => trading.openTicket(side),
   showTrading: (tab) => trading.showTab(tab),
-  permitted: (sym) => challenges?.permitted(sym) ?? null,
+  permitted: (sym) => challenges?.permitted(sym) ?? competitions?.permitted(sym) ?? null,
   leverage: () => trading.state.account?.leverage ?? 30,
   learning: () => drawings.prefs.get().learning !== false,
   setLearning: (on) => drawings.prefs.set({ learning: on }),
@@ -189,8 +193,10 @@ const marketWatch = addMarketWatch({
 // The trading journal (static/journal/): the Journal icon right under Market Watch, the full
 // journal workspace, and "Plan this trade" in the order ticket. Trades are journaled by the
 // server from the broker's records when a position closes; the journal never trades.
+// Trades of challenges and competitions are kept apart from practice; these are the scopes that show them.
+const specialScopes = async () => (await Promise.all([challenges, competitions].map((x) => x.scopes().catch(() => [])))).flat();
 journal = addJournal({
-  challengeScopes: () => challenges.scopes(),
+  challengeScopes: specialScopes,
   sidebar: marketWatch.sidebar,
   client: trading.client,
   LC, chart,
@@ -205,7 +211,7 @@ journal = addJournal({
 // the full analytics workspace. Every number is computed on the server from the broker's and the
 // journal's records; analytics can't change a trade, an order or a balance.
 analytics = addAnalytics({
-  challengeScopes: () => challenges.scopes(),
+  challengeScopes: specialScopes,
   sidebar: marketWatch.sidebar,
   client: trading.client,
   accountId: () => trading.accountId,
@@ -237,10 +243,21 @@ challenges = addChallenges({
   connected: () => marketWatch.feed.connected,
   say: (text, level) => trading.say(text, level),
 });
+// Leaderboards & Competitions (static/competitions/): the podium icon under the challenges' trophy.
+// Everybody in a competition trades the same market with an account of their own; like a challenge,
+// it is shown by pointing the page at that market. Its live messages share the WebSocket below.
+competitions = addCompetitions({
+  sidebar: marketWatch.sidebar,
+  trading, academy, challenges, journal, analytics, send,
+  barHost: $("competition-bar"),
+  page: { getMarket: () => state.market, homeMarket: () => state.home, openMarket },
+  connected: () => marketWatch.feed.connected,
+  say: (text, level) => trading.say(text, level),
+});
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, state };
 
 async function getJSON(path) {
   let r;
@@ -336,6 +353,7 @@ function watchChartQuote() {
 
 function onMessage(ev) {
   const m = JSON.parse(ev.data);
+  if (competitions.onMessage(m)) return;   // standings and notifications, with their own checks
   if (trading.onMessage(m)) return;   // account updates have their own sequence checks
   if (marketWatch.onMessage(m)) return;   // Market Watch's shared price feed checks its own sequence
   if (m.id && m.seq !== undefined) {
@@ -375,7 +393,7 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
   // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; marketWatch.onWsOpen(); subscribe(); trading.onWsOpen(); };
+  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; marketWatch.onWsOpen(); subscribe(); trading.onWsOpen(); competitions.onWsOpen(); };
   ws.onmessage = onMessage;
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; marketWatch.onWsClose(); setTimeout(connect, 1500); };
 }
@@ -399,11 +417,14 @@ async function loadInstruments(id = state.market) {
 /**
  * Point the whole page (chart, Market Watch, order ticket, trading panel) at another market. The
  * chart object, indicators, timeframe and layout stay; only the subscriptions change. `info` names
- * a market that isn't in the public list: a challenge's own market.
+ * a market that isn't in the public list: a challenge's or a competition's own market.
  */
 async function openMarket(id, info = null) {
   if (info) state.markets[id] = { ...state.markets[id], id, ...info };
   else state.home = id;
+  // A reload comes back to one account: the last one opened, of whatever kind.
+  if (!info?.challenge) challenges.accounts.forget();
+  if (!info?.competition) competitions.accounts.forget();
   if (id === state.market) return;
   if (!(await loadInstruments(id))) return;
   state.picker?.set(id, state.markets[id]?.name);
@@ -459,7 +480,8 @@ async function init() {
     onChange: (id) => openMarket(id).catch((e) => { state.picker.set(state.market, state.markets[state.market]?.name); $("status").textContent = `Market not opened: ${e.message}`; }),
   });
   connect();
-  challenges.start();
+  await challenges.start();
+  competitions.start();
 }
 init().catch(e => { $("status").textContent = "Failed to load: " + e.message; });
 </script>

@@ -70,6 +70,8 @@ export function createAccounts({ page, api, trading, onChange, say, storage = gl
 
   return {
     refresh, put, enter, leave, current, phaseOf,
+    /** Another kind of account was opened: a reload must not come back to this challenge. */
+    forget() { waiting = false; remember(null); },
     get open() { return open; },
     get loaded() { return loaded; },
     live: (a) => liveOf(a, trading.state.account),

@@ -10,6 +10,7 @@ import {
   PRESETS, SECTIONS, CARDS, esc, fmtMoney, fmtR, fmtPct, fmtDuration, fmtPractice, fmtSim,
   signedHtml, changeText, valueText, toQuery, activeTradeFilters, scopeText, visibleCards,
   orderedSections, sampleBadge, defaultFilters, cap, timeTick,
+  isChallengeScope,
 } from "./model.js";
 import { lineChart, barList, histogram, scatter, heatmap } from "./charts.js";
 import { createDrill } from "./drill.js";
@@ -55,7 +56,7 @@ export function createAnalyticsWorkspace(ctx) {
   root.innerHTML = `
     <div class="jr-ws-top"><h1>Performance analytics</h1><span class="jr-pill sim">Simulated practice</span>
       <label class="jr-small jr-muted">Accounts <select class="scope" aria-label="Which account history">
-        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup></select></label>
+        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup><optgroup class="cps" label="Competitions" hidden></optgroup></select></label>
       <span class="grow"></span>
       <div class="an-period" role="group" aria-label="Dashboard layout"><button type="button" data-layout="beginner">Beginner</button><button type="button" data-layout="advanced">Advanced</button></div>
       <button type="button" class="jr-ibtn custom">Customize</button>
@@ -78,7 +79,7 @@ export function createAnalyticsWorkspace(ctx) {
   root.querySelector(".close").onclick = () => close();
   root.querySelector(".scope").onchange = (e) => {
     filters.scope = e.target.value;
-    filters.period = e.target.value === "all" || e.target.value.includes(":") || e.target.value === "challenges" ? "all" : "current";
+    filters.period = e.target.value === "all" || isChallengeScope(e.target.value) ? "all" : "current";
     show(section);
   };
   root.querySelectorAll("[data-layout]").forEach((b) => { b.onclick = () => savePrefs({ layout: b.dataset.layout }).then(() => show(section)); });

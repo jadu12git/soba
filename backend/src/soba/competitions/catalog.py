@@ -18,6 +18,7 @@ from soba.competitions import schema as s
 CONTENT = Path(__file__).parent / "content"
 
 
+COSTS = "Counted against the compliance part of the score; trading continues."
 ENDS = "Your participation ends: orders are canceled, open positions are closed, no place."
 ENDS_ROUND = "The round ends for you: orders are canceled, positions are closed, it counts as 0."
 
@@ -130,11 +131,13 @@ def detail(d: s.CompetitionDef, reveal: bool = False) -> dict[str, Any]:
         },
         "rule_list": [
             rules.rule_json(r, d.account.balance, 0)
-            | (
-                {"consequence_text": ENDS_ROUND if n > 1 else ENDS}
+            | {
+                "consequence_text": (ENDS_ROUND if n > 1 else ENDS)
                 if r.consequence in cs.TERMINAL
-                else {}
-            )
+                else COSTS
+                if r.consequence == "deduct"
+                else cs.CONSEQUENCES[r.consequence].replace("the challenge", "the competition")
+            }
             for r in d.rules
         ],
         "scoring": {
@@ -159,8 +162,7 @@ def detail(d: s.CompetitionDef, reveal: bool = False) -> dict[str, Any]:
             "min_active_periods": p.min_active_periods,
             "text": f"To be placed, a result needs at least {p.min_trades} closed "
             f"trade{'s' if p.min_trades != 1 else ''} and positions in at least "
-            f"{p.min_active_periods} {c.period_minutes // 60}-hour "
-            f"window{'s' if p.min_active_periods != 1 else ''}"
+            f"{p.min_active_periods} of the {c.period_minutes // 60}-hour windows"
             + (" of a round." if n > 1 else "."),
         },
         "policies": policies(d, ending),
