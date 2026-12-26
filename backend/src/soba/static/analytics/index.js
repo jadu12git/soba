@@ -34,6 +34,7 @@ export function addAnalytics(opts) {
     workspace ??= createAnalyticsWorkspace({
       api, say, accountId: opts.accountId, learning: opts.learning, instruments: opts.instruments,
       openTrade: (id) => opts.openTrade(id),
+      challengeScopes: opts.challengeScopes,
       tags: async () => (await opts.tags?.()) ?? [],
       setups: async () => (await opts.setups?.()) ?? [],
       onClose: () => panel?.refresh(),

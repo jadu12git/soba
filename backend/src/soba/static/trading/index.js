@@ -107,6 +107,8 @@ export function addTrading(chart, LC, opts) {
     simNow: () => quote?.t ?? null,
     quote: () => quote,
     say: (text, level) => say(text, level),
+    challengeReview: opts.challengeReview ?? null,
+    accountLabel: opts.accountLabel ?? null,
     planTrade: opts.planTrade ? (d) => opts.planTrade({ ...d, accountId: accountId() }) : null,
     beforeSubmit: opts.beforeSubmit ? (b) => opts.beforeSubmit({ ...b, accountId: accountId() }) : null,
     // How far prices typically move per bar on the chart you're looking at (for default SL/TP).
@@ -349,12 +351,12 @@ export function addTrading(chart, LC, opts) {
   }
   // Tell the user what happened between `from` and `to` (events the page never received).
   async function caughtUp(aid, from, to) {
-    if (!from || to <= from || !client.prefs.notify) return;
+    if (!from || to <= from) return;
     try {
       const { events } = await client.list(aid, "events", `?after=${from}&limit=200`);
-      const r = catchUp(events.filter((e) => e.seq <= to));
-      for (const m of r.messages) say(`While you were away: ${m.text}`, m.level);
-      if (r.more) say(`…and ${r.more} more. See Order history and Fills.`);
+      const r = catchUp(events.filter((e) => e.seq <= to), 3, messageFor);
+      for (const m of r.messages) if (client.prefs.notify || m.always) say(`While you were away: ${m.text}`, m.level);
+      if (r.more && client.prefs.notify) say(`…and ${r.more} more. See Order history and Fills.`);
       if (r.fills) { loadExecutions(); panel.historyChanged(); }
     } catch { /* the snapshot is already correct; this is only a notice */ }
   }
@@ -364,6 +366,10 @@ export function addTrading(chart, LC, opts) {
     try { layer.setExecutions((await client.list(aid, "executions", `?limit=500&period=${encodeURIComponent(st.account?.period_id ?? "")}`)).executions); } catch { /* markers are optional */ }
   }
 
+  // Another module can word its own events (a challenge's rules and phases); `always` marks the
+  // ones that are shown even with trade notifications off.
+  const messageFor = (ev) => opts.eventNotice?.(ev) ?? eventMessage(ev);
+
   let historyTimer = 0;
   function onEvent(ev) {
     const r = noteEvent(st, ev);
@@ -372,9 +378,9 @@ export function addTrading(chart, LC, opts) {
     if (r.gap) { resync(); return; }   // something was missed: the server's snapshot is the truth
     if (ev.type === "execution") layer.addExecution(ev.data);
     try { opts.onAccountEvent?.(ev, accountId()); } catch { /* the journal must never break trading */ }
-    if (client.prefs.notify) {
-      const m = eventMessage(ev);
-      if (m) say(ev.type === "trade.closed" && learning() ? `${m.text}. Review it in the Trades tab.` : m.text, m.level);
+    const m = messageFor(ev);
+    if (m && (client.prefs.notify || m.always)) {
+      say(ev.type === "trade.closed" && learning() ? `${m.text}. Review it in the Trades tab.` : m.text, m.level);
     }
     if (["execution", "ledger", "order", "account.reset"].includes(ev.type)) {
       clearTimeout(historyTimer);
@@ -383,6 +389,7 @@ export function addTrading(chart, LC, opts) {
   }
 
   function renderAll() {
+    opts.onAccount?.(st.account);
     layer.render();
     panel.render();
     ticket.refresh();
@@ -477,6 +484,7 @@ export function addTrading(chart, LC, opts) {
     get state() { return st; },
     /** The practice account of the market on screen (null while connecting). */
     get accountId() { return accountId(); },
+    say,
     /** Market Watch: show the positions or orders tab underneath the chart. */
     showTab(k) { panel.showTab(k); },
     /** Open the order ticket (never sends anything by itself). */

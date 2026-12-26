@@ -1020,6 +1020,9 @@ class Challenges:
             "phase_list": phases,
             "detail": catalog.detail(a.definition),
             "live": None,
+            "recent": self.store.latest_events(phases[-1]["account_id"], "challenge.", 12)
+            if phases
+            else [],
         }
         if run is not None:
             with self.broker.lock:

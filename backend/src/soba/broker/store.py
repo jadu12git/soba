@@ -1485,6 +1485,19 @@ class Store:
             "SELECT * FROM events WHERE account_id=? AND seq>? ORDER BY seq LIMIT ?",
             (account_id, after, limit),
         )
+        return self._events(rows)
+
+    def latest_events(self, account_id: str, prefix: str, limit: int) -> list[dict[str, Any]]:
+        """The newest events whose type starts with ``prefix``, newest first."""
+        rows = self._all(
+            "SELECT * FROM events WHERE account_id=? AND substr(type, 1, ?) = ? "
+            "ORDER BY seq DESC LIMIT ?",
+            (account_id, len(prefix), prefix, limit),
+        )
+        return self._events(rows)
+
+    @staticmethod
+    def _events(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         return [
             {
                 "seq": r["seq"],

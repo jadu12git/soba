@@ -6,7 +6,7 @@
 import { EMOTIONS, cap, esc, fmtDuration, fmtR, fmtSignedMoney, isoWeek, monthGrid, outcomeHtml, renderMarkdown, shiftMonth, statusHtml, today } from "./model.js";
 import { renderTradeDetail } from "./trade-detail.js";
 import { createAutosave, SAVE_TEXT } from "./autosave.js";
-import { openDialog, options, readFields, relTime } from "./ui.js";
+import { fillChallengeScopes, openDialog, options, readFields, relTime } from "./ui.js";
 import { injectJournalCss } from "./styles.js";
 
 const SECTIONS = [
@@ -30,7 +30,7 @@ export function createWorkspace(ctx) {
   root.innerHTML = `
     <div class="jr-ws-top"><h1>Trading journal</h1><span class="jr-pill sim">Simulated practice</span>
       <label class="jr-small jr-muted">Show <select class="scope" aria-label="Which trades to include">
-        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option></select></label>
+        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup></select></label>
       <span class="grow"></span>
       <button type="button" class="jr-ibtn exp" data-f="csv">Export CSV</button><button type="button" class="jr-ibtn exp" data-f="json">JSON</button><button type="button" class="jr-ibtn exp" data-f="md">Markdown</button>
       <button type="button" class="jr-btn close">Back to chart</button></div>
@@ -44,6 +44,7 @@ export function createWorkspace(ctx) {
 
   const scope = () => {
     const aid = ctx.accountId();
+    if (scopeKind === "challenges" || scopeKind.startsWith("attempt:")) return { account_id: scopeKind, period_id: "all" };
     if (scopeKind === "everything" || !aid) return {};
     return scopeKind === "all" ? { account_id: aid, period_id: "all" } : { account_id: aid };
   };
@@ -56,9 +57,14 @@ export function createWorkspace(ctx) {
     if (e.key === "Escape" && !document.querySelector(".jr-dlg-back")) { e.preventDefault(); close(); }
   });
 
-  function open(sec = "overview", a = null) {
+  function open(sec = "overview", a = null, { scope: want = null, label = "" } = {}) {
     if (root.hidden) before = document.activeElement;
     root.hidden = false;
+    if (want) { scopeKind = want; filters.offset = 0; }
+    const sel = root.querySelector(".scope");
+    const fill = (list) => { fillChallengeScopes(sel, list, want, label); sel.value = scopeKind; };
+    fill([]);
+    ctx.challengeScopes?.().then(fill).catch(() => {});
     show(sec, a);
   }
   function close() {

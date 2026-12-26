@@ -134,5 +134,14 @@ export function addMarketPicker(container, { markets, value, onChange = () => {}
   window.addEventListener("resize", () => { if (!panel.hidden) place(); });
 
   render();
-  return { get value() { return current; } };
+  return {
+    get value() { return current; },
+    /** The page changed the market itself (for example to a challenge's own market, which isn't in
+        the list): show that without calling onChange. */
+    set(id, name) {
+      current = id;
+      render();
+      if (name) { toggle.title = `Market: ${name}`; toggle.setAttribute("aria-label", `Markets. Current: ${name}`); }
+    },
+  };
 }

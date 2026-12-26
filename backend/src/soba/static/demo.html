@@ -44,6 +44,7 @@
   <div id="ct-picker"></div>
   <div id="ind-button"></div>
 </header>
+<div id="challenge-bar" hidden></div>
 <div class="workspace">
   <div id="draw-toolbar"></div>
   <div class="chart-wrap">
@@ -73,6 +74,7 @@ import { addMarketWatch } from "/static/marketwatch/index.js";
 import { addJournal } from "/static/journal/index.js";
 import { addAnalytics } from "/static/analytics/index.js";
 import { addAcademy } from "/static/academy/index.js";
+import { addChallenges } from "/static/challenges/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -139,6 +141,7 @@ const drawings = addDrawings(chart, {
 // never changes an order or a position.
 let journal = null;   // created below, after Market Watch (its icon sits under Market Watch's)
 let analytics = null; // created below, after the journal (its icon sits under the Journal's)
+let challenges = null; // created below, after the Academy (its icon sits under the Academy's)
 const trading = addTrading(chart, LC, {
   wrap: document.querySelector(".chart-wrap"),
   chartEl: $("chart"),
@@ -152,9 +155,14 @@ const trading = addTrading(chart, LC, {
   // The trading journal (below) plugs in here.
   planTrade: (d) => journal?.planTrade(d) ?? null,
   beforeSubmit: (body) => journal?.beforeSubmit(body) ?? true,
-  onAccountEvent: (ev) => { journal?.onAccountEvent(ev); analytics?.onAccountEvent(ev); },
+  onAccountEvent: (ev, accountId) => { journal?.onAccountEvent(ev); analytics?.onAccountEvent(ev); challenges?.onAccountEvent(ev, accountId); },
   openReview: (t) => journal?.openReview(t),
   reviewedPositions: () => journal?.reviewedPositions() ?? {},
+  // Trading Challenges (below) adds its rules to the order ticket and words its own events.
+  onAccount: () => challenges?.onAccount(),
+  eventNotice: (ev) => challenges?.notice(ev) ?? null,
+  challengeReview: (preview) => challenges?.ticketReview(preview) ?? "",
+  accountLabel: () => challenges?.accountLabel() ?? null,
 });
 // Market Watch (the right-hand sidebar: watchlists, live prices, instrument search) lives in
 // static/marketwatch/. Its live prices come from ONE shared subscription on the same WebSocket,
@@ -171,6 +179,7 @@ const marketWatch = addMarketWatch({
   tradingState: () => trading.state,
   openTicket: (side) => trading.openTicket(side),
   showTrading: (tab) => trading.showTab(tab),
+  permitted: (sym) => challenges?.permitted(sym) ?? null,
   leverage: () => trading.state.account?.leverage ?? 30,
   learning: () => drawings.prefs.get().learning !== false,
   setLearning: (on) => drawings.prefs.set({ learning: on }),
@@ -181,6 +190,7 @@ const marketWatch = addMarketWatch({
 // journal workspace, and "Plan this trade" in the order ticket. Trades are journaled by the
 // server from the broker's records when a position closes; the journal never trades.
 journal = addJournal({
+  challengeScopes: () => challenges.scopes(),
   sidebar: marketWatch.sidebar,
   client: trading.client,
   LC, chart,
@@ -195,6 +205,7 @@ journal = addJournal({
 // the full analytics workspace. Every number is computed on the server from the broker's and the
 // journal's records; analytics can't change a trade, an order or a balance.
 analytics = addAnalytics({
+  challengeScopes: () => challenges.scopes(),
   sidebar: marketWatch.sidebar,
   client: trading.client,
   accountId: () => trading.accountId,
@@ -215,10 +226,21 @@ const academy = addAcademy({
   LC,
   say: (text) => { $("status").textContent = text; },
 });
+// Trading Challenges (static/challenges/): the trophy icon under the Academy, a live risk dashboard,
+// the full workspace, and the indicator above the chart while a challenge account is on screen. A
+// challenge has its own account and its own market; openMarket() below points the page at them.
+challenges = addChallenges({
+  sidebar: marketWatch.sidebar,
+  trading, LC, academy, journal, analytics,
+  barHost: $("challenge-bar"),
+  page: { getMarket: () => state.market, homeMarket: () => state.home, openMarket },
+  connected: () => marketWatch.feed.connected,
+  say: (text, level) => trading.say(text, level),
+});
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, state };
 
 async function getJSON(path) {
   let r;
@@ -358,8 +380,12 @@ function connect() {
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; marketWatch.onWsClose(); setTimeout(connect, 1500); };
 }
 
-async function loadInstruments() {
-  const data = await getJSON(`/v1/markets/${state.market}/instruments`);
+/** Load a market's instruments and make it the market on screen (only once they have arrived). */
+async function loadInstruments(id = state.market) {
+  const my = state.marketLoad = (state.marketLoad ?? 0) + 1;
+  const data = await getJSON(`/v1/markets/${id}/instruments`);
+  if (my !== state.marketLoad) return false;   // you already chose another market
+  state.market = id;
   state.instruments = {};
   for (const i of data.instruments) state.instruments[i.symbol] = i;
   const last = savedChart()[state.market];
@@ -367,6 +393,22 @@ async function loadInstruments() {
   marketWatch.setMarket(state.market);
   applyPrecision();
   showSymbol();
+  return true;
+}
+
+/**
+ * Point the whole page (chart, Market Watch, order ticket, trading panel) at another market. The
+ * chart object, indicators, timeframe and layout stay; only the subscriptions change. `info` names
+ * a market that isn't in the public list: a challenge's own market.
+ */
+async function openMarket(id, info = null) {
+  if (info) state.markets[id] = { ...state.markets[id], id, ...info };
+  else state.home = id;
+  if (id === state.market) return;
+  if (!(await loadInstruments(id))) return;
+  state.picker?.set(id, state.markets[id]?.name);
+  subscribe();
+  marketWatch.selected(null);
 }
 
 function showSymbol() {
@@ -409,14 +451,15 @@ async function init() {
   addTimeframePicker($("tf-picker"), { value: state.tf, onChange: (tf) => { state.tf = tf; subscribe(); } });
   const markets = (await getJSON("/v1/markets")).markets;
   for (const m of markets) state.markets[m.id] = m;
-  state.market = markets[0].id;
+  state.market = state.home = markets[0].id;
   await loadInstruments();
   // The small "Markets" button and its dropdown live in market-picker.js.
-  addMarketPicker($("market-picker"), {
+  state.picker = addMarketPicker($("market-picker"), {
     markets, value: state.market,
-    onChange: async (id) => { state.market = id; await loadInstruments(); subscribe(); marketWatch.selected(null); },
+    onChange: (id) => openMarket(id).catch((e) => { state.picker.set(state.market, state.markets[state.market]?.name); $("status").textContent = `Market not opened: ${e.message}`; }),
   });
   connect();
+  challenges.start();
 }
 init().catch(e => { $("status").textContent = "Failed to load: " + e.message; });
 </script>
