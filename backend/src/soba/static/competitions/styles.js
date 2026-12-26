@@ -57,7 +57,7 @@ const CSS = `
 @media (pointer: coarse) {
   .cp-ws button:not(.ch-link), .cp-ws select, .cp-ws input:not([type="checkbox"]):not([type="radio"]) { min-height:44px; }
 }
-.cp-ws main:focus { outline:none; }
+.cp-ws main.jr-ws-content:focus, .cp-ws main.jr-ws-content:focus-visible { outline:none; }
 `;
 
 /** A podium: the icon under the challenges' trophy. */
