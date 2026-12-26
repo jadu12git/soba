@@ -419,14 +419,17 @@ def test_discipline_lab_rewards_rules_not_profit() -> None:
 
 def _follow_plan(a: Academy, user: str) -> tuple[str, dict[str, Any]] | None:
     """Start discipline-lab sessions until one shows a 5-minute close above its level, then buy
-    once after it with a stop inside the 100 USD budget. Returns (session, finish result)."""
-    for _ in range(6):
+    once after it with a stop inside the 100 USD budget. Returns (session, finish result).
+
+    Every session has its own random market, and about 4 in 10 never reach the level. So it takes
+    many tries before giving up, and it only enters while the 10 minutes it holds are left."""
+    for _ in range(40):
         d = a.lab_start(user, "discipline-lab")
         sid = d["id"]
         s = a._session(user, sid)
         level = int(s["state"]["level"])
         rt = a.labs.runtimes[s["lab_market"]]
-        for _step in range(24):
+        for _step in range(22):  # of 24 in a session
             a.lab_step(user, sid, 300)
             closes = [
                 c.c
