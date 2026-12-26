@@ -12,6 +12,9 @@
 #   3. Starts uvicorn with --app-dir src, so Python finds the `soba` package even
 #      when the editable-install link is skipped (a macOS quirk with newer
 #      Python, especially for projects inside iCloud-synced folders like Documents).
+#   4. Reads extra settings from backend/.env when that file exists, one NAME=value per
+#      line (for example SOBA_AI_PROVIDER=anthropic). It is in .gitignore too: keep keys
+#      there, never in the code.
 set -euo pipefail
 
 cd "$(dirname "$0")"          # always run from the backend folder, wherever you call it from
@@ -22,6 +25,10 @@ if [[ ! -x .venv/bin/python ]]; then
   echo "Create it first (README step 3):"
   echo "  python3.15 -m venv .venv && source .venv/bin/activate && pip install -e '.[dev]'"
   exit 1
+fi
+
+if [[ -f .env ]]; then
+  set -a; source ./.env; set +a
 fi
 
 if [[ -z "${SOBA_MASTER_SECRET:-}" ]]; then
