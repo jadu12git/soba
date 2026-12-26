@@ -1,0 +1,131 @@
+{
+  "id": "risk-master",
+  "version": 1,
+  "name": "Risk Master",
+  "summary": "Calculate position sizes, then apply them to real orders.",
+  "description": "First answer position size calculations that use real SOBA contract details and costs, including some where no size fits the limit. Then place trades whose planned risk stays within 1% of the starting balance. The server checks both with the broker's own formulas.",
+  "category": "risk",
+  "difficulty": "beginner",
+  "learning_objectives": [
+    "Turn a risk limit and a stop distance into a quantity",
+    "Include costs, and recognise when no quantity fits",
+    "Apply the same calculation in the order ticket"
+  ],
+  "skills": [
+    "risk"
+  ],
+  "prerequisites": [
+    "position-sizing",
+    "planned-risk"
+  ],
+  "labs": [
+    "risk-lab"
+  ],
+  "est_minutes": 30,
+  "account": {
+    "balance": "25000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "SPX500",
+      "EURUSD",
+      "XAUUSD"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300
+    ],
+    "default_speed": 60,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Calculate and apply",
+      "max_days": 6,
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "5"
+          }
+        },
+        {
+          "id": "stop",
+          "type": "require_stop",
+          "allow_widen": false
+        },
+        {
+          "id": "open_risk",
+          "type": "max_open_risk",
+          "limit": {
+            "unit": "pct",
+            "value": "3"
+          }
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "2"
+          }
+        }
+      ],
+      "objectives": [
+        {
+          "id": "drills",
+          "type": "sizing_drills",
+          "count": 6,
+          "min_correct": 4
+        },
+        {
+          "id": "sized",
+          "type": "risk_compliance",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          },
+          "min_pct": "80",
+          "min_entries": 4
+        },
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 4,
+          "protected": true
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "sizing",
+        "weight": 45,
+        "min_evidence": 4
+      },
+      {
+        "id": "risk_management",
+        "weight": 40,
+        "min_evidence": 4
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 15,
+        "min_evidence": 3
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 80
+  }
+}

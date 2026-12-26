@@ -44,7 +44,7 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 6  # 2: executions unique per (order, quote, price level); 3: watchlists;
+SCHEMA_VERSION = 7  # 2: executions unique per (order, quote, price level); 3: watchlists;
 # 4: trading journal (journal_* tables; see soba/journal/service.py);
 # 5: performance analytics (analytics_* tables; see soba/analytics/);
 # 6: trading academy (academy_* tables; see soba/academy/service.py)
@@ -700,6 +700,115 @@ CREATE TABLE IF NOT EXISTS marks (
   ask INTEGER NOT NULL,
   PRIMARY KEY (instance, symbol)
 );
+-- Version 7: trading challenges (soba/challenges). An attempt keeps an immutable copy of the
+-- definition it started with. Money lives in the ordinary account tables: each phase has its own
+-- account (type "challenge"); nothing here duplicates balances, orders or trades.
+CREATE TABLE IF NOT EXISTS challenge_attempts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  client_key TEXT NOT NULL,           -- repeating a start request returns the same attempt
+  challenge_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  official INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  difficulty TEXT NOT NULL,
+  number INTEGER NOT NULL,            -- 1st, 2nd, ... attempt of this challenge by this user
+  definition TEXT NOT NULL,           -- JSON snapshot
+  fingerprint TEXT NOT NULL,          -- sha256 of the snapshot
+  status TEXT NOT NULL,
+  outcome TEXT,                       -- passed | failed | expired | withdrawn, once terminal
+  reason TEXT NOT NULL DEFAULT '{}',
+  phase INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  started_at INTEGER,
+  ended_at INTEGER,
+  report TEXT,                        -- the final report, written once
+  UNIQUE (user_id, client_key),
+  UNIQUE (user_id, challenge_id, number)
+);
+CREATE INDEX IF NOT EXISTS challenge_attempts_user ON challenge_attempts(user_id, created_at);
+CREATE INDEX IF NOT EXISTS challenge_attempts_status ON challenge_attempts(status);
+CREATE TABLE IF NOT EXISTS challenge_phases (
+  id TEXT PRIMARY KEY,
+  attempt_id TEXT NOT NULL REFERENCES challenge_attempts(id),
+  idx INTEGER NOT NULL,
+  account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id),
+  market_id TEXT NOT NULL UNIQUE,
+  instance TEXT NOT NULL,             -- identity of the price series (market, start, commitment)
+  genesis INTEGER NOT NULL,
+  speed INTEGER NOT NULL,
+  paused INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,               -- active | passed | failed | expired | withdrawn
+  state TEXT NOT NULL,                -- PhaseState
+  evidence TEXT NOT NULL,             -- Evidence
+  result TEXT NOT NULL DEFAULT '{}',
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  UNIQUE (attempt_id, idx)
+);
+CREATE TABLE IF NOT EXISTS challenge_breaches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phase_id TEXT NOT NULL REFERENCES challenge_phases(id),
+  rule_id TEXT NOT NULL,
+  rule_type TEXT NOT NULL,
+  kind TEXT NOT NULL,                 -- breach | order (refused or flagged)
+  consequence TEXT NOT NULL,
+  seq INTEGER NOT NULL,               -- account event sequence when it was recorded
+  sim_t INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  audit TEXT NOT NULL,
+  UNIQUE (phase_id, rule_id, seq)
+);
+CREATE INDEX IF NOT EXISTS challenge_breaches_phase ON challenge_breaches(phase_id, sim_t);
+CREATE TABLE IF NOT EXISTS challenge_equity (
+  phase_id TEXT NOT NULL REFERENCES challenge_phases(id),
+  t INTEGER NOT NULL,
+  equity TEXT NOT NULL,
+  low TEXT NOT NULL,                  -- lowest and highest equity since the previous row
+  high TEXT NOT NULL,
+  balance TEXT NOT NULL,
+  peak TEXT NOT NULL,
+  session INTEGER NOT NULL,
+  floors TEXT NOT NULL,               -- JSON: rule id -> threshold in force
+  PRIMARY KEY (phase_id, t)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS challenge_charts (
+  phase_id TEXT NOT NULL REFERENCES challenge_phases(id),
+  symbol TEXT NOT NULL,
+  tf TEXT NOT NULL,
+  data BLOB NOT NULL,                 -- compressed candles up to the end of the phase, never later
+  PRIMARY KEY (phase_id, symbol, tf)
+);
+CREATE TABLE IF NOT EXISTS challenge_reviews (  -- the learner's own words after an attempt ended
+  attempt_id TEXT PRIMARY KEY REFERENCES challenge_attempts(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS challenge_templates (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS challenge_templates_user ON challenge_templates(user_id, updated_at);
+CREATE TABLE IF NOT EXISTS challenge_template_versions (
+  template_id TEXT NOT NULL REFERENCES challenge_templates(id),
+  version INTEGER NOT NULL,
+  config TEXT NOT NULL,               -- the builder's settings
+  definition TEXT NOT NULL,           -- what they compiled to
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (template_id, version)
+);
+CREATE TABLE IF NOT EXISTS challenge_prefs (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  data TEXT NOT NULL
+);
 """
 )
 
@@ -745,7 +854,7 @@ class Store:
                 if row[0] < 2:
                     self._upgrade_to_2()
                 if row[0] < SCHEMA_VERSION:
-                    # Versions 3 to 6 only add tables and indexes (created above by
+                    # Versions 3 to 7 only add tables and indexes (created above by
                     # CREATE ... IF NOT EXISTS), so nothing else has to change.
                     self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
@@ -776,21 +885,24 @@ class Store:
 
     @contextmanager
     def tx(self) -> Iterator[None]:
-        """One atomic transaction (nested calls join the outer one)."""
+        """One atomic transaction. Nested calls join the outer one through a savepoint, so a
+        nested operation that fails undoes only its own writes when the caller handles it."""
         with self._lock:
-            if self._depth == 0:
-                self._db.execute("BEGIN IMMEDIATE")
+            level = self._depth
+            self._db.execute("BEGIN IMMEDIATE" if level == 0 else f"SAVEPOINT sp{level}")
             self._depth += 1
             try:
                 yield
             except BaseException:
                 self._depth -= 1
-                if self._depth == 0:
+                if level == 0:
                     self._db.execute("ROLLBACK")
+                else:
+                    self._db.execute(f"ROLLBACK TO sp{level}")
+                    self._db.execute(f"RELEASE sp{level}")
                 raise
             self._depth -= 1
-            if self._depth == 0:
-                self._db.execute("COMMIT")
+            self._db.execute("COMMIT" if level == 0 else f"RELEASE sp{level}")
 
     # Public names for other modules that keep their tables in this database (watchlists).
     def execute(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Cursor:

@@ -1,0 +1,167 @@
+{
+  "id": "evaluation-two-phase",
+  "version": 1,
+  "name": "Two-Phase Evaluation",
+  "summary": "Two evaluations in a row, each with a new account.",
+  "description": "A longer generic evaluation. Phase 1 asks for 8% with an intraday trailing drawdown that stops at the starting balance. Phase 2 asks for 5% on a new account with an end-of-day trailing drawdown and a consistency requirement. The numbers are SOBA training parameters, not the rules of any real firm, and passing gives you no funded account.",
+  "category": "evaluation",
+  "difficulty": "advanced",
+  "learning_objectives": [
+    "Repeat a result on a new account and market",
+    "Compare intraday and end-of-day trailing drawdowns",
+    "Spread profit over several sessions"
+  ],
+  "skills": [
+    "risk",
+    "decisions",
+    "performance"
+  ],
+  "prerequisites": [
+    "account-risk-limits",
+    "position-sizing",
+    "expectancy"
+  ],
+  "labs": [
+    "risk-lab",
+    "performance-lab"
+  ],
+  "est_minutes": 240,
+  "account": {
+    "balance": "100000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "SPX500",
+      "NAS100",
+      "XAUUSD",
+      "EURUSD"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300
+    ],
+    "default_speed": 120,
+    "suspend": "flat_only",
+    "offline": "pause_when_flat"
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Phase 1",
+      "max_days": 30,
+      "rules": [
+        {
+          "id": "daily",
+          "type": "daily_loss",
+          "limit": {
+            "unit": "pct",
+            "value": "3"
+          },
+          "reference": "session_higher"
+        },
+        {
+          "id": "trailing",
+          "type": "trailing_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "6"
+          },
+          "peak": "equity",
+          "cap": {
+            "kind": "initial"
+          }
+        }
+      ],
+      "objectives": [
+        {
+          "id": "target",
+          "type": "profit_target",
+          "target": {
+            "unit": "pct",
+            "value": "8"
+          }
+        },
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 5
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "name": "Phase 2",
+      "max_days": 30,
+      "rules": [
+        {
+          "id": "daily",
+          "type": "daily_loss",
+          "limit": {
+            "unit": "pct",
+            "value": "3"
+          },
+          "reference": "session_higher"
+        },
+        {
+          "id": "eod",
+          "type": "eod_trailing_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "6"
+          },
+          "reference": "balance",
+          "cap": {
+            "kind": "initial"
+          }
+        }
+      ],
+      "objectives": [
+        {
+          "id": "target",
+          "type": "profit_target",
+          "target": {
+            "unit": "pct",
+            "value": "5"
+          }
+        },
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 5
+        },
+        {
+          "id": "consistency",
+          "type": "consistency",
+          "max_share_pct": "40",
+          "min_sessions": 3
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "risk_management",
+        "weight": 40,
+        "min_evidence": 5
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 40,
+        "min_evidence": 5
+      },
+      {
+        "id": "objectives",
+        "weight": 20
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 250
+  }
+}

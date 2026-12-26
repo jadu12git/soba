@@ -1,0 +1,103 @@
+{
+  "id": "order-execution-master",
+  "version": 1,
+  "name": "Order Execution Master",
+  "summary": "Show that you can use every order type and manage a position.",
+  "description": "Eight tasks with SOBA's real order ticket: market, limit and stop entries, a bracket, tightening a stop, closing part of a position, adding to one and cancelling an order. Profit plays no part. Each task is recognised from the broker's own order and fill records.",
+  "category": "execution",
+  "difficulty": "beginner",
+  "learning_objectives": [
+    "Choose the order type that matches an intention",
+    "Attach and move protective orders",
+    "Reduce, add to and close a position on purpose"
+  ],
+  "skills": [
+    "execution"
+  ],
+  "prerequisites": [
+    "market-and-limit-orders",
+    "stop-loss-take-profit"
+  ],
+  "labs": [
+    "execution-lab"
+  ],
+  "est_minutes": 25,
+  "account": {
+    "balance": "25000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "EURUSD",
+      "SPX500"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      10,
+      30,
+      60,
+      120,
+      300
+    ],
+    "default_speed": 60,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Eight order tasks",
+      "max_days": 5,
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "10"
+          }
+        },
+        {
+          "id": "risk",
+          "type": "max_leverage",
+          "max": "10"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "tasks",
+          "type": "order_tasks",
+          "tasks": [
+            "market_order",
+            "limit_order",
+            "stop_order",
+            "bracket",
+            "move_stop",
+            "partial_close",
+            "scale_in",
+            "cancel_order"
+          ]
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "execution",
+        "weight": 80,
+        "min_evidence": 1
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 20,
+        "min_evidence": 1
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 70
+  }
+}

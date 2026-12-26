@@ -1,0 +1,144 @@
+{
+  "id": "volatility-survival",
+  "version": 1,
+  "name": "Volatility Survival",
+  "summary": "Keep risk under control while volatility keeps changing.",
+  "description": "Calm and turbulent periods alternate quickly here, spreads can widen, and prices can jump past a stop. Adjust your quantity to the stop distance the market needs, and protect open profit from an intraday trailing floor that follows your highest equity.",
+  "category": "market",
+  "difficulty": "advanced",
+  "learning_objectives": [
+    "Adapt position size when volatility changes",
+    "Understand an intraday trailing drawdown that counts unrealized profit",
+    "Plan for fills beyond the stop"
+  ],
+  "skills": [
+    "risk",
+    "decisions",
+    "technical"
+  ],
+  "prerequisites": [
+    "account-risk-limits",
+    "position-sizing",
+    "drawdown"
+  ],
+  "labs": [
+    "risk-lab"
+  ],
+  "est_minutes": 75,
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "XAUUSD",
+      "NAS100"
+    ],
+    "environment": "changing_volatility"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300
+    ],
+    "default_speed": 120,
+    "suspend": "flat_only",
+    "offline": "pause_when_flat"
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Survive five sessions",
+      "max_days": 9,
+      "rules": [
+        {
+          "id": "trailing",
+          "type": "trailing_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "5"
+          },
+          "peak": "equity",
+          "cap": {
+            "kind": "initial"
+          }
+        },
+        {
+          "id": "daily",
+          "type": "daily_loss",
+          "limit": {
+            "unit": "pct",
+            "value": "2.5"
+          },
+          "reference": "session_higher"
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "0.75"
+          }
+        },
+        {
+          "id": "margin",
+          "type": "max_margin_usage",
+          "max_pct": "40"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "sessions",
+          "type": "sessions_completed",
+          "min": 5
+        },
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 6,
+          "protected": true
+        },
+        {
+          "id": "reviews",
+          "type": "session_reviews",
+          "min": 3
+        },
+        {
+          "id": "reflection",
+          "type": "final_reflection",
+          "prompts": [
+            "Which rule or part of the plan was hardest to follow, and what happened?",
+            "What will you do the same way next time, and what will you change?"
+          ]
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "risk_management",
+        "weight": 45,
+        "min_evidence": 5
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 35,
+        "min_evidence": 5
+      },
+      {
+        "id": "review",
+        "weight": 20,
+        "min_evidence": 2
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 160
+  }
+}

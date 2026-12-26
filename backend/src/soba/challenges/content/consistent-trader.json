@@ -1,0 +1,154 @@
+{
+  "id": "consistent-trader",
+  "version": 1,
+  "name": "The Consistent Trader",
+  "summary": "Repeat the same process over five sessions.",
+  "description": "One good session proves little. Trade with the same limits for five simulated sessions, stay flat overnight and review each session. An end-of-day trailing floor follows your best closing balance. There is no profit target, because the goal is to repeat a process.",
+  "category": "discipline",
+  "difficulty": "intermediate",
+  "learning_objectives": [
+    "Repeat one process over several sessions",
+    "Understand an end-of-day trailing drawdown",
+    "Review every session, good or bad"
+  ],
+  "skills": [
+    "decisions",
+    "performance",
+    "risk"
+  ],
+  "prerequisites": [
+    "trading-discipline",
+    "journal-fundamentals",
+    "account-risk-limits"
+  ],
+  "labs": [
+    "discipline-lab"
+  ],
+  "est_minutes": 75,
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "SPX500",
+      "EURUSD",
+      "XAUUSD"
+    ],
+    "environment": "mixed"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300,
+      600
+    ],
+    "default_speed": 120,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "plan": {
+    "summary": "Your own setup, the same limits every session.",
+    "entry": "Before each trade, write the reason in the journal. Use the same setup for the whole challenge.",
+    "exit": "Decide the stop loss and the target before you enter, and keep to them.",
+    "invalidation": "Your stop loss. It may only be moved closer.",
+    "sizing": "Plan to lose at most 1% of equity per trade, costs included.",
+    "avoid": "At most three trades per session. No positions overnight."
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Five sessions, one process",
+      "max_days": 9,
+      "rules": [
+        {
+          "id": "eod",
+          "type": "eod_trailing_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "4"
+          },
+          "reference": "balance",
+          "cap": {
+            "kind": "none"
+          }
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          },
+          "base": "initial"
+        },
+        {
+          "id": "trades_day",
+          "type": "max_trades_per_session",
+          "max": 3
+        },
+        {
+          "id": "overnight",
+          "type": "no_overnight",
+          "consequence": "liquidate"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 5,
+          "qualify": "trade_or_review"
+        },
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 5,
+          "protected": true
+        },
+        {
+          "id": "sized",
+          "type": "risk_compliance",
+          "limit": {
+            "unit": "pct",
+            "value": "1"
+          },
+          "min_pct": "100",
+          "min_entries": 5
+        },
+        {
+          "id": "reviews",
+          "type": "session_reviews",
+          "min": 5
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "risk_management",
+        "weight": 35,
+        "min_evidence": 4
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 35,
+        "min_evidence": 4
+      },
+      {
+        "id": "review",
+        "weight": 30,
+        "min_evidence": 3
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 140
+  }
+}

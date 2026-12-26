@@ -65,6 +65,14 @@ class QuoteService:
         for key in [k for k in self._latest if k[0] == market_id]:
             del self._latest[key]
 
+    def restore(self, market_id: str, quotes: dict[str, Quote | None]) -> None:
+        """Put back earlier quotes after a batch of ticks could not be processed."""
+        for symbol, q in quotes.items():
+            if q is None:
+                self._latest.pop((market_id, symbol), None)
+            else:
+                self._latest[(market_id, symbol)] = q
+
     @staticmethod
     def is_stale(quote: Quote, wall_now: int, market_paused: bool) -> bool:
         return not market_paused and wall_now - quote.received_wall > STALE_WALL_MS

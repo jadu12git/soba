@@ -112,6 +112,7 @@ class RejectCode(StrEnum):
     NO_POSITION = "no_position"
     FOK_UNFILLED = "fok_not_filled"
     IOC_UNFILLED = "ioc_not_filled"
+    CHALLENGE_RULE = "challenge_rule"  # a rule of the active challenge doesn't allow the order
 
 
 class AccountType(StrEnum):
@@ -146,6 +147,9 @@ class ExitReason(StrEnum):
     LIQUIDATION = "liquidation"
     ACCOUNT_RESET = "account_reset"
     MARKET_RESET = "market_reset"
+    CHALLENGE_BREACH = "challenge_breach"  # closed because an account-level challenge rule broke
+    CHALLENGE_RULE = "challenge_rule"  # closed by a challenge restriction (holding time, session)
+    CHALLENGE_END = "challenge_end"  # closed because the attempt was withdrawn or expired
 
 
 @dataclass(slots=True)

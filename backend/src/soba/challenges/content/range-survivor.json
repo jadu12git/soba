@@ -1,0 +1,160 @@
+{
+  "id": "range-survivor",
+  "version": 1,
+  "name": "Range Survivor",
+  "summary": "Make careful decisions while price goes nowhere.",
+  "description": "This market spends most of its time in ranges. Trade only near the edges the plan defines, keep exposure small, and stay out of the middle. Ranges do break, sometimes only briefly, so the stop matters as much as the entry.",
+  "category": "market",
+  "difficulty": "intermediate",
+  "learning_objectives": [
+    "Locate price inside a measured range",
+    "Avoid entries in the middle of a range",
+    "Control exposure when a range breaks"
+  ],
+  "skills": [
+    "structure",
+    "decisions",
+    "risk"
+  ],
+  "prerequisites": [
+    "support-resistance",
+    "trading-discipline"
+  ],
+  "labs": [
+    "structure-lab"
+  ],
+  "est_minutes": 60,
+  "account": {
+    "balance": "25000",
+    "leverage": 20
+  },
+  "market": {
+    "instruments": [
+      "EURUSD",
+      "GBPUSD"
+    ],
+    "environment": "ranging"
+  },
+  "clock": {
+    "speeds": [
+      60,
+      120,
+      300,
+      600
+    ],
+    "default_speed": 120,
+    "suspend": "anytime",
+    "offline": "pause_when_flat"
+  },
+  "plan": {
+    "summary": "Buy low in the range, sell high in the range, never in the middle.",
+    "entry": "Take the range of the last 48 closed 15m candles. Buy only when the last close is in its lowest quarter. Sell only when it is in its highest quarter.",
+    "exit": "Aim for the middle of the range or further. Close when price is back in the middle and has stalled.",
+    "invalidation": "Place the stop outside the range edge. If price closes beyond it, the range idea is over.",
+    "sizing": "Plan to lose at most 0.75% of equity per trade, costs included.",
+    "avoid": "Don't trade in the middle half of the range.",
+    "condition": {
+      "kind": "range_edge",
+      "timeframe": "15m",
+      "lookback": 48,
+      "edge_pct": 25
+    }
+  },
+  "phases": [
+    {
+      "id": "p1",
+      "name": "Survive the range",
+      "max_days": 8,
+      "rules": [
+        {
+          "id": "static",
+          "type": "static_drawdown",
+          "limit": {
+            "unit": "pct",
+            "value": "5"
+          }
+        },
+        {
+          "id": "stop",
+          "type": "require_stop"
+        },
+        {
+          "id": "risk",
+          "type": "risk_per_trade",
+          "limit": {
+            "unit": "pct",
+            "value": "0.75"
+          }
+        },
+        {
+          "id": "exposure",
+          "type": "max_exposure",
+          "limit": {
+            "unit": "pct",
+            "value": "800"
+          }
+        },
+        {
+          "id": "losses",
+          "type": "consecutive_losses",
+          "max": 3,
+          "consequence": "restrict"
+        }
+      ],
+      "objectives": [
+        {
+          "id": "plan",
+          "type": "plan_adherence",
+          "min_pct": "80",
+          "min_entries": 6
+        },
+        {
+          "id": "trades",
+          "type": "min_trades",
+          "min": 6,
+          "protected": true
+        },
+        {
+          "id": "days",
+          "type": "trading_days",
+          "min": 3
+        },
+        {
+          "id": "reflection",
+          "type": "final_reflection",
+          "prompts": [
+            "Which rule or part of the plan was hardest to follow, and what happened?",
+            "What will you do the same way next time, and what will you change?"
+          ]
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "criteria": [
+      {
+        "id": "plan_adherence",
+        "weight": 45,
+        "min_evidence": 5
+      },
+      {
+        "id": "risk_management",
+        "weight": 30,
+        "min_evidence": 5
+      },
+      {
+        "id": "rule_adherence",
+        "weight": 15,
+        "min_evidence": 5
+      },
+      {
+        "id": "review",
+        "weight": 10,
+        "min_evidence": 1
+      }
+    ]
+  },
+  "rewards": {
+    "xp": 120
+  }
+}
