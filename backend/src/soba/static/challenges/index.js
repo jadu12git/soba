@@ -95,8 +95,18 @@ export function addChallenges(opts) {
     opts.sidebar.toggle("challenges");
   });
   // While the connection is down the numbers on screen are old: say so within a few seconds.
-  let was = true;
-  setInterval(() => { const now = opts.connected(); if (now !== was) { was = now; if (now) accounts.refresh().catch(() => {}); redraw(true); } }, 1500);
+  let was = true, restoring = null;
+  setInterval(() => {
+    const now = opts.connected();
+    if (now !== was) { was = now; if (now) accounts.refresh().catch(() => {}); redraw(true); }
+    // After a server restart the challenge's market is rebuilt first. Ask until it is back, then
+    // connect again, so the chart, Market Watch and the account all subscribe to it once more
+    // (the server refused those subscriptions while the market didn't exist).
+    const a = accounts.current();
+    if (now && a?.recovering) { restoring = a.id; soon(0); }
+    else if (now && accounts.waiting) accounts.restore().catch(() => {});
+    else if (now && a && restoring === a.id) { restoring = null; opts.page.reconnect(); }
+  }, 1500);
 
   /** Read the state again a moment after something happened (several events make one request). */
   function soon(ms = 300) { clearTimeout(timer); timer = setTimeout(() => accounts.refresh().then(() => { const a = accounts.current(); if (a) workspace?.changed(a); panel?.refresh(); }).catch(() => {}), ms); }

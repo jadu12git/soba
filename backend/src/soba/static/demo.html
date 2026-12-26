@@ -233,7 +233,7 @@ challenges = addChallenges({
   sidebar: marketWatch.sidebar,
   trading, LC, academy, journal, analytics,
   barHost: $("challenge-bar"),
-  page: { getMarket: () => state.market, homeMarket: () => state.home, openMarket },
+  page: { getMarket: () => state.market, homeMarket: () => state.home, reconnect: () => state.ws?.close(), openMarket },
   connected: () => marketWatch.feed.connected,
   say: (text, level) => trading.say(text, level),
 });

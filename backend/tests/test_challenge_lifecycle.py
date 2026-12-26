@@ -552,3 +552,13 @@ def test_drawdown_preview_uses_the_real_rules() -> None:
         "101000.00",
     ]
     assert [bool(r["breached"]) for r in rows] == [False, False, False, True]
+
+
+def test_recent_activity_is_newest_first_and_only_about_the_challenge() -> None:
+    k = Kit(definition([rule("static_drawdown", limit=amount(5000))]))
+    k.buy(10)
+    recent = k.view()["recent"]
+    assert [e["type"] for e in recent][-1] == "challenge.ready"
+    assert all(e["type"].startswith("challenge.") for e in recent)
+    seqs = [e["seq"] for e in recent]
+    assert seqs == sorted(seqs, reverse=True) and len(seqs) <= 12

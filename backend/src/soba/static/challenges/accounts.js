@@ -12,11 +12,11 @@ import { isOpen, liveOf } from "./model.js";
 
 const KEY = "soba.challenges.v1";
 
-/** page: { getMarket(), homeMarket(), openMarket(id, info), isKnown(id) } from demo.html. */
+/** page: { getMarket(), homeMarket(), openMarket(id, info), reconnect() } from demo.html. */
 export function createAccounts({ page, api, trading, onChange, say, storage = globalThis.localStorage }) {
   let open = [];             // views of the open attempts, from the server
   let ended = null;          // the attempt on screen, once it has ended
-  let loaded = false, busy = null;
+  let loaded = false, busy = null, waiting = false;
   const events = new Map();  // account id -> newest events, for the panel's short list
 
   const phaseOf = (a) => a?.phase_list?.[a.phase - 1] ?? null;
@@ -53,6 +53,7 @@ export function createAccounts({ page, api, trading, onChange, say, storage = gl
     const p = phaseOf(view);
     if (!p) return;
     trading.client.registerAccount(p.market_id, p.account_id);
+    waiting = false;
     remember(view.id);
     await page.openMarket(p.market_id, { name: view.name, challenge: view.id });
     if (!trading.client.prefs.oneClick) say(`Switched to the challenge account: ${view.name}.`);
@@ -60,6 +61,7 @@ export function createAccounts({ page, api, trading, onChange, say, storage = gl
     onChange();
   }
   async function leave() {
+    waiting = false;
     remember(null);
     await page.openMarket(page.homeMarket());
     say("Back on your practice account.");
@@ -92,7 +94,17 @@ export function createAccounts({ page, api, trading, onChange, say, storage = gl
       if (!id) return;
       await refresh();
       const a = open.find((x) => x.id === id);
-      if (a) await enter(a); else remember(null);
+      if (!a) { waiting = false; remember(null); return; }
+      if (a.recovering) {
+        // The server has just restarted and is rebuilding this market: there's nothing to open yet.
+        if (!waiting) say(`Your challenge ${a.name} is being restored after a server restart. It opens by itself when it's ready.`);
+        waiting = true;
+        return;
+      }
+      waiting = false;
+      await enter(a);
     },
+    /** True while a remembered challenge can't be opened yet. */
+    get waiting() { return waiting; },
   };
 }

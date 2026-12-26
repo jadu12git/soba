@@ -107,6 +107,7 @@ const CSS = `
 .ch-fs { border:1px solid #262b36; border-radius:10px; padding:10px 12px; margin:0; display:flex; flex-direction:column; gap:10px; min-width:0; } .ch-fs legend { padding:0 6px; font-weight:600; }
 .ch-score { font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; }
 .ch-empty { color:#9aa3b2; padding:18px 8px; text-align:center; line-height:1.6; }
+.ch-scroll td.num,.ch-scroll td:nth-child(4){white-space:nowrap}
 .ch-scroll { overflow-x:auto; }
 .trd-ticket .ch-tk { border:1px solid #5a3a22; background:#1f1812; border-radius:8px; padding:8px; margin:8px 0; display:flex; flex-direction:column; gap:5px; font-size:12px; }
 .trd-ticket .ch-tk h3 { margin:0; } .trd-ticket .ch-tk ul { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:3px; }

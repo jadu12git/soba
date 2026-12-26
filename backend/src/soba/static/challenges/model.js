@@ -54,6 +54,7 @@ export const realDate = (ms) => (ms === null || ms === undefined ? "—" : new D
 export function duration(ms) {
   if (ms === null || ms === undefined || ms < 0) return "—";
   const m = Math.round(ms / 60000);
+  if (m < 1 && ms > 0) return "under 1 min";
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
   if (h < 48) return `${h} h${m % 60 ? ` ${m % 60} min` : ""}`;
