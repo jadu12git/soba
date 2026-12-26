@@ -1,0 +1,17 @@
+{
+  "version": "2026.12-1",
+  "levels": {
+    "full": {"title": "Full educational help", "text": "The coach may use everything you allow it to read.", "tools": ["general", "exercise", "rules", "live", "records", "results"]},
+    "conceptual": {"title": "General concepts only", "text": "Ideas, lessons, exercises and rules. No charts, accounts or trades.", "tools": ["general", "exercise", "rules"]},
+    "rules": {"title": "Rules only", "text": "The coach explains the rules and definitions. No charts, accounts, trades or strategy.", "tools": ["rules"]},
+    "after": {"title": "Review afterwards only", "text": "The coach is available again when it ends.", "tools": []},
+    "none": {"title": "No coach during the event", "text": "The coach is off until it ends.", "tools": []}
+  },
+  "contexts": {
+    "challenge_official": {"level": "conceptual", "scope": "own", "why": "Official challenges test what you can do by yourself. The coach explains ideas and rules, and reviews the attempt when it has ended."},
+    "challenge_custom": {"level": "full", "scope": "own", "why": "You made this challenge for yourself, so the coach may help."},
+    "competition_ranked": {"level": "rules", "scope": "all", "why": "Ranked competitions compare traders, so nobody may get live help."},
+    "competition_unranked": {"level": "conceptual", "scope": "all", "why": "Others trade the same market. The coach explains ideas and rules only."},
+    "competition_duel": {"level": "none", "scope": "all", "why": "A head-to-head match is only between the two of you."}
+  }
+}

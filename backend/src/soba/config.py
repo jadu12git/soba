@@ -7,6 +7,8 @@ import os
 import secrets
 from dataclasses import dataclass, field
 
+from soba.coach.settings import CoachSettings
+
 log = logging.getLogger(__name__)
 
 
@@ -51,8 +53,11 @@ class Settings:
     # Academy lab brokerage (SQLite file), kept apart from the personal broker database so lab
     # accounts can never mix with practice accounts. ":memory:" for tests.
     academy_lab_db: str = ":memory:"
-    # User ids that may review competitions (integrity queue, appeals). Nobody by default.
+    # User ids that may review competitions (integrity queue, appeals) and see the AI coach's
+    # total usage. Nobody by default.
     admin_users: tuple[str, ...] = ()
+    # The AI coach (``SOBA_AI_*``, see soba/coach/settings.py). Off by default.
+    coach: CoachSettings = field(default_factory=CoachSettings)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -89,6 +94,7 @@ class Settings:
                 for s in os.environ.get("SOBA_INSTRUMENTS", "").split(",")
                 if s.strip()
             ),
+            coach=CoachSettings.from_env(),
         )
 
 
