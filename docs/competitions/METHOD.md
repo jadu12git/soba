@@ -105,3 +105,13 @@ positions, orders or trades. In a match the opponent's numbers are updated only 
 
 Learning Assist explains the score, places and limits from recorded numbers. It never says what to
 trade and never guesses a feeling.
+
+## 8. Administrators
+
+`SOBA_ADMIN_USERS` holds the user ids of the people who may decide reviews and appeals. The id for a
+trader name is in the database (run this in `backend/`):
+
+    sqlite3 data/soba-broker.db "SELECT user_id, username FROM competition_profiles"
+
+After a restart of the server, those people find "Reviews and appeals" at the bottom of their Trader
+Profile.

@@ -3,7 +3,7 @@
 
 import { PODIUM } from "./styles.js";
 import { esc, left, nearby, ordinal, pct, plural, score, timeLeft } from "./model.js";
-import { assistHtml, compRow, divisionHtml, liveHtml, partsHtml, provisionalHtml, resultRow, standingsHtml, stat, statusHtml, tickTimes, updatedHtml, whenHtml } from "./views.js";
+import { assistHtml, compRow, divisionHtml, liveHtml, partHtml, partsHtml, provisionalHtml, resultRow, standingsHtml, stat, statusHtml, tickTimes, updatedHtml, whenHtml } from "./views.js";
 
 export { PODIUM };
 
@@ -13,10 +13,10 @@ export function createCompetitionsPanel(el, ctx) {
   el.innerHTML = `<div class="ch-head"><h2>Leaderboard &amp; Competition</h2><button type="button" class="jr-ibtn full">Open full view</button></div><div class="ch-body" tabindex="-1"></div>`;
   const body = el.querySelector(".ch-body"), { store, accounts, api } = ctx;
   el.querySelector(".full").onclick = () => ctx.openWorkspace("overview");
-  let visible = false, error = "", extra = null, key = "", queued = false, timer = 0;
+  let visible = false, error = "", extra = null, key = "", loading = false, queued = false, timer = 0;
 
   async function load() {
-    error = "";
+    error = ""; loading = true;
     try {
       await store.refresh();
       const c = shown();
@@ -26,7 +26,7 @@ export function createCompetitionsPanel(el, ctx) {
         extra = { cat: cat.items, board };
       }
     } catch (e) { error = e.message; }
-    key = "";
+    key = ""; loading = false;
     render();
   }
   const shown = () => { const c = accounts.current(); return c?.me?.status === "active" ? c : accounts.active()[0] ?? null; };
@@ -42,7 +42,9 @@ export function createCompetitionsPanel(el, ctx) {
     if (error) { body.innerHTML = `<p class="jr-warn">${esc(error)}</p><button type="button" class="jr-ibtn again">Try again</button>`; body.querySelector(".again").onclick = load; return; }
     if (!store.overview) { body.innerHTML = '<p class="ch-empty">Loading…</p>'; return; }
     const c = shown();
-    if (c) renderLive(c); else if (extra) renderHome();
+    if (c) renderLive(c);
+    else if (extra && !key.startsWith("live:")) renderHome();
+    else if (!loading) load(); // it just ended: fetch what the other view needs
   }
 
   function renderLive(c) {
@@ -73,8 +75,9 @@ export function createCompetitionsPanel(el, ctx) {
     key = "home";
     const next = items.filter((c) => c.mode === "live" && c.status !== "finalized" && !c.mine).sort((a, b) => a.starts_at - b.starts_at).slice(0, 3);
     const solo = items.filter((c) => c.mode === "solo").slice(0, 2), done = items.filter((c) => c.status === "finalized").slice(0, 3), b = extra.board;
-    const s = o.season.standing;
+    const s = o.season.standing, over = accounts.current(); // the account on screen, already ended
     body.innerHTML = `
+      ${over ? `<div class="jr-card"><div class="ch-row"><b class="grow">${esc(over.name)}</b>${partHtml(over.me)}</div>${over.me.reason ? `<p class="jr-small">${esc(over.me.reason)}</p>` : ""}<div class="ch-btns" style="margin-top:7px"><button type="button" class="jr-ibtn" data-s="competition" data-arg="${esc(over.id)}">Standings</button></div></div>` : ""}
       <div class="cp-stats">${stat("Rating", r.rating === null ? "–" : r.rating, r.provisional ? `${esc(r.division.label)}${r.division.matches_left ? `, ${plural(r.division.matches_left, "match", "matches")} to go` : ""}` : divisionHtml(r.division.label))}${stat(o.season.name, s ? ordinal(s.rank) : "–", s ? `of ${s.of}, ${score(s.value)} points` : "no counted result yet")}</div>
       ${o.duel.waiting ? '<div class="jr-card"><p><b>Looking for an opponent.</b> You can keep practicing meanwhile.</p><div class="ch-btns" style="margin-top:7px"><button type="button" class="jr-ibtn" data-s="ranked">Open Ranked Trading</button></div></div>' : ""}
       ${o.registered.length ? `<div class="jr-card"><h3>You are registered</h3>${o.registered.map((c) => { const can = c.me.status === "registered" && now >= c.checkin_at; return `<div style="padding:6px 0"><div class="ch-row"><button type="button" class="ch-link grow" data-comp="${esc(c.id)}">${esc(c.name)}</button>${statusHtml(c.status)}</div><p class="jr-small">${whenHtml(c, now)}</p>${can ? `<button type="button" class="jr-btn" data-act="checkin" data-id="${esc(c.id)}">Check in</button>` : ""}</div>`; }).join("")}</div>` : ""}

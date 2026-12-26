@@ -84,10 +84,10 @@ seconds, in a match every 15 seconds.
 
 | Check | Result |
 |---|---|
-| `pytest`, whole backend | @@PY@@ |
+| `pytest`, whole backend | 587 passed (56 for competitions) |
 | `node --test`, interface helpers | 376 passed (21 for competitions) |
 | `ruff check`, `ruff format --check`, `mypy` strict | clean |
-| axe (WCAG 2.0 and 2.1, A and AA, and best practice) | @@AXE@@ |
+| axe (WCAG 2.0 and 2.1, A and AA, and best practice) | one finding on 9 pages (a table that couldn't be scrolled with the keyboard), fixed; the pages are clean since |
 | Phone (390 px), tablet (820 px), desktop | no page overflow on 9 pages each; buttons are at least 44 px high on touch screens |
 
 axe finds only part of all accessibility problems, and no person used a screen reader. States always
@@ -98,7 +98,30 @@ have a word and a symbol, not only a color.
 "Browser" means real Chromium pages against a running server. Test names are in
 `backend/tests/test_competition_*.py`.
 
-@@SCEN@@
+| # | Scenario | Evidence |
+|---|---|---|
+| 1 | Toolbar | Browser: the icon is directly under Trading Challenges, the panel opens and closes, the chart is the same object after all pages |
+| 2 | Registration, capacity, duplicates | `test_capacity_and_withdrawal_before_the_start`, `test_registration_shows_and_requires_the_rules`. Browser: three people joined with a code, a fourth read "All places are taken." |
+| 3 | Shared market | `test_everyone_trades_the_same_market_on_an_account_of_their_own`. Browser: both players of a match were on one market with two accounts |
+| 4 | Isolated accounts | the same test, `test_somebody_elses_account_cannot_be_touched` |
+| 5 | Fair execution | `test_equal_orders_get_equal_fills` |
+| 6 | Live ranking | `test_a_private_competition_over_rest_and_websocket`. Browser: places and scores changed while three people traded |
+| 7 | Balanced scoring | `test_the_score_counts_risk_not_only_return` |
+| 8 | Rule breach | `test_a_loss_limit_eliminates_one_and_the_others_go_on`. Browser: eliminated at equity $48,976.22 against a limit of $49,000, position closed, others went on |
+| 9 | Ties | `test_ties_are_broken_in_the_published_order`, `test_shared_places_when_everything_is_equal` |
+| 10 | End with open positions | `test_open_positions_and_orders_are_settled_at_the_end`. Browser: two of three still had a position at the end |
+| 11 | Rating after a match | `test_a_finished_match_changes_both_ratings_once`. Browser: a full 12-minute match, 73.5 to 67.5 points, ratings 1500 to 1662 and 1500 to 1338. The same numbers come out of a separate calculation from the published paper |
+| 12 | Repeated completion | `test_results_are_provisional_first_and_finalized_once`, `test_an_assessment_reaches_the_academy_once` |
+| 13 | Lost connection | Browser: one participant left for 15 seconds; account and position were back, the market had gone on |
+| 14 | Platform outage | `test_a_restart_continues_everybody_from_the_same_moment`, `test_a_long_outage_cancels_for_everybody`, `test_a_stalled_server_extends_the_round_for_everybody`. @@OUT@@ |
+| 15 | Private competition | `test_private_competitions_need_the_code_and_change_no_rating`. Browser: created, played and finished; no rating changed |
+| 16 | Season end | `test_season_points_and_archive` |
+| 17 | Future prices | `test_no_route_gives_prices_from_the_future`, `test_nothing_about_the_coming_market_is_published`. The Strategy Tester doesn't exist, so that part can't be tested |
+| 18 | Manipulation | `test_results_cannot_be_sent_or_changed_by_a_client`, `test_somebody_elses_account_cannot_be_touched` |
+| 19 | Ranking cache | `test_a_large_leaderboard_is_paged_and_rebuilt_from_the_records`, `test_the_stored_result_can_be_calculated_again` |
+| 20 | Lessons and challenges | `test_a_loss_limit_eliminates_one_and_the_others_go_on` (the lesson and challenge named with the recorded reason), `test_an_assessment_reaches_the_academy_once`; links in the report in the browser |
+| 21 | Privacy | `test_public_data_never_carries_private_data`. Browser: another person's view of a profile |
+| 22 | Large leaderboard | the test of number 19 and the benchmark with 20,000 traders |
 
 ## 7. Benchmark
 

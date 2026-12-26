@@ -8,7 +8,9 @@ import pytest
 
 from soba.broker.models import AccountType
 from soba.broker.requests import OrderRequest
-from soba.competitions import repo, scoring
+from soba.challenges import catalog
+from soba.challenges.rules import RULES
+from soba.competitions import ranking, repo, scoring
 from soba.competitions.lifecycle import CS, PS
 from soba.competitions.service import CLOSE_MS, REVIEW_MS
 from tests.competitionkit import HOUR, MIN, SESSION, Arena, Live, definition, fails
@@ -183,6 +185,7 @@ def test_the_stored_result_can_be_calculated_again() -> None:
 
 def test_a_loss_limit_eliminates_one_and_the_others_go_on() -> None:
     a = Arena(definition(), users=3)
+    a.svc.challenges = catalog.load()
     live = a.started()
     x, y, z = a.users
     live.order(x, 200)
@@ -206,6 +209,10 @@ def test_a_loss_limit_eliminates_one_and_the_others_go_on() -> None:
     assert b[0]["rule_type"] == "static_drawdown" and b[0]["kind"] == "breach"
     rep = live.svc.views.result(x, p.id)
     assert rep["summary"]["outcome"] == "eliminated" and rep["events"]
+    # The report names what to study because of what was recorded, with the reason.
+    todo = {(r["kind"], r["target"]): r["why"] for r in rep["recommendations"]}
+    assert "drawdown was broken" in todo["lesson", RULES["static_drawdown"].lessons[0]]
+    assert "Drawdown control scored" in todo["challenge", "capital-protector"]
 
 
 def test_open_positions_and_orders_are_settled_at_the_end() -> None:
@@ -265,6 +272,23 @@ def test_shared_places_when_everything_is_equal() -> None:
     live.finish()
     rows = {r["user"]: r["place"] for r in live.table()}
     assert rows == {x: 1, y: 1, z: 3}
+
+
+def test_ties_are_broken_in_the_published_order() -> None:
+    base = {"score": "70", "drawdown_pct": "2", "compliance": "90", "return_pct": "1"}
+    rows = [
+        base | {"id": "last"},
+        base | {"id": "return", "return_pct": "1.000001"},
+        base | {"id": "compliance", "compliance": "95", "return_pct": "0"},
+        base | {"id": "drawdown", "drawdown_pct": "1.9", "compliance": "0", "return_pct": "-1"},
+        base | {"id": "score", "score": "70.000001", "drawdown_pct": "9"},
+        base | {"id": "last too"},
+    ]
+    got = [(n, r["id"]) for n, r in ranking.places(rows, ranking.key)]
+    assert [x for _, x in got[:4]] == ["score", "drawdown", "compliance", "return"]
+    assert [n for n, _ in got] == [1, 2, 3, 4, 5, 5]
+    assert ranking.decided_by(rows[1], rows[0]) == "return_pct"
+    assert ranking.decided_by(rows[0], rows[5]) is None
 
 
 def test_too_little_trading_is_not_placed() -> None:

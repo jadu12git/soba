@@ -80,6 +80,8 @@ def test_a_finished_match_changes_both_ratings_once() -> None:
     assert live.status == "finalized"
     rx, ry = (a.svc.duels.overview(u) for u in (x, y))
     want = update(Rating(), Rating(), 1.0)
+    # Two new players, worked out from Glickman's paper independently of this code.
+    assert round(want.rating, 1) == 1662.3 and round(want.rd, 1) == 290.3
     assert rx["rating"] == round(want.rating) and rx["matches"] == ry["matches"] == 1
     assert rx["wins"] == 1 and ry["losses"] == 1
     assert rx["rating"] - 1500 == 1500 - ry["rating"]
