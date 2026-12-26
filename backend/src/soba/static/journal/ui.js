@@ -68,17 +68,21 @@ export function showImage(src, caption) {
   openDialog(caption || "Screenshot", `<img class="full" src="${esc(src)}" alt="${esc(caption || "Screenshot")}">`, { wide: true, cancelLabel: "Close" });
 }
 
+const IN_COMPETITIONS = /^(competitions$|entry:|contest:)/;
 /**
- * The "Challenges" group of a scope list (journal and analytics): every challenge trade, and one
- * line per attempt. `want` keeps a requested attempt in the list while the others still load.
+ * The "Challenges" and "Competitions" groups of a scope list (journal and analytics): all their
+ * trades, and one line per attempt or competition entry. `want` keeps a requested one in the list
+ * while the others still load.
  */
 export function fillChallengeScopes(select, scopes, want = null, label = "") {
-  const group = select.querySelector(".chs");
   const list = [...scopes];
   if (want && want !== "challenges" && !list.some((s) => s.value === want)) list.unshift({ value: want, label: label || "This attempt" });
   const current = select.value;
-  if (!list.length && group.children.length) return;   // keep what is already there
-  group.hidden = !list.length;
-  group.innerHTML = list.length ? options(["challenges", ...list.map((s) => s.value)], null, { blank: null, label: (v) => (v === "challenges" ? "All challenge trades" : list.find((s) => s.value === v).label) }) : "";
+  for (const [cls, rows, all] of [["chs", list.filter((s) => !IN_COMPETITIONS.test(s.value)), "challenges"], ["cps", list.filter((s) => IN_COMPETITIONS.test(s.value)), null]]) {
+    const group = select.querySelector(`.${cls}`);
+    if (!group || (!rows.length && group.children.length)) continue;   // keep what is already there
+    group.hidden = !rows.length;
+    group.innerHTML = rows.length ? options([...(all ? [all] : []), ...rows.map((s) => s.value)], null, { blank: null, label: (v) => (v === all ? "All challenge trades" : rows.find((s) => s.value === v).label) }) : "";
+  }
   if (current) select.value = current;
 }

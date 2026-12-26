@@ -26,8 +26,9 @@ export function defaultFilters(prefs = {}) {
   return { period: "current", preset: prefs.default_preset ?? "all", basis: prefs.basis ?? "practice" };
 }
 
-/** "challenges", "challenge:<id>" or "attempt:<id>": challenge accounts, kept apart from practice. */
-export const isChallengeScope = (s) => s === "challenges" || /^(challenge|attempt):/.test(s ?? "");
+/** "challenges", "attempt:<id>", "competitions", "entry:<id>"...: challenge and competition
+ *  accounts, kept apart from practice. */
+export const isChallengeScope = (s) => s === "challenges" || s === "competitions" || /^(challenge|attempt|contest|entry):/.test(s ?? "");
 
 /** Filter object -> query params (drops empty values; arrays become comma lists). */
 export function toQuery(f, accountId) {

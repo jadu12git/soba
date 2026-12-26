@@ -227,7 +227,9 @@ indicators (swings, BOS/CHoCH, fair value gaps, order blocks...) are in
 trading rule: fills, margin, liquidation, the ledger) is described in
 [`docs/broker/PLAN.md`](docs/broker/PLAN.md). Trading Challenges (the rules, how each limit is
 calculated, and what was tested) are in [`docs/challenges/METHOD.md`](docs/challenges/METHOD.md) and
-[`docs/challenges/REPORT.md`](docs/challenges/REPORT.md).
+[`docs/challenges/REPORT.md`](docs/challenges/REPORT.md). Leaderboard & Competition (scores, ties,
+ratings, seasons, what was tested) is in [`docs/competitions/METHOD.md`](docs/competitions/METHOD.md)
+and [`docs/competitions/REPORT.md`](docs/competitions/REPORT.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >
@@ -257,6 +259,7 @@ passes CI.
 | `SOBA_ENGINE_INTERVAL_MS` | 50 | How often each market catches up to its clock |
 | `SOBA_CORS_ORIGINS` | none | Comma-separated origins allowed to call the REST API |
 | `SOBA_BROKER_DB` | `data/soba-broker.db` | SQLite file with accounts, orders and the ledger (relative to `backend/`) |
+| `SOBA_ADMIN_USERS` | none | Comma-separated user ids that may review integrity questions and appeals in competitions |
 
 ## How the engine works
 

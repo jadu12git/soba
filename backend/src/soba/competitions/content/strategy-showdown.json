@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "id": "strategy-showdown",
+  "name": "Strategy Showdown",
+  "format": "tournament",
+  "difficulty": "advanced",
+  "skills": [
+    "strategy",
+    "decisions"
+  ],
+  "summary": "Three unknown markets in a row; the average counts.",
+  "description": "Three rounds, each with a new account and a new market. What kind of market a round is stays hidden until it is over. Your result is the average of the three rounds, and a missed or eliminated round counts as 0.",
+  "learning_objectives": [
+    "Notice what kind of market you are in",
+    "Adapt instead of repeating one approach"
+  ],
+  "lessons": [
+    "swings-and-trends",
+    "support-resistance",
+    "expectancy"
+  ],
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "speed": 240,
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Round one",
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "trending",
+        "hidden": true
+      },
+      "sessions": 1
+    },
+    {
+      "id": "r2",
+      "name": "Round two",
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "ranging",
+        "hidden": true
+      },
+      "sessions": 1
+    },
+    {
+      "id": "r3",
+      "name": "Round three",
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "news_shocks",
+        "hidden": true
+      },
+      "sessions": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "8"
+      }
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "2"
+      }
+    }
+  ],
+  "scoring": {
+    "drawdown_zero": "8"
+  },
+  "participation": {
+    "min_trades": 1,
+    "min_active_periods": 1
+  },
+  "schedule": {
+    "every": 720,
+    "offset": 360,
+    "opens": 719,
+    "checkin": 10
+  },
+  "season_weight": "1.5",
+  "xp": 30
+}

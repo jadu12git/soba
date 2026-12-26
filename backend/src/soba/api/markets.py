@@ -46,8 +46,9 @@ def health() -> dict[str, object]:
 
 @router.get("/markets")
 def list_markets(request: Request) -> dict[str, object]:
-    """Markets anyone can open. A challenge's private market is only named to its owner."""
-    shared = [rt for rt in _registry(request) if rt.config.kind != "challenge"]
+    """Markets anyone can open. A challenge's or competition's market is only named to the people
+    who trade in it."""
+    shared = [rt for rt in _registry(request) if rt.config.kind not in ("challenge", "competition")]
     return {"markets": [rt.public_info() for rt in shared], "simulated": True}
 
 

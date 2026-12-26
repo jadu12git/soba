@@ -26,11 +26,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from soba.broker import calc, money
 from soba.broker.models import ExitReason, Order, OrderRole, OrderType, Position, RejectCode
 from soba.broker.service import AccountState, Broker, OrderReview, Rejection
+from soba.broker.store import Store
 from soba.challenges import conditions, objectives, repo, rules
 from soba.challenges import schema as s
 from soba.challenges.rules import Floor, mt, usd
@@ -49,10 +50,62 @@ SAMPLE_OPEN_MS = 60_000  # equity history: every simulated minute with a positio
 SAMPLE_FLAT_MS = 1_800_000
 MAX_ENTRIES = 2_000
 
+
+class Records(Protocol):
+    """Where a guard keeps its state, breaches and equity history. A challenge phase uses the
+    challenge tables (:class:`PhaseRecords`); a competition entry its own."""
+
+    def save(self, store: Store, key: str, state: PhaseState, ev: Evidence | None) -> None: ...
+
+    def load(self, store: Store, key: str) -> tuple[PhaseState, Evidence] | None: ...
+
+    def add_breach(
+        self,
+        store: Store,
+        key: str,
+        rule_id: str,
+        rule_type: str,
+        kind: str,
+        consequence: str,
+        event_seq: int,
+        sim_t: int,
+        now: int,
+        audit: dict[str, Any],
+    ) -> int: ...
+
+    def add_to_audit(self, store: Store, breach_id: int, data: dict[str, Any]) -> None: ...
+
+    def add_equity(
+        self,
+        store: Store,
+        key: str,
+        t: int,
+        state: PhaseState,
+        lo: Decimal,
+        hi: Decimal,
+        floors: dict[str, str],
+    ) -> None: ...
+
+
+class PhaseRecords:
+    save = staticmethod(repo.save_phase)
+    add_breach = staticmethod(repo.add_breach)
+    add_to_audit = staticmethod(repo.add_to_audit)
+    add_equity = staticmethod(repo.add_equity)
+
+    @staticmethod
+    def load(store: Store, key: str) -> tuple[PhaseState, Evidence] | None:
+        row = repo.phase(store, key)
+        return None if row is None else (row.state, row.evidence)
+
+
 FinishFn = Callable[["PhaseGuard", AccountState, str, dict[str, Any]], None]
 
 
 class PhaseGuard:
+    block = "challenge"  # the name of the live view and of the account events
+    records: Records = PhaseRecords()
+
     def __init__(
         self,
         broker: Broker,
@@ -92,7 +145,7 @@ class PhaseGuard:
 
     # ================================================================ persistence
     def persist(self, st: AccountState) -> None:
-        repo.save_phase(
+        self.records.save(
             self.broker.store,
             self.phase_id,
             self.state,
@@ -102,10 +155,9 @@ class PhaseGuard:
         self.touched = False
 
     def reload(self) -> None:
-        row = repo.phase(self.broker.store, self.phase_id)
-        if row is not None:
-            self.state = row.state
-            self.evidence = row.evidence
+        saved = self.records.load(self.broker.store, self.phase_id)
+        if saved is not None:
+            self.state, self.evidence = saved
         self.touched = self._evidence_dirty = False
         self._dirty = True
         self._modify.clear()
@@ -116,7 +168,7 @@ class PhaseGuard:
 
     # ===================================================================== events
     def _emit(self, st: AccountState, kind: str, data: dict[str, Any], sim: int) -> None:
-        self.broker._event(st, f"challenge.{kind}", data | {"phase": self.index + 1}, sim)
+        self.broker._event(st, f"{self.block}.{kind}", data | {"phase": self.index + 1}, sim)
 
     def on_event(
         self,
@@ -128,7 +180,7 @@ class PhaseGuard:
         position_id: str | None,
     ) -> None:
         """Collect evidence from the broker's own events (never from anything a client says)."""
-        if type_.startswith("challenge."):
+        if type_.startswith(f"{self.block}."):
             return
         self._dirty = True
         ev = self.evidence
@@ -302,19 +354,7 @@ class PhaseGuard:
         if self.finished():
             return
         if x.session >= self.phase.max_days:
-            left = [objectives.title(o) for o, p in self._progress if o.required and not p.met]
-            self._finish(
-                st,
-                "expired",
-                at,
-                {
-                    "code": "time_limit",
-                    "message": f"The phase ended after {self.phase.max_days} simulated sessions "
-                    "before every objective was reached. This is not a rule breach.",
-                    "missing": left,
-                },
-                ExitReason.CHALLENGE_END,
-            )
+            self._time_up(st, at)
             return
         refs = {f.rule.id: mt(f.threshold) for f in self._floors()}
         self._emit(
@@ -327,6 +367,22 @@ class PhaseGuard:
                 "thresholds": refs,
             },
             at,
+        )
+
+    def _time_up(self, st: AccountState, at: int) -> None:
+        """The last session of the phase is over."""
+        left = [objectives.title(o) for o, p in self._progress if o.required and not p.met]
+        self._finish(
+            st,
+            "expired",
+            at,
+            {
+                "code": "time_limit",
+                "message": f"The phase ended after {self.phase.max_days} simulated sessions "
+                "before every objective was reached. This is not a rule breach.",
+                "missing": left,
+            },
+            ExitReason.CHALLENGE_END,
         )
 
     # =================================================================== continuous
@@ -524,7 +580,7 @@ class PhaseGuard:
                 t,
             )
             ids.append(
-                repo.add_breach(
+                self.records.add_breach(
                     self.broker.store,
                     self.phase_id,
                     rid,
@@ -620,7 +676,7 @@ class PhaseGuard:
         if had:
             self._emit(st, "liquidation_completed", out, t)
         for i in ids:
-            repo.add_to_audit(self.broker.store, i, {"liquidation": out})
+            self.records.add_to_audit(self.broker.store, i, {"liquidation": out})
         return out
 
     def _check_streak(self, st: AccountState, m: dict[str, Any], t: int) -> None:
@@ -653,7 +709,7 @@ class PhaseGuard:
                 },
                 t,
             )
-            bid = repo.add_breach(
+            bid = self.records.add_breach(
                 self.broker.store,
                 self.phase_id,
                 r.id,
@@ -739,7 +795,7 @@ class PhaseGuard:
             },
             t,
         )
-        bid = repo.add_breach(
+        bid = self.records.add_breach(
             self.broker.store,
             self.phase_id,
             r.id,
@@ -878,7 +934,7 @@ class PhaseGuard:
             return
         lo, hi = (Decimal(v) for v in x.interval) if x.interval else (x.equity, x.equity)
         fl = {f.rule.id: mt(f.threshold) for f in self._floors()}
-        repo.add_equity(self.broker.store, self.phase_id, t, x, lo, hi, fl)
+        self.records.add_equity(self.broker.store, self.phase_id, t, x, lo, hi, fl)
         x.sampled_floors = fl
         x.sampled = t
         x.interval = []
@@ -1209,7 +1265,7 @@ class PhaseGuard:
             "consequence": rule.consequence,
             "trigger": {"kind": "order", "order_id": order_id, "symbols": []},
         }
-        repo.add_breach(
+        self.records.add_breach(
             self.broker.store,
             self.phase_id,
             rule.id,

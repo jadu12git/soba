@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "format": "assessment",
+  "capacity": {
+    "min": 1,
+    "max": 1
+  },
+  "attempts": 3,
+  "xp": 20,
+  "id": "assess-gold",
+  "name": "Gold Assessment",
+  "difficulty": "intermediate",
+  "skills": [
+    "execution",
+    "risk"
+  ],
+  "summary": "Ranked, alone and at any time: the gold-inspired market.",
+  "description": "One simulated day on the gold-inspired market, at a time you choose. Each attempt uses a market you have not seen, from scenarios of similar difficulty. You have three attempts per season and the best one counts.",
+  "learning_objectives": [
+    "Size positions for a market that moves fast"
+  ],
+  "lessons": [
+    "position-sizing",
+    "spread-and-costs"
+  ],
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "speed": 120,
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Assessment",
+      "market": {
+        "instruments": [
+          "XAUUSD"
+        ],
+        "environment": "mixed",
+        "hidden": true
+      },
+      "sessions": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "8"
+      }
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "2"
+      }
+    }
+  ],
+  "scoring": {
+    "drawdown_zero": "8"
+  },
+  "participation": {
+    "min_trades": 2,
+    "min_active_periods": 2
+  },
+  "season_weight": "0.6"
+}

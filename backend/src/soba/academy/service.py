@@ -38,6 +38,7 @@ from soba.broker.instruments import BrokerInstrument
 from soba.broker.requests import OrderRequest, ProtectionRequest
 from soba.broker.store import Store
 from soba.challenges import repo as challenge_repo
+from soba.competitions import awards
 from soba.market.candles import Timeframe
 from soba.market.clock import wall_ms
 
@@ -478,6 +479,7 @@ class Academy:
             )
         }
         ch = self._challenge_record(user)
+        facts = awards.facts(self.store, user)
         out = []
         for a in self.cat.curriculum.achievements:
             have, need = {
@@ -495,6 +497,7 @@ class Academy:
                 "challenge_category_passed": (int(a.ref in ch["categories"]), 1),
                 "challenge_plan_followed": (len(ch["plan"]), a.count),
                 "challenges_reviewed": (len(ch["reviewed"]), a.count),
+                "competition": (len(facts.get(a.ref, [])), a.count),
             }[a.rule]
             out.append(
                 {
@@ -607,6 +610,47 @@ class Academy:
                 why,
                 len(rows),
             )
+
+    # =========================================================== competitions
+    def lessons_completed(self, user: str) -> set[str]:
+        return set(self._completed(user))
+
+    def competition_achievements(self, user: str) -> list[dict[str, Any]]:
+        """Earned competitive achievements, for results and public profiles."""
+        return [
+            a
+            for a in self._achievement_progress(user)
+            if a["rule"] == "competition" and a["earned_at"] is not None
+        ]
+
+    def sync_competitions(self, user: str, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """XP, achievements and recommendations from finalized official results. Like
+        :meth:`sync_challenges` it can run any number of times. Places, profits, ratings and the
+        number of competitions earn no XP."""
+        out: list[dict[str, Any]] = []
+        found: dict[str, list[tuple[dict[str, Any], str]]] = defaultdict(list)
+        with self.store.tx():
+            for r in results:
+                if r["valid"]:
+                    key = f"competition:{r['def_id']}"
+                    out += self._xp(user, key, r["xp"], "competition", r["def_id"])
+                    if r["safe"]:
+                        n = M.XP_RULES["competition_risk"][0]
+                        key = f"competition-risk:{r['def_id']}"
+                        out += self._xp(user, key, n, "risk control", r["def_id"])
+                for x in r["recommendations"]:
+                    if x["kind"] == "lesson" and self.cat.published(x["target"]):
+                        found[x["target"]].append((x, r["participant_id"]))
+            if self.profile(user)["prefs"]["recommendations"]:
+                for target, rows in found.items():
+                    why = f"{rows[-1][0]['why']} (competition)"
+                    ev = {"source": "competition", "results": [p for _, p in rows],
+                          "count": len(rows)}  # fmt: skip
+                    self._upsert_rec(
+                        user, "competition_review", "risk", "lesson", target, ev, why, len(rows)
+                    )
+            out += self._achievements(user)
+        return out
 
     def _achievements(self, user: str) -> list[dict[str, Any]]:
         """Idempotent: an achievement row can only be inserted once."""

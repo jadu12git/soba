@@ -393,7 +393,7 @@ def _instruments(r: s.AllowedInstruments, p: Projection) -> Check:
         ok,
         f"{p.symbol} is permitted"
         if ok
-        else f"{p.symbol} can't be traded in this challenge. Permitted: {', '.join(r.symbols)}",
+        else f"{p.symbol} can't be traded here. Permitted: {', '.join(r.symbols)}",
         p.symbol,
         ", ".join(r.symbols),
     )
@@ -502,7 +502,7 @@ def _open_risk(r: s.MaxOpenRisk, p: Projection) -> Check:
 def _stop(r: s.RequireStop, p: Projection) -> Check:
     return Check(
         p.has_stop,
-        "Has a stop loss" if p.has_stop else "This challenge needs a stop loss on every new trade",
+        "Has a stop loss" if p.has_stop else "The rules need a stop loss on every new trade",
     )
 
 
@@ -616,7 +616,7 @@ def _explain_floor(r: Any, initial: Decimal, hour: int) -> Explanation:
             "session_balance": "the balance at the start of the session",
             "session_equity": "the equity at the start of the session",
             "session_higher": "the higher of balance and equity at the start of the session",
-            "initial": "the challenge's starting balance",
+            "initial": "the starting balance",
         }[r.reference]
         base = "the starting balance" if r.pct_base == "initial" else "that reference"
         gains = (
@@ -647,7 +647,7 @@ def _explain_floor(r: Any, initial: Decimal, hour: int) -> Explanation:
         allow = r.limit.money(initial)
         return Explanation(
             f"The account may never fall {usd(allow)} below where it started.",
-            f"The threshold is fixed at {usd(initial - allow)} for the whole phase. It never "
+            f"The threshold is fixed at {usd(initial - allow)} from start to end. It never "
             f"moves, whatever you gain. {_measure_text(r.measure)} {_eq(r)}",
             f"Starting at {usd(initial)}, the threshold is {usd(initial - allow)}. After a profit "
             f"of {usd(allow)} it is still {usd(initial - allow)}, so more room is left.",

@@ -30,7 +30,7 @@ export function createWorkspace(ctx) {
   root.innerHTML = `
     <div class="jr-ws-top"><h1>Trading journal</h1><span class="jr-pill sim">Simulated practice</span>
       <label class="jr-small jr-muted">Show <select class="scope" aria-label="Which trades to include">
-        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup></select></label>
+        <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup><optgroup class="cps" label="Competitions" hidden></optgroup></select></label>
       <span class="grow"></span>
       <button type="button" class="jr-ibtn exp" data-f="csv">Export CSV</button><button type="button" class="jr-ibtn exp" data-f="json">JSON</button><button type="button" class="jr-ibtn exp" data-f="md">Markdown</button>
       <button type="button" class="jr-btn close">Back to chart</button></div>
@@ -44,7 +44,7 @@ export function createWorkspace(ctx) {
 
   const scope = () => {
     const aid = ctx.accountId();
-    if (scopeKind === "challenges" || scopeKind.startsWith("attempt:")) return { account_id: scopeKind, period_id: "all" };
+    if (scopeKind === "challenges" || scopeKind === "competitions" || /^(attempt|entry|contest):/.test(scopeKind)) return { account_id: scopeKind, period_id: "all" };
     if (scopeKind === "everything" || !aid) return {};
     return scopeKind === "all" ? { account_id: aid, period_id: "all" } : { account_id: aid };
   };

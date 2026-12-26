@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "id": "volatility-arena",
+  "name": "Volatility Arena",
+  "format": "tournament",
+  "difficulty": "advanced",
+  "skills": [
+    "risk",
+    "decisions"
+  ],
+  "summary": "A nervous crypto-inspired market with sudden moves.",
+  "description": "Bitcoin- and Ethereum-inspired markets with higher volatility and more shocks than usual. Prices can jump past a stop loss, so size matters more than being right.",
+  "learning_objectives": [
+    "Reduce size when volatility rises",
+    "Plan for a stop that fills beyond its price"
+  ],
+  "lessons": [
+    "position-sizing",
+    "drawdown",
+    "spread-and-costs"
+  ],
+  "account": {
+    "balance": "50000",
+    "leverage": 5
+  },
+  "speed": 120,
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Arena",
+      "market": {
+        "instruments": [
+          "BTCUSD",
+          "ETHUSD"
+        ],
+        "environment": "high_volatility",
+        "hidden": false
+      },
+      "sessions": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "12"
+      }
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "2"
+      }
+    },
+    {
+      "id": "leverage",
+      "type": "max_leverage",
+      "max": "3"
+    }
+  ],
+  "scoring": {
+    "drawdown_zero": "12",
+    "return_low": "-12",
+    "return_high": "15"
+  },
+  "participation": {
+    "min_trades": 2,
+    "min_active_periods": 2
+  },
+  "schedule": {
+    "every": 240,
+    "offset": 90,
+    "opens": 239,
+    "checkin": 10
+  },
+  "xp": 20
+}

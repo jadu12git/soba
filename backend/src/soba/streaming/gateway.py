@@ -21,7 +21,14 @@ from fastapi import WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
 from soba.broker.auth import Identity
+from soba.broker.errors import BrokerError
 from soba.broker.service import AccountEvent, AccountSnapshot, Broker, account_topic
+from soba.competitions.service import (
+    Competitions,
+    CompetitionUpdate,
+    competition_topic,
+    user_topic,
+)
 from soba.config import Settings
 from soba.core.prices import PriceFormat
 from soba.market.candles import Timeframe
@@ -40,6 +47,7 @@ from soba.streaming.protocol import (
     Ping,
     SubscribeAccount,
     SubscribeCandles,
+    SubscribeCompetitions,
     SubscribeOrderFlow,
     SubscribeQuotes,
     SubscribeWatch,
@@ -87,10 +95,12 @@ class StreamConnection:
         settings: Settings,
         broker: Broker | None = None,
         identity: Identity | None = None,
+        competitions: Competitions | None = None,
     ) -> None:
         self.ws = ws
         self.broker = broker
         self.identity = identity
+        self.competitions = competitions
         self.registry = registry
         self.hub = hub
         self.settings = settings
@@ -151,6 +161,7 @@ class StreamConnection:
         | SubscribeOrderFlow
         | SubscribeAccount
         | SubscribeWatch
+        | SubscribeCompetitions
         | Unsubscribe
         | Ping,
     ) -> None:
@@ -167,6 +178,8 @@ class StreamConnection:
             self._subscribe_account(msg)
         elif isinstance(msg, SubscribeWatch):
             self._subscribe_watch(msg)
+        elif isinstance(msg, SubscribeCompetitions):
+            self._subscribe_competitions(msg)
         else:
             self._subscribe(msg)
 
@@ -206,6 +219,52 @@ class StreamConnection:
         self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
         self._send_control(
             {"type": "snapshot", "id": msg.id, "seq": 0, "channel": "account", **snap}
+        )
+
+    def _subscribe_competitions(self, msg: SubscribeCompetitions) -> None:
+        """Competitions: your own messages and, optionally, one competition's public ones.
+
+        ``events_seq`` in the snapshot is the last life-cycle event; after a gap, REST
+        /v1/competitions/{id}/events?after=<seq> has the ones in between.
+        """
+        if msg.id in self.subs:
+            self._error(msg.id, "duplicate_id", "subscription id already in use")
+            return
+        if len(self.subs) >= self.settings.max_subscriptions:
+            self._error(msg.id, "too_many_subscriptions", "subscription limit reached")
+            return
+        svc = self.competitions
+        if svc is None or self.identity is None:
+            self._error(msg.id, "unavailable", "competitions are not available on this server")
+            return
+        user = self.identity.user_for(msg.token)
+        if user is None:
+            self._error(msg.id, "unauthorized", "invalid token")
+            return
+        mailbox = Mailbox(self.wake.set, self.settings.max_pending_finals)
+        topics: tuple[Topic, ...] = (user_topic(user),)
+        snap: dict[str, Any] = {
+            "server_time": wall_ms(),
+            "unread": svc.people.notifications(user, 1)["unread"],
+        }
+        with svc.broker.lock:
+            if msg.competition is not None:
+                try:
+                    c = svc.visible(user, msg.competition)
+                    snap["competition"] = svc.views.detail(user, c)
+                    if c.mode != "solo":
+                        snap["standings"] = svc.views.standings(user, c)
+                except BrokerError as e:
+                    self._error(msg.id, e.code, e.message)
+                    return
+                topics += (competition_topic(c.id),)
+            for topic in topics:
+                self.hub.subscribe(topic, mailbox)
+        fmt = PriceFormat(Decimal("1"), 1, 0)
+        self.subs[msg.id] = _Subscription(msg.id, "", topics[0], mailbox, fmt, topics=topics)
+        self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
+        self._send_control(
+            {"type": "snapshot", "id": msg.id, "seq": 0, "channel": "competitions", **snap}
         )
 
     def _subscribe_watch(self, msg: SubscribeWatch) -> None:
@@ -462,6 +521,14 @@ class StreamConnection:
             return {"type": "account_event", "id": sub.id, "seq": sub.seq + 1, "event": item.event}
         if isinstance(item, AccountSnapshot):
             return {"type": "account", "id": sub.id, "seq": sub.seq + 1, **item.data}
+        if isinstance(item, CompetitionUpdate):
+            return {
+                "type": "competition",
+                "id": sub.id,
+                "seq": sub.seq + 1,
+                "kind": item.kind,
+                "data": item.data,
+            }
         if isinstance(item, QuoteUpdate):
             return {
                 "type": "quote",

@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from soba.api import academy as academy_api
 from soba.api import analytics as analytics_api
 from soba.api import broker as broker_api
 from soba.api import challenges as challenges_api
+from soba.api import competitions as competitions_api
 from soba.api import journal as journal_api
 from soba.api import markets, problems
 from soba.api import watchlists as watchlists_api
@@ -33,6 +35,7 @@ from soba.broker.service import Broker
 from soba.broker.store import Store
 from soba.challenges.repo import AttemptRow
 from soba.challenges.service import Challenges
+from soba.competitions.service import Competitions
 from soba.config import Settings
 from soba.journal.service import Journal
 from soba.market.candles import Timeframe
@@ -115,6 +118,11 @@ def create_app(
     # Challenges first: it makes the markets of earlier attempts known to the broker again, which
     # the journal and the analytics need to read those attempts' trades.
     challenges = Challenges(broker, registry, hub, settings.master_secret, wall)
+    competitions = Competitions(
+        broker, registry, hub, settings.master_secret, wall,
+        admins=frozenset(settings.admin_users),
+        executor=ThreadPoolExecutor(2, thread_name_prefix="competition-market"),
+    )  # fmt: skip
     # The journal listens to the broker (after each commit) and writes only journal tables.
     journal = Journal(store, broker, registry, wall)
     broker.add_listener(journal.on_broker_events)
@@ -126,6 +134,7 @@ def create_app(
     for rt in registry:
         rt.add_tick_listener(analytics.recorder.on_ticks)
     challenges.tick_listeners.append(analytics.recorder.on_ticks)
+    competitions.tick_listeners.append(analytics.recorder.on_ticks)
     analytics.recorder.compact()
     # The Academy reads its versioned content once at start (an invalid curriculum stops the
     # server, like a failed migration). Labs trade on a separate lab broker and database.
@@ -138,6 +147,17 @@ def create_app(
 
     challenges.on_ended.append(after_challenge)
     challenges.finish_pending()
+    competitions.challenges = {k: d for k, d in challenges.official.items() if d.official}
+    competitions.learned = academy.lessons_completed
+    competitions.earned = academy.competition_achievements
+
+    def after_competition(user: str) -> None:
+        for e in academy.sync_competitions(user, competitions.views.lessons_from(user)):
+            if e["type"] == "achievement.unlocked":
+                data = {"title": "Achievement earned", "text": e["title"]}
+                competitions.people.notify(user, f"achievement:{e['id']}", "results", data)
+
+    competitions.on_rewarded.append(after_competition)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -145,9 +165,12 @@ def create_app(
             for rt in registry:
                 rt.start(settings.engine_interval_ms / 1000.0)
         runner = asyncio.create_task(challenges.run_forever(), name="challenges")
+        contests = asyncio.create_task(competitions.run_forever(), name="competitions")
         yield
         runner.cancel()
-        await asyncio.gather(runner, return_exceptions=True)
+        contests.cancel()
+        await asyncio.gather(runner, contests, return_exceptions=True)
+        await competitions.shutdown()
         await challenges.shutdown()
         for rt in registry:
             await rt.stop()
@@ -169,6 +192,7 @@ def create_app(
     app.state.academy = academy
     app.state.challenges = challenges
     app.state.challenge_locks = {}
+    app.state.competitions = competitions
     app.state.challenge_builds = asyncio.Semaphore(2)  # markets built at once; the rest wait
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
@@ -187,10 +211,13 @@ def create_app(
     app.include_router(analytics_api.router)
     app.include_router(academy_api.router)
     app.include_router(challenges_api.router)
+    app.include_router(competitions_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:
-        await StreamConnection(ws, registry, hub, settings, broker, app.state.identity).serve()
+        await StreamConnection(
+            ws, registry, hub, settings, broker, app.state.identity, competitions
+        ).serve()
 
     # Serve files in soba/static/ (like chart-view-controls.js) at /static/<name>.
     #

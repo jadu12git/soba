@@ -90,6 +90,17 @@ class SubscribeWatch(_Msg):
     period: Literal["24h", "day", "1h"] = "24h"
 
 
+class SubscribeCompetitions(_Msg):
+    """Your competition notifications and match-making messages and, when ``competition`` is
+    given, the live standings and life-cycle events of that competition."""
+
+    op: Literal["subscribe"]
+    channel: Literal["competitions"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    token: Annotated[str, Field(max_length=100)]
+    competition: Annotated[str, Field(max_length=64)] | None = None
+
+
 class Unsubscribe(_Msg):
     op: Literal["unsubscribe"]
     id: Annotated[str, Field(pattern=ID_PATTERN)]
@@ -105,6 +116,7 @@ ClientMessage = (
     | SubscribeOrderFlow
     | SubscribeAccount
     | SubscribeWatch
+    | SubscribeCompetitions
     | Unsubscribe
     | Ping
 )
@@ -128,9 +140,12 @@ def parse_client_message(data: object) -> ClientMessage:
             model = SubscribeAccount
         elif channel == "watch":
             model = SubscribeWatch
+        elif channel == "competitions":
+            model = SubscribeCompetitions
         else:
             raise ValueError(
-                "channel must be 'candles', 'quotes', 'orderflow', 'account' or 'watch'"
+                "channel must be 'candles', 'quotes', 'orderflow', 'account', 'watch' or "
+                "'competitions'"
             )
     elif op == "unsubscribe":
         model = Unsubscribe

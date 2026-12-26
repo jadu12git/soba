@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from soba import scopes
 from soba.analytics import definitions as defs
 from soba.analytics import equity as eq
 from soba.analytics import metrics as mx
@@ -40,7 +41,6 @@ from soba.analytics.filters import (
 )
 from soba.broker.service import Broker
 from soba.broker.store import Store
-from soba.challenges import links
 from soba.journal.service import Journal
 from soba.journal.text import JournalError, not_found
 from soba.market.clock import wall_ms
@@ -136,8 +136,8 @@ class Analytics:
     def _ctx(self, user: str, q: dict[str, Any]) -> Ctx:
         f = Filters.parse(q)
         found = None
-        if links.is_group(f.account_id):
-            found = links.group(self.store, user, str(f.account_id))
+        if scopes.is_group(f.account_id):
+            found = scopes.group(self.store, user, str(f.account_id))
             if found is None:
                 raise not_found("attempt")
             self.journal.sync(user, found[0])
@@ -175,8 +175,9 @@ class Analytics:
                 )
             single = acc["id"]
         else:
-            # Challenge accounts have their own scopes; they never mix into practice results.
-            accounts = [k for k, a in ds.accounts.items() if a["type"] != "challenge"]
+            # Challenge and competition accounts have their own scopes; they never mix into
+            # practice results.
+            accounts = [k for k, a in ds.accounts.items() if a["type"] not in scopes.SPECIAL]
             periods = [p["id"] for p in ds.periods.values() if p["account_id"] in accounts]
             label = f"All {len(accounts)} practice accounts, all periods"
             single = None

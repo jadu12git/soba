@@ -134,7 +134,7 @@ export function createTicket(wrap, ctx) {
   function renderPreview(p) {
     const est = $(".est");
     if (!p.valid) {
-      est.innerHTML = `<p class="bad"><b>${p.rule_id ? "A challenge rule refuses this order:" : "Can't place this order:"}</b> ${esc(p.message)}</p>`;
+      est.innerHTML = `<p class="bad"><b>${p.rule_id ? "A rule of this account refuses the order:" : "Can't place this order:"}</b> ${esc(p.message)}</p>`;
       updateButton();
       return;
     }
