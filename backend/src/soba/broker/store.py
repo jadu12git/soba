@@ -44,10 +44,11 @@ from soba.broker.models import (
     Trailing,
 )
 
-SCHEMA_VERSION = 7  # 2: executions unique per (order, quote, price level); 3: watchlists;
+SCHEMA_VERSION = 8  # 2: executions unique per (order, quote, price level); 3: watchlists;
 # 4: trading journal (journal_* tables; see soba/journal/service.py);
 # 5: performance analytics (analytics_* tables; see soba/analytics/);
 # 6: trading academy (academy_* tables; see soba/academy/service.py)
+# 7: trading challenges; 8: competitions (competition* tables; see soba/competitions/)
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -809,6 +810,227 @@ CREATE TABLE IF NOT EXISTS challenge_prefs (
   user_id TEXT PRIMARY KEY REFERENCES users(id),
   data TEXT NOT NULL
 );
+-- Version 8: competitions (soba/competitions). Money again lives only in the account tables: every
+-- participant has an own account (type "competitive") per round. Scores and places are derived from
+-- these records and stored with their inputs; leaderboards can always be rebuilt from them.
+CREATE TABLE IF NOT EXISTS competition_seasons (
+  id TEXT PRIMARY KEY,                -- "2030-q1"
+  number INTEGER NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  status TEXT NOT NULL,               -- active | finalizing | archived
+  rules TEXT NOT NULL,                -- JSON: how points were counted in this season
+  archive TEXT,                       -- JSON: final standings, written once
+  archived_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS competitions (
+  id TEXT PRIMARY KEY,
+  slot TEXT NOT NULL UNIQUE,          -- template and time (or season, match, owner's request)
+  def_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  fingerprint TEXT NOT NULL,          -- sha256 of the snapshot
+  definition TEXT NOT NULL,           -- JSON snapshot, never changed after publication
+  mode TEXT NOT NULL,                 -- live | solo | duel
+  ranked INTEGER NOT NULL,
+  owner_id TEXT REFERENCES users(id), -- private competitions only
+  code_hash TEXT,
+  season_id TEXT REFERENCES competition_seasons(id),
+  status TEXT NOT NULL,
+  opens_at INTEGER NOT NULL,
+  checkin_at INTEGER NOT NULL,
+  closes_at INTEGER NOT NULL,
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,           -- planned end; moves with an outage
+  ended_at INTEGER,
+  finalized_at INTEGER,
+  round INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS competitions_status ON competitions(status, starts_at);
+CREATE TABLE IF NOT EXISTS competition_participants (
+  id TEXT PRIMARY KEY,
+  competition_id TEXT NOT NULL REFERENCES competitions(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  attempt INTEGER NOT NULL DEFAULT 1, -- solo assessments allow several
+  status TEXT NOT NULL,
+  outcome TEXT,                       -- completed | eliminated | withdrawn | disqualified
+  reason TEXT NOT NULL DEFAULT '{}',
+  registered_at INTEGER NOT NULL,
+  checked_in_at INTEGER,
+  started_at INTEGER,
+  ended_at INTEGER,
+  finalized_at INTEGER,
+  score TEXT,                         -- final score with 6 decimals; NULL while undecided
+  eligible INTEGER,                   -- may be placed (NULL while undecided)
+  place INTEGER,
+  result TEXT,                        -- JSON: scoring version, inputs, weights, components
+  report TEXT,
+  UNIQUE (competition_id, user_id, attempt)
+);
+CREATE INDEX IF NOT EXISTS competition_participants_user
+  ON competition_participants(user_id, registered_at);
+CREATE TABLE IF NOT EXISTS competition_rooms (
+  id TEXT PRIMARY KEY,                -- the market id
+  competition_id TEXT NOT NULL REFERENCES competitions(id),
+  participant_id TEXT,                -- solo assessments: whose room this is
+  round INTEGER NOT NULL,
+  instance TEXT NOT NULL,
+  status TEXT NOT NULL,               -- preparing | active | ended | canceled
+  start_sim INTEGER NOT NULL,
+  end_sim INTEGER NOT NULL,
+  sim INTEGER NOT NULL,               -- simulated time every account of the room is saved at
+  started_at INTEGER,
+  ended_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS competition_rooms_competition ON competition_rooms(competition_id);
+CREATE TABLE IF NOT EXISTS competition_entries (  -- one participant's account in one round
+  id TEXT PRIMARY KEY,
+  participant_id TEXT NOT NULL REFERENCES competition_participants(id),
+  round INTEGER NOT NULL,
+  room_id TEXT NOT NULL REFERENCES competition_rooms(id),
+  account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id),
+  status TEXT NOT NULL,               -- active | completed | eliminated | withdrawn | void
+  state TEXT NOT NULL,
+  evidence TEXT NOT NULL,
+  result TEXT,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  UNIQUE (participant_id, round)
+);
+CREATE INDEX IF NOT EXISTS competition_entries_room ON competition_entries(room_id);
+CREATE TABLE IF NOT EXISTS competition_breaches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry_id TEXT NOT NULL REFERENCES competition_entries(id),
+  rule_id TEXT NOT NULL,
+  rule_type TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  consequence TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  sim_t INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  audit TEXT NOT NULL,
+  UNIQUE (entry_id, rule_id, seq)
+);
+CREATE TABLE IF NOT EXISTS competition_equity (
+  entry_id TEXT NOT NULL REFERENCES competition_entries(id),
+  t INTEGER NOT NULL,
+  equity TEXT NOT NULL,
+  low TEXT NOT NULL,
+  high TEXT NOT NULL,
+  balance TEXT NOT NULL,
+  PRIMARY KEY (entry_id, t)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS competition_events (   -- lifecycle, gap-free per competition
+  competition_id TEXT NOT NULL REFERENCES competitions(id),
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (competition_id, seq)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS competition_ratings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  rating REAL NOT NULL,
+  rd REAL NOT NULL,
+  volatility REAL NOT NULL,
+  matches INTEGER NOT NULL,
+  wins INTEGER NOT NULL,
+  losses INTEGER NOT NULL,
+  draws INTEGER NOT NULL,
+  best REAL,                          -- best rating after the provisional matches
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS competition_rating_history (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  competition_id TEXT NOT NULL REFERENCES competitions(id),
+  number INTEGER NOT NULL,            -- 1st, 2nd, ... rated match
+  opponent_id TEXT NOT NULL REFERENCES users(id),
+  outcome REAL NOT NULL,              -- 1 win, 0.5 draw, 0 loss
+  before TEXT NOT NULL,               -- JSON: rating, rd, volatility
+  after TEXT NOT NULL,
+  opponent TEXT NOT NULL,             -- JSON: the opponent's rating and rd used
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, competition_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS competition_points (   -- seasonal points, once per competition
+  season_id TEXT NOT NULL REFERENCES competition_seasons(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  competition_id TEXT NOT NULL REFERENCES competitions(id),
+  points TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (season_id, user_id, competition_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS competition_board_days (   -- ranks at the start of a day (movement)
+  board TEXT NOT NULL,
+  day TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  rank INTEGER NOT NULL,
+  PRIMARY KEY (board, day, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS competition_profiles (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  handle TEXT NOT NULL UNIQUE,        -- public id; the user id is never shown
+  username TEXT,
+  username_key TEXT UNIQUE,           -- normalized, so look-alikes collide
+  avatar TEXT NOT NULL,
+  visibility TEXT NOT NULL,           -- public | limited
+  prefs TEXT NOT NULL DEFAULT '{}',
+  renamed_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS competition_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  key TEXT NOT NULL,                  -- one notification per fact
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  read_at INTEGER,
+  UNIQUE (user_id, key)
+);
+CREATE TABLE IF NOT EXISTS competition_flags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id TEXT REFERENCES competitions(id),
+  participant_id TEXT REFERENCES competition_participants(id),
+  user_id TEXT REFERENCES users(id),
+  kind TEXT NOT NULL,
+  key TEXT NOT NULL UNIQUE,
+  holds INTEGER NOT NULL,             -- 1 = the result waits for a decision
+  evidence TEXT NOT NULL,
+  status TEXT NOT NULL,               -- open | dismissed | upheld | expired
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  decided_by TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS competition_flags_open ON competition_flags(status, competition_id);
+CREATE TABLE IF NOT EXISTS competition_appeals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  participant_id TEXT NOT NULL UNIQUE REFERENCES competition_participants(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  text TEXT NOT NULL,
+  status TEXT NOT NULL,               -- open | accepted | rejected
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  note TEXT
+);
+CREATE TABLE IF NOT EXISTS competition_audit (    -- every administrative action, append only
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  before TEXT NOT NULL,
+  after TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS competition_audit_no_update BEFORE UPDATE ON competition_audit
+  BEGIN SELECT RAISE(ABORT, 'the audit log is append only'); END;
+CREATE TRIGGER IF NOT EXISTS competition_audit_no_delete BEFORE DELETE ON competition_audit
+  BEGIN SELECT RAISE(ABORT, 'the audit log is append only'); END;
 """
 )
 
@@ -854,7 +1076,7 @@ class Store:
                 if row[0] < 2:
                     self._upgrade_to_2()
                 if row[0] < SCHEMA_VERSION:
-                    # Versions 3 to 7 only add tables and indexes (created above by
+                    # Versions 3 to 8 only add tables and indexes (created above by
                     # CREATE ... IF NOT EXISTS), so nothing else has to change.
                     self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 

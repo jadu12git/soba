@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "format": "duel",
+  "capacity": {
+    "min": 2,
+    "max": 2
+  },
+  "season_weight": "0",
+  "xp": 10,
+  "speed": 120,
+  "participation": {
+    "min_trades": 1,
+    "min_active_periods": 1
+  },
+  "id": "duel-gold",
+  "name": "Gold Duel",
+  "difficulty": "intermediate",
+  "skills": [
+    "risk",
+    "execution"
+  ],
+  "summary": "One opponent on the gold-inspired market, twelve minutes.",
+  "description": "Two traders with a similar rating trade the same gold-inspired market for one simulated day. The higher score wins and only this result changes the head-to-head rating.",
+  "learning_objectives": [
+    "Trade your own plan while somebody else trades theirs"
+  ],
+  "lessons": [
+    "position-sizing",
+    "planned-risk"
+  ],
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Duel",
+      "market": {
+        "instruments": [
+          "XAUUSD"
+        ],
+        "environment": "mixed",
+        "hidden": false
+      },
+      "sessions": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "8"
+      }
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "2"
+      }
+    }
+  ],
+  "scoring": {
+    "components": [
+      {
+        "id": "return",
+        "weight": 50
+      },
+      {
+        "id": "drawdown",
+        "weight": 35
+      },
+      {
+        "id": "compliance",
+        "weight": 15
+      }
+    ],
+    "drawdown_zero": "8",
+    "return_low": "-8",
+    "return_high": "8"
+  }
+}

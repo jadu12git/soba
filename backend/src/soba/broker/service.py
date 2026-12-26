@@ -160,6 +160,7 @@ class AccountGuard(Protocol):
     transaction as the brokerage change, so the two can never disagree."""
 
     touched: bool  # set by the broker when the account changed since the last ``persist``
+    block: str  # under which name ``view`` joins the account summary: challenge | competition
 
     def review_order(self, st: AccountState, review: OrderReview) -> dict[str, Any]: ...
 
@@ -272,9 +273,13 @@ class Broker:
         self._listeners: list[Callable[[str, list[dict[str, Any]]], None]] = []
         # Extra account rules per market (one private market per challenge phase).
         self.guards: dict[str, AccountGuard] = {}
+        # Rules per account, for markets that many guarded accounts share (competitions).
+        self.account_guards: dict[str, AccountGuard] = {}
         self._last_mark_save = 0
         # Simulated depth of the latest quote per (market, symbol), as it is used up by fills.
-        self._depth: dict[tuple[str, str], tuple[int, dict[bool, list[list[Any]]]]] = {}
+        # In a competition every account trades against its own copy (third key), so one
+        # participant's size never worsens another's price.
+        self._depth: dict[tuple[str, str, str], tuple[int, dict[bool, list[list[Any]]]]] = {}
         self.stats = {"ticks": 0, "fills": 0, "duplicate_ticks": 0}
         self._load()
 
@@ -404,7 +409,9 @@ class Broker:
                 raise
 
     def _guard(self, st: AccountState | None) -> AccountGuard | None:
-        return self.guards.get(st.account.market_id) if st is not None and self.guards else None
+        if st is None:
+            return None
+        return self.account_guards.get(st.account.id) or self.guards.get(st.account.market_id)
 
     # ======================================================== attachable markets
     def attach_market(self, market: MarketView) -> None:
@@ -693,10 +700,11 @@ class Broker:
                 "unsupported_account_type",
                 "Only practice accounts can be created here (a challenge creates its own account)",
             )
-        if market.kind == "challenge":
+        if market.kind in ("challenge", "competition"):
             raise invalid(
                 "challenge_market",
-                "This market belongs to a challenge; it only serves the challenge's own account",
+                f"This market belongs to a {market.kind}; it only serves that {market.kind}'s own "
+                "accounts",
             )
         self._check_balance_leverage(initial_balance, leverage)
         now = self.wall()
@@ -763,6 +771,7 @@ class Broker:
         """Drop an account from memory after the transaction that created it was rolled back."""
         with self.lock:
             st = self.accounts.pop(account_id, None)
+            self.account_guards.pop(account_id, None)
             if st is not None:
                 self._unindex(st)
             self._outbox = [x for x in self._outbox if x[0] != account_id]
@@ -787,7 +796,7 @@ class Broker:
             q = self._quote(st, p.symbol)
             if q is None:
                 raise conflict("no_quote", f"No price for {p.symbol} yet; try again")
-            self._close_now(st, p, p.quantity, q, exit_reason, "challenge")
+            self._close_now(st, p, p.quantity, q, exit_reason, "rules")
         for o in list(st.orders.values()):
             self._cancel(st, o, why, sim)
 
@@ -883,7 +892,7 @@ class Broker:
 
     def _guard_view(self, st: AccountState) -> dict[str, Any]:
         guard = self._guard(st)
-        return {} if guard is None else {"challenge": guard.view(st)}
+        return {} if guard is None else {guard.block: guard.view(st)}
 
     def snapshot(self, user_id: str, account_id: str) -> dict[str, Any]:
         with self.lock:
@@ -943,13 +952,12 @@ class Broker:
     ) -> dict[str, Any]:
         with self.lock:
             st = self._owned(user_id, account_id)
-            if st.account.type is AccountType.CHALLENGE:
+            if st.account.type is not AccountType.PRACTICE:
                 raise conflict(
                     "challenge_rules_locked",
-                    "A challenge account follows its challenge's rules; they can't be changed",
+                    "A challenge or competition account follows its own rules; they can't be "
+                    "changed",
                 )
-            if st.account.type is not AccountType.PRACTICE and not settings.enforce:
-                raise invalid("risk_enforced", "Only practice accounts can use warning-only rules")
             with self._atomic(st):
                 st.account.risk = settings
                 self.store.save_account(st.account)
@@ -2068,6 +2076,85 @@ class Broker:
                 self.save_marks()
             self._flush()
 
+    def on_shared_batch(
+        self,
+        market_id: str,
+        batches: dict[str, list[Tick]],
+        on_commit: Callable[[int], None],
+        listening: Callable[[str], bool] = lambda _: True,
+    ) -> list[str]:
+        """New ticks of a market that many guarded accounts share (a live competition), as ONE
+        transaction for everybody.
+
+        The order of events is that of :meth:`on_tick_batch`, with all accounts taking every step
+        together: nobody can be a price ahead of anybody else, not even after a crash, because
+        either everybody's results of this batch are saved or nobody's are. ``on_commit(t)`` runs
+        inside the transaction and stores the simulated time they all share. Returns the accounts
+        that changed; only those that ``listening`` accepts get a live summary.
+        """
+        with self.lock:
+            guards = {
+                aid: g
+                for aid, g in self.account_guards.items()
+                if (a := self.accounts.get(aid)) is not None and a.account.market_id == market_id
+            }
+            order = {s: i for i, s in enumerate(self.markets[market_id].specs)}
+            merged = sorted(
+                ((k.t, order[s], s, k) for s, ks in batches.items() for k in ks),
+                key=lambda x: (x[0], x[1], x[3].seq),
+            )
+            if not merged:
+                return []
+            wall = self.wall()
+            before = {sym: self.quotes.get(market_id, sym) for sym in batches}
+            mark = len(self._outbox)
+            changed: set[str] = set()
+            running = [(aid, g) for aid, g in guards.items() if not g.finished()]
+            try:
+                with self.store.tx():
+                    i, n = 0, len(merged)
+                    while i < n:
+                        t = merged[i][0]
+                        for aid, g in running:
+                            g.before_time(self.accounts[aid], t)
+                        symbols = []
+                        while i < n and merged[i][0] == t:
+                            _, _, symbol, tick = merged[i]
+                            i += 1
+                            q = Quote.from_tick(market_id, symbol, tick, wall)
+                            if not self.quotes.update(q):
+                                self.stats["duplicate_ticks"] += 1
+                                continue
+                            self.stats["ticks"] += 1
+                            changed |= self._process_quote(q)
+                            symbols.append(symbol)
+                        for aid, g in running:
+                            if not g.finished():
+                                g.after_time(self.accounts[aid], t, symbols)
+                        if any(g.finished() for _, g in running):
+                            running = [x for x in running if not x[1].finished()]
+                    for aid, g in guards.items():
+                        st = self.accounts[aid]
+                        if g.touched or st.positions:
+                            changed.add(aid)
+                            g.persist(st)
+                    on_commit(merged[-1][0])
+            except BaseException:
+                # Nothing was saved, so the caller may offer the same ticks again.
+                del self._outbox[mark:]
+                self.quotes.restore(market_id, before)
+                for aid, g in guards.items():
+                    self._load_account(self.store_account(aid))
+                    g.reload()
+                raise
+            for aid in guards:
+                if listening(aid):
+                    self._publish_summary(self.accounts[aid])
+            if wall - self._last_mark_save >= MARK_SAVE_WALL_MS:
+                self.save_marks()
+            self._flush()
+            return sorted(changed)
+
     def save_marks(self) -> None:
         """Persist the latest quote of instruments that someone holds or has working orders in
         (for the market-reset policy and to value accounts right after a restart). Throttled:
@@ -2251,13 +2338,15 @@ class Broker:
         self, st: AccountState, symbol: str, buy: bool, q: Quote
     ) -> list[list[Any]] | None:
         """What is left to trade against on this quote, best price first, as [price, size]
-        pairs shared by every account (one account's fill uses up depth for the next). None
-        when the market has no depth model (test fixtures): unlimited size at the best price."""
+        pairs shared by every account (one account's fill uses up depth for the next), except in
+        a competition, where each account has its own copy of the same book. None when the market
+        has no depth model (test fixtures): unlimited size at the best price."""
         market = self.markets[st.account.market_id]
         depth_fn = getattr(market, "depth", None)
         if depth_fn is None:
             return None
-        key = (st.account.market_id, symbol)
+        own = st.account.id if market.kind == "competition" else ""
+        key = (st.account.market_id, symbol, own)
         cur = self._depth.get(key)
         if cur is None or cur[0] != q.seq:
             d = depth_fn(symbol, q.seq, q.bid, q.ask)

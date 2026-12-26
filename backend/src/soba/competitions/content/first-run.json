@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "id": "first-run",
+  "name": "First Competition",
+  "format": "practice",
+  "ranked": false,
+  "difficulty": "beginner",
+  "skills": [
+    "risk"
+  ],
+  "summary": "Practice alone, at any time, before you meet other traders.",
+  "description": "A private practice run that starts when you want. The market is yours alone, the rules and the score are the same as in the ranked Capital Defense assessment, and nothing is ranked. Afterwards you get the same report as in a real competition.",
+  "learning_objectives": [
+    "Trade under a loss limit without pressure",
+    "Understand what each part of the score rewards"
+  ],
+  "lessons": [
+    "planned-risk",
+    "position-sizing"
+  ],
+  "account": {
+    "balance": "50000",
+    "leverage": 20
+  },
+  "speed": 120,
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Practice run",
+      "market": {
+        "instruments": [
+          "SPX500"
+        ],
+        "environment": "mixed",
+        "hidden": false
+      },
+      "sessions": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "6"
+      }
+    },
+    {
+      "id": "stop",
+      "type": "require_stop",
+      "allow_widen": false
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "2"
+      }
+    }
+  ],
+  "scoring": {
+    "drawdown_zero": "6",
+    "return_low": "-5",
+    "return_high": "5"
+  },
+  "capacity": {
+    "min": 1,
+    "max": 1
+  },
+  "attempts": 20,
+  "xp": 5
+}

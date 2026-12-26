@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "format": "assessment",
+  "capacity": {
+    "min": 1,
+    "max": 1
+  },
+  "attempts": 3,
+  "xp": 20,
+  "id": "assess-allround",
+  "name": "All-Round Assessment",
+  "difficulty": "advanced",
+  "skills": [
+    "risk",
+    "decisions"
+  ],
+  "summary": "Ranked, alone and at any time: three days, three markets.",
+  "description": "Three simulated days on an index, a currency pair and a crypto-inspired market. Each attempt uses markets you have not seen. You have three attempts per season and the best one counts.",
+  "learning_objectives": [
+    "Stay consistent across several simulated days"
+  ],
+  "lessons": [
+    "expectancy",
+    "trading-discipline"
+  ],
+  "account": {
+    "balance": "100000",
+    "leverage": 20
+  },
+  "speed": 240,
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Assessment",
+      "market": {
+        "instruments": [
+          "NAS100",
+          "GBPUSD",
+          "BTCUSD"
+        ],
+        "environment": "mixed",
+        "hidden": true
+      },
+      "sessions": 3
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "10"
+      }
+    },
+    {
+      "id": "daily",
+      "type": "daily_loss",
+      "limit": {
+        "unit": "pct",
+        "value": "4"
+      },
+      "consequence": "lock_session"
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "2"
+      }
+    }
+  ],
+  "scoring": {
+    "min_periods": 5
+  },
+  "participation": {
+    "min_trades": 4,
+    "min_active_periods": 4
+  },
+  "season_weight": "0.6"
+}

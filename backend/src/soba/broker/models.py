@@ -117,7 +117,7 @@ class RejectCode(StrEnum):
 
 class AccountType(StrEnum):
     PRACTICE = "practice"
-    COMPETITIVE = "competitive"
+    COMPETITIVE = "competitive"  # one participant of a competition, in one round
     CHALLENGE = "challenge"
 
 
@@ -147,6 +147,7 @@ class ExitReason(StrEnum):
     LIQUIDATION = "liquidation"
     ACCOUNT_RESET = "account_reset"
     MARKET_RESET = "market_reset"
+    # (competitions use the challenges' rule engine, so also these three)
     CHALLENGE_BREACH = "challenge_breach"  # closed because an account-level challenge rule broke
     CHALLENGE_RULE = "challenge_rule"  # closed by a challenge restriction (holding time, session)
     CHALLENGE_END = "challenge_end"  # closed because the attempt was withdrawn or expired

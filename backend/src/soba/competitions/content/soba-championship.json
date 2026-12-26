@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "id": "soba-championship",
+  "name": "SOBA Championship",
+  "format": "championship",
+  "difficulty": "advanced",
+  "skills": [
+    "risk",
+    "decisions",
+    "strategy"
+  ],
+  "summary": "Weekly final for traders with three counted results this season.",
+  "description": "Two rounds on four markets every Sunday at 18:00 UTC. To enter you need three counted season results, which come from tournaments and ranked assessments, so entry follows from practice and can't be bought.",
+  "learning_objectives": [
+    "Bring risk, consistency and patience together",
+    "Perform twice in a row"
+  ],
+  "lessons": [
+    "account-risk-limits",
+    "expectancy",
+    "trading-discipline"
+  ],
+  "account": {
+    "balance": "100000",
+    "leverage": 20
+  },
+  "speed": 120,
+  "rounds": [
+    {
+      "id": "r1",
+      "name": "Semi-session",
+      "market": {
+        "instruments": [
+          "SPX500",
+          "XAUUSD",
+          "EURUSD",
+          "BTCUSD"
+        ],
+        "environment": "mixed",
+        "hidden": false
+      },
+      "sessions": 1
+    },
+    {
+      "id": "r2",
+      "name": "Final session",
+      "market": {
+        "instruments": [
+          "SPX500",
+          "XAUUSD",
+          "EURUSD",
+          "BTCUSD"
+        ],
+        "environment": "changing_volatility",
+        "hidden": false
+      },
+      "sessions": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "max-loss",
+      "type": "static_drawdown",
+      "limit": {
+        "unit": "pct",
+        "value": "10"
+      }
+    },
+    {
+      "id": "stop",
+      "type": "require_stop",
+      "allow_widen": false
+    },
+    {
+      "id": "risk",
+      "type": "risk_per_trade",
+      "limit": {
+        "unit": "pct",
+        "value": "1"
+      }
+    },
+    {
+      "id": "open-risk",
+      "type": "max_open_risk",
+      "limit": {
+        "unit": "pct",
+        "value": "3"
+      }
+    }
+  ],
+  "scoring": {},
+  "participation": {
+    "min_trades": 2,
+    "min_active_periods": 2
+  },
+  "eligibility": {
+    "min_season_results": 3
+  },
+  "capacity": {
+    "min": 2,
+    "max": 100
+  },
+  "schedule": {
+    "every": 10080,
+    "offset": 5400,
+    "opens": 10079,
+    "checkin": 15
+  },
+  "season_weight": "3",
+  "xp": 50
+}

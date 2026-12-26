@@ -195,6 +195,12 @@ class MarketRuntime:
             "simulated": True,
         }
 
+    def fork(self, symbol: str) -> PriceProcess:
+        """A separate copy of one instrument's process at this moment, for server-side checks of a
+        market nobody can trade yet. It knows the future: never send anything of it anywhere."""
+        state = self._processes[symbol].snapshot()
+        return PriceProcess(self.specs[symbol], bytes(32), self.config.genesis_ms, state)
+
     # ---------------------------------------------------------------- writes
     def advance(self, target_ms: int | None = None, publish: bool = True) -> int:
         """Generate and publish every tick up to ``target_ms`` (default: clock now).
