@@ -57,6 +57,7 @@ const CSS = `
 @media (pointer: coarse) {
   .cp-ws button:not(.ch-link), .cp-ws select, .cp-ws input:not([type="checkbox"]):not([type="radio"]) { min-height:44px; }
 }
+.cp-table th.part { white-space:normal; max-width:96px; }
 .cp-ws main.jr-ws-content:focus, .cp-ws main.jr-ws-content:focus-visible { outline:none; }
 `;
 
