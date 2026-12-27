@@ -229,7 +229,10 @@ trading rule: fills, margin, liquidation, the ledger) is described in
 calculated, and what was tested) are in [`docs/challenges/METHOD.md`](docs/challenges/METHOD.md) and
 [`docs/challenges/REPORT.md`](docs/challenges/REPORT.md). Leaderboard & Competition (scores, ties,
 ratings, seasons, what was tested) is in [`docs/competitions/METHOD.md`](docs/competitions/METHOD.md)
-and [`docs/competitions/REPORT.md`](docs/competitions/REPORT.md).
+and [`docs/competitions/REPORT.md`](docs/competitions/REPORT.md). The AI coach (what it may
+read, how its answers are checked, how to test it) is in [`docs/coach/METHOD.md`](docs/coach/METHOD.md),
+[`docs/coach/EVALUATION.md`](docs/coach/EVALUATION.md) and
+[`docs/coach/REPORT.md`](docs/coach/REPORT.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >
@@ -260,6 +263,44 @@ passes CI.
 | `SOBA_CORS_ORIGINS` | none | Comma-separated origins allowed to call the REST API |
 | `SOBA_BROKER_DB` | `data/soba-broker.db` | SQLite file with accounts, orders and the ledger (relative to `backend/`) |
 | `SOBA_ADMIN_USERS` | none | Comma-separated user ids that may review integrity questions and appeals in competitions |
+| `SOBA_AI_PROVIDER` | none | `anthropic` turns the AI coach on, see below |
+
+### Turning the AI coach on (optional)
+
+SOBA works completely without it. The coach's calculators, checklists, reviews and improvement plans
+don't need AI either. For written answers it needs a language model, which is a **paid service with
+your own account**. Nothing in SOBA includes free AI.
+
+1. Sign in on the machine that runs the server:
+
+   ```bash
+   ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+   ```
+
+   If you use a key, put `ANTHROPIC_API_KEY=...` in `backend/.env`. That file is in `.gitignore`.
+2. Add `SOBA_AI_PROVIDER=anthropic` to `backend/.env` and start `./run.sh` again.
+3. Set a spending limit in your provider's console before you let other people use it.
+
+Good to know before you do:
+
+- Questions, the records you attach or allow, and earlier messages of that conversation go to
+  Anthropic. The coach shows this before the first question, and Coach Settings show every permission.
+- The default larger model, Claude Opus 5.6, needs an account with 30-day data retention. With zero
+  data retention, set `SOBA_AI_MODEL_DEEP=claude-opus-5-5`.
+- If the larger model declines a question for safety reasons, the provider may answer it with
+  another of its models (its "fallback" option is on).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SOBA_AI_MODEL_LIGHT` / `_DEEP` | `claude-haiku-5-5` / `claude-opus-5-6` | Simple questions / reviews and analysis |
+| `SOBA_AI_EFFORT_LIGHT` / `_DEEP` | low / medium | How much the model thinks before it answers |
+| `SOBA_AI_DAILY_USER_TOKENS` | 400000 | One person's allowance a day |
+| `SOBA_AI_DAILY_USER_DEEP` | 60 | Answers by the larger model a day, then the smaller one takes over |
+| `SOBA_AI_MONTHLY_TOKENS` | 20000000 | The whole platform; then the coach pauses until next month |
+| `SOBA_AI_PER_MINUTE` / `_CONCURRENT` | 8 / 4 | Questions a minute per person / answers at the same time |
+| `SOBA_AI_PRICES` | empty | JSON with your prices per million tokens, for the cost line of the admin report |
+
+All other limits (sizes, tools, timeout) are in `backend/src/soba/coach/settings.py`.
 
 ## How the engine works
 

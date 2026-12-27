@@ -43,12 +43,14 @@ from soba.broker.models import (
     Trade,
     Trailing,
 )
+from soba.coach.schema import COACH_SCHEMA
 
-SCHEMA_VERSION = 8  # 2: executions unique per (order, quote, price level); 3: watchlists;
+SCHEMA_VERSION = 9  # 2: executions unique per (order, quote, price level); 3: watchlists;
 # 4: trading journal (journal_* tables; see soba/journal/service.py);
 # 5: performance analytics (analytics_* tables; see soba/analytics/);
 # 6: trading academy (academy_* tables; see soba/academy/service.py)
 # 7: trading challenges; 8: competitions (competition* tables; see soba/competitions/)
+# 9: AI coach (coach_* tables; see soba/coach/schema.py)
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -1067,6 +1069,7 @@ class Store:
     def _migrate(self) -> None:
         with self._lock:
             self._db.executescript(SCHEMA)
+            self._db.executescript(COACH_SCHEMA)
             row = self._db.execute("SELECT version FROM schema_version").fetchone()
             if row is None:
                 self._db.execute("INSERT INTO schema_version VALUES (?)", (SCHEMA_VERSION,))
@@ -1076,7 +1079,7 @@ class Store:
                 if row[0] < 2:
                     self._upgrade_to_2()
                 if row[0] < SCHEMA_VERSION:
-                    # Versions 3 to 8 only add tables and indexes (created above by
+                    # Versions 3 to 9 only add tables and indexes (created above by
                     # CREATE ... IF NOT EXISTS), so nothing else has to change.
                     self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 

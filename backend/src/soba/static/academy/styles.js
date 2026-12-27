@@ -43,6 +43,7 @@ const CSS = `
 
 /* workspace */
 .ac-ws { position:fixed; inset:0; z-index:59; background:#0f1115; color:#e6e8eb; display:flex; flex-direction:column; font-size:13px; }
+.ac-ws[hidden] { display:none; }
 .ac-ws-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid #262b36; }
 .ac-ws-head h1 { margin:0; font-size:16px; display:flex; align-items:center; gap:8px; }
 .ac-ws-head h1 svg { width:20px; height:20px; stroke:#ff7a1a; fill:none; stroke-width:1.8; }

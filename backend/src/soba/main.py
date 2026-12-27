@@ -25,6 +25,7 @@ from soba.api import academy as academy_api
 from soba.api import analytics as analytics_api
 from soba.api import broker as broker_api
 from soba.api import challenges as challenges_api
+from soba.api import coach as coach_api
 from soba.api import competitions as competitions_api
 from soba.api import journal as journal_api
 from soba.api import markets, problems
@@ -35,6 +36,8 @@ from soba.broker.service import Broker
 from soba.broker.store import Store
 from soba.challenges.repo import AttemptRow
 from soba.challenges.service import Challenges
+from soba.coach.provider import Provider
+from soba.coach.service import Coach
 from soba.competitions.service import Competitions
 from soba.config import Settings
 from soba.journal.service import Journal
@@ -107,6 +110,7 @@ def select_instruments(symbols: tuple[str, ...]) -> tuple[InstrumentSpec, ...]:
 def create_app(
     settings: Settings | None = None,
     wall: Callable[[], int] = wall_ms,
+    coach_provider: Provider | None = None,  # tests put a scripted model here
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     hub = Hub()
@@ -158,6 +162,11 @@ def create_app(
                 competitions.people.notify(user, f"achievement:{e['id']}", "results", data)
 
     competitions.on_rewarded.append(after_competition)
+    # The AI coach comes last: it reads through all the others and none of them knows about it.
+    coach = Coach(
+        broker, registry, journal, analytics, academy, challenges, competitions, settings.coach,
+        wall, coach_provider, frozenset(settings.admin_users),
+    )  # fmt: skip
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -166,10 +175,13 @@ def create_app(
                 rt.start(settings.engine_interval_ms / 1000.0)
         runner = asyncio.create_task(challenges.run_forever(), name="challenges")
         contests = asyncio.create_task(competitions.run_forever(), name="competitions")
+        cleaner = asyncio.create_task(coach.run_forever(), name="coach")
         yield
         runner.cancel()
         contests.cancel()
-        await asyncio.gather(runner, contests, return_exceptions=True)
+        cleaner.cancel()
+        await asyncio.gather(runner, contests, cleaner, return_exceptions=True)
+        await coach.shutdown()
         await competitions.shutdown()
         await challenges.shutdown()
         for rt in registry:
@@ -193,6 +205,7 @@ def create_app(
     app.state.challenges = challenges
     app.state.challenge_locks = {}
     app.state.competitions = competitions
+    app.state.coach = coach
     app.state.challenge_builds = asyncio.Semaphore(2)  # markets built at once; the rest wait
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
@@ -212,6 +225,7 @@ def create_app(
     app.include_router(academy_api.router)
     app.include_router(challenges_api.router)
     app.include_router(competitions_api.router)
+    app.include_router(coach_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

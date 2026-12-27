@@ -10,7 +10,7 @@ export function openDialog(title, html, { onOk, okLabel = "Save", cancelLabel = 
   const before = document.activeElement;
   const back = document.createElement("div");
   back.className = "jr-dlg-back";
-  back.innerHTML = `<div class="jr-dlg${wide ? " wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${html}` +
+  back.innerHTML = `<div class="jr-dlg${wide ? " wide" : ""}" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${html}` +
     `<p class="err" role="alert"></p><div class="btns">${extra}${cancelLabel ? `<button type="button" class="jr-ibtn cancel">${esc(cancelLabel)}</button>` : ""}` +
     `${onOk ? `<button type="button" class="jr-btn ok">${esc(okLabel)}</button>` : ""}</div></div>`;
   document.body.appendChild(back);
@@ -26,7 +26,7 @@ export function openDialog(title, html, { onOk, okLabel = "Save", cancelLabel = 
     catch (e) { root.querySelector(".err").textContent = e.message; }
     finally { ok.disabled = false; }
   };
-  (root.querySelector("input, textarea, select") ?? ok ?? root.querySelector(".cancel"))?.focus();
+  (root.querySelector(":is(input, textarea, select):not([disabled])") ?? ok ?? root.querySelector(".cancel") ?? root).focus(); // focus inside, so that Escape works
   return { root, close };
 }
 

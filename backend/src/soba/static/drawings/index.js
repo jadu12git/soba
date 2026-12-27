@@ -242,7 +242,7 @@ export function addDrawings(chart, opts) {
         });
       }
     : null;
-  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id), showGuide: (type) => learningUi.showGuide(type, { force: true }), prepareOrder });
+  const ctxBar = createContextToolbar(wrap, { controller, store, prefs, editText, openSettings: (id) => settingsPanel.open(id), showGuide: (type) => learningUi.showGuide(type, { force: true }), prepareOrder, askCoach: opts.onAskCoach });
 
   // Screen readers: say what got selected and what you can do with it (visually hidden).
   const sr = document.createElement("div");

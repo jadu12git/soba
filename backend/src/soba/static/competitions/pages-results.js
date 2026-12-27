@@ -1,5 +1,6 @@
 // Pages: My Results, one result's report, profiles and settings, and the administrator's queue.
 
+import { askButton } from "../coach/ask.js";
 import { readFields } from "../journal/ui.js";
 import { equityChart } from "../challenges/equity-chart.js";
 import { avatarHtml } from "./styles.js";
@@ -100,7 +101,7 @@ export function resultPages(env) {
         <h3 class="sec">What to take from it</h3><div class="jr-ws-cols"><div class="jr-card"><h3>Shown in the numbers</h3>${r.strengths.length ? `<ul>${r.strengths.map((x) => `<li><b>${esc(x.title)}.</b> ${esc(x.text)}</li>`).join("")}</ul>` : '<p class="jr-muted">No part scored 80 or more this time.</p>'}</div>
           <div class="jr-card"><h3>Worth improving</h3>${r.improve.length ? `<ul>${r.improve.map((x) => `<li><b>${esc(x.title)}.</b> ${esc(x.text)}</li>`).join("")}</ul>` : '<p class="jr-muted">Nothing in the record stands out.</p>'}</div>
           <div class="jr-card"><h3>Recommended practice</h3>${r.recommendations.length ? `<ul>${r.recommendations.map((x) => `<li><button type="button" class="ch-link" data-${x.kind}="${esc(x.target)}">${esc(x.kind === "lesson" ? names[x.target] ?? x.name.replaceAll("-", " ") : x.name)}</button> <span class="ch-tag">${esc(cap(x.kind))}</span><br><span class="jr-small jr-muted">${esc(x.why)}</span></li>`).join("")}</ul>` : '<p class="jr-muted">Nothing specific follows from this result.</p>'}</div>
-          <div class="jr-card"><h3>Review it yourself</h3><ul>${r.review.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><div class="ch-btns" style="margin-top:8px"><button type="button" class="jr-ibtn jrn">Trades in the journal</button><button type="button" class="jr-ibtn ana">Performance analytics</button></div></div></div>
+          <div class="jr-card"><h3>Review it yourself</h3><ul>${r.review.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><div class="ch-btns" style="margin-top:8px">${s.final ? askButton("competition", pid) : ""}<button type="button" class="jr-ibtn jrn">Trades in the journal</button><button type="button" class="jr-ibtn ana">Performance analytics</button></div></div></div>
         ${r.achievements.length ? `<div class="jr-card"><h3>Achievements</h3><div class="ch-btns">${r.achievements.map((a) => `<span class="ch-tag">✓ ${esc(a.title)}</span>`).join("")}</div></div>` : ""}
         ${r.appeal ? `<div class="jr-card"><h3>Your appeal</h3><p>${esc(cap(r.appeal.status))}. ${esc(r.appeal.note ?? "")}</p></div>` : r.can_appeal ? '<div class="jr-card ch-row"><p class="grow">If you think a fault in SOBA caused this, you can appeal once within 14 days. A person reads it.</p><button type="button" class="jr-ibtn app">Appeal…</button></div>' : ""}
         <div class="ch-row"><p class="grow jr-small jr-muted">${esc(r.note)}</p><button type="button" class="jr-ibtn" data-comp="${esc(c.id)}">${c.mode === "solo" ? "Rules and attempts" : "Full standings"}</button></div>`;
