@@ -1,5 +1,6 @@
 // Shapes, text and symbols: rectangle, text note and chart symbols.
 
+import { C, onChart } from "../theme.js";
 import { registerTool, stroke, withAlpha, labelBox } from "./registry.js";
 import { nearRect, distToRectEdge } from "./geometry.js";
 import { getSymbol } from "./symbols.js";
@@ -20,7 +21,7 @@ registerTool({
     if (d.style.fill) { ctx.fillStyle = withAlpha(d.style.color, d.style.fillOpacity ?? 0.15); ctx.fillRect(x, y, w, h); }
     stroke(ctx, d.style);
     ctx.strokeRect(x, y, w, h);
-    if (d.settings.text) labelBox(ctx, [d.settings.text], x + 4, y + 4, { color: d.style.color, bg: "rgba(15,17,21,.6)", size: 12 });
+    if (d.settings.text) labelBox(ctx, [d.settings.text], x + 4, y + 4, { color: d.style.color, bg: withAlpha(C.chartBg, 0.6), size: 12 });
   },
   hit(d, g, x, y, tol) {
     const [a, b0] = g.pts;
@@ -82,7 +83,7 @@ registerTool({
     const size = d.style.fontSize ?? 14, weight = d.style.bold ? 700 : 500;
     ctx.font = FONT(size, weight);
     const box = labelBox(ctx, lines, p.x, p.y, {
-      color: d.style.color, bg: d.style.background || "rgba(0,0,0,0)", border: d.style.border || null, size, weight, pad: 4,
+      color: d.style.background ? d.style.color : onChart(d.style.color), bg: d.style.background || "rgba(0,0,0,0)", border: d.style.border || null, size, weight, pad: 4,
     });
     api.boxes.set(d.id, box);
   },
@@ -110,7 +111,7 @@ registerTool({
     const sym = getSymbol(d.settings.symbol);
     if (!p || !sym) return;
     const size = d.style.size ?? 24, k = size / 24;
-    if (sym.label) { api.boxes.set(d.id, planBadge(ctx, sym, p, size, d.style.color)); if (d.settings.text) labelBox(ctx, [d.settings.text], p.x, p.y + size / 2 + 3, { color: "#e6e8eb", size: 11, align: "center" }); return; }
+    if (sym.label) { api.boxes.set(d.id, planBadge(ctx, sym, p, size, d.style.color)); if (d.settings.text) labelBox(ctx, [d.settings.text], p.x, p.y + size / 2 + 3, { color: C.tx0, size: 11, align: "center" }); return; }
     ctx.save();
     ctx.translate(p.x - size / 2, p.y - size / 2);
     ctx.scale(k, k);
@@ -120,7 +121,7 @@ registerTool({
     else { ctx.strokeStyle = d.style.color; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(path); }
     ctx.restore();
     api.boxes.set(d.id, { x: p.x - size / 2, y: p.y - size / 2, w: size, h: size });
-    if (d.settings.text) labelBox(ctx, [d.settings.text], p.x, p.y + size / 2 + 3, { color: "#e6e8eb", size: 11, align: "center" });
+    if (d.settings.text) labelBox(ctx, [d.settings.text], p.x, p.y + size / 2 + 3, { color: C.tx0, size: 11, align: "center" });
   },
   hit(d, g, x, y, tol, api) {
     const b = api.boxes.get(d.id);

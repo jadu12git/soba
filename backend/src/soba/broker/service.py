@@ -43,6 +43,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 from typing import Any, Protocol
 
 from soba.broker import calc, money
+from soba.broker import risk as rules
 from soba.broker.errors import BrokerError, conflict, invalid, not_found
 from soba.broker.instruments import ACCOUNT_CURRENCY, BrokerInstrument, InstrumentRegistry
 from soba.broker.models import (
@@ -99,6 +100,7 @@ DEFAULT_BALANCE = Decimal("10000")
 MIN_BALANCE = Decimal("100")
 MAX_BALANCE = Decimal("10000000")
 LEVERAGE_CHOICES = (1, 2, 5, 10, 20, 50, 100)
+MAX_PRACTICE_ACCOUNTS = 25  # per person, not counting archived ones
 DEFAULT_LEVERAGE = 20
 MARGIN_CALL_LEVEL = Decimal("100")  # % : equity below used margin
 DAY_MS = 86_400_000
@@ -229,6 +231,11 @@ class AccountState:
     financing: Decimal = money.ZERO
     day: int = -1  # simulated day number of ``day_realized``
     day_realized: Decimal = money.ZERO  # net realized today (P&L - costs)
+    # For the equity-based risk rules (broker/risk.py); kept only while such a rule is on.
+    equity_day: int = -1
+    equity_open: Decimal | None = None  # equity at the start of that market day
+    equity_peak: Decimal | None = None  # highest equity since the trailing rule was switched on
+    equity_dirty: bool = False
 
 
 def _new_id(prefix: str) -> str:
@@ -275,6 +282,10 @@ class Broker:
         self.guards: dict[str, AccountGuard] = {}
         # Rules per account, for markets that many guarded accounts share (competitions).
         self.account_guards: dict[str, AccountGuard] = {}
+        # Who may open accounts in a private practice market (market id -> user id).
+        self.market_owners: dict[str, str] = {}
+        # Asked for the "plan" and "review" rules: a sentence saying what's missing, or None.
+        self.discipline: Callable[[str, Account, str, dict[str, Any]], str | None] | None = None
         self._last_mark_save = 0
         # Simulated depth of the latest quote per (market, symbol), as it is used up by fills.
         # In a competition every account trades against its own copy (third key), so one
@@ -333,6 +344,8 @@ class Broker:
                 continue
             if today:
                 st.day_realized += e.amount
+        if rules.tracks_equity(acc.risk):
+            st.equity_day, st.equity_open, st.equity_peak = self.store.load_risk_state(acc.id)
         for p in self.store.open_positions(acc.id):
             st.positions[p.symbol] = p
         for o in self.store.working_orders(acc.id):
@@ -706,7 +719,19 @@ class Broker:
                 f"This market belongs to a {market.kind}; it only serves that {market.kind}'s own "
                 "accounts",
             )
+        if self.market_owners.get(market_id, user_id) != user_id:
+            raise not_found("market")
         self._check_balance_leverage(initial_balance, leverage)
+        mine = [a for a in self.accounts.values() if a.account.user_id == user_id]
+        if (
+            sum(a.account.type is AccountType.PRACTICE and not a.account.retired for a in mine)
+            >= MAX_PRACTICE_ACCOUNTS
+        ):
+            raise conflict(
+                "too_many_accounts",
+                f"You can have {MAX_PRACTICE_ACCOUNTS} practice accounts at a time. Archive one "
+                "you no longer use first",
+            )
         now = self.wall()
         acc = Account(
             id=_new_id("acc"),
@@ -885,6 +910,8 @@ class Broker:
             "open_positions": len(st.positions),
             "working_orders": len(st.orders),
             "risk_settings": a.risk.to_json(),
+            "risk_version": _hash(a.risk.to_json())[:16],
+            "risk_modes": {k: rules.mode(a.risk, k) for k in rules.RULES},
             "cooldown_until_sim": a.cooldown_until_sim,
             "event_seq": st.event_seq,
             "simulated": True,
@@ -947,21 +974,187 @@ class Broker:
             "pnl_at_take_profit": _money_or_none(self._pnl_at(inst, p, tp_ticks)),
         }
 
+    def _practice(self, user_id: str, account_id: str) -> AccountState:
+        st = self._owned(user_id, account_id)
+        if st.account.type is not AccountType.PRACTICE:
+            raise conflict(
+                "challenge_rules_locked",
+                "A challenge or competition account follows its own rules; they can't be changed",
+            )
+        return st
+
     def update_risk_settings(
-        self, user_id: str, account_id: str, settings: RiskSettings
+        self,
+        user_id: str,
+        account_id: str,
+        settings: RiskSettings,
+        if_version: str | None = None,
     ) -> dict[str, Any]:
+        """Replace the account's personal rules. ``if_version`` is the ``risk_version`` the change
+        was based on: a rule changed elsewhere in the meantime is a conflict, never overwritten."""
+        problem = rules.validate(settings)
+        if problem is not None:
+            raise invalid("invalid_risk_settings", problem)
         with self.lock:
-            st = self._owned(user_id, account_id)
-            if st.account.type is not AccountType.PRACTICE:
+            st = self._practice(user_id, account_id)
+            old = st.account.risk
+            if if_version is not None and if_version != _hash(old.to_json())[:16]:
                 raise conflict(
-                    "challenge_rules_locked",
-                    "A challenge or competition account follows its own rules; they can't be "
-                    "changed",
+                    "risk_changed",
+                    "The risk rules of this account were changed somewhere else. Look at the "
+                    "current ones before saving yours",
                 )
+            sim = self._sim_now(st)
             with self._atomic(st):
                 st.account.risk = settings
+                self._start_tracking(st, old, sim)
+                if not rules.active(settings, "cooldown"):
+                    st.account.cooldown_until_sim = None
                 self.store.save_account(st.account)
-                self._event(st, "account.risk_settings", settings.to_json(), self._sim_now(st))
+                before = {k: rules.mode(old, k) for k in rules.RULES}
+                after = {k: rules.mode(settings, k) for k in rules.RULES}
+                self._event(
+                    st,
+                    "account.risk_settings",
+                    settings.to_json()
+                    | {"mode_changes": {k: [before[k], after[k]] for k in after
+                                        if before[k] != after[k]}},
+                    sim,
+                )  # fmt: skip
+                self._publish_summary(st)
+            self._flush()
+            return self.summary_state(st)
+
+    def risk_status(
+        self, user_id: str, account_id: str, settings: RiskSettings | None = None
+    ) -> dict[str, Any]:
+        """What each rule means, its number right now and what it would restrict: for the current
+        rules, or (nothing is saved) for ``settings``."""
+        with self.lock:
+            st = self._owned(user_id, account_id)
+            problem = rules.validate(settings) if settings else None
+            if problem is not None:
+                raise invalid("invalid_risk_settings", problem)
+            r = settings or st.account.risk
+            sim = self._sim_now(st)
+            base = self.metrics(st)
+            breaches = {rules.CODE_RULE[c]: m for c, m in self._account_rules(st, r, base, sim)}
+            open_risk = self._open_risk(st)
+            mt = money.money_text
+            exposure = max(
+                (
+                    calc.notional(self._inst(st, p.symbol), p.quantity, p.avg_price)
+                    for p in st.positions.values()
+                ),
+                default=money.ZERO,
+            )
+            equity = base["equity"]
+            current: dict[str, str | None] = {
+                "open_risk": None
+                if open_risk is None or equity <= 0
+                else f"{(open_risk / equity * 100).quantize(Decimal('0.01'))}%",
+                "daily_loss": mt(self._day_loss(st, r, base, sim)),
+                "drawdown": mt(self._drawdown(st, r, base)),
+                "positions": str(len(st.positions)),
+                "leverage": f"{(base['exposure'] / equity).quantize(Decimal('0.01'))}x"
+                if equity > 0
+                else None,
+                "exposure": mt(exposure),
+                "trades_per_day": str(self._trades_today(st, sim)),
+            }
+            exceeded = dict(breaches)
+            if r.max_positions is not None and len(st.positions) > r.max_positions:
+                exceeded["positions"] = f"You have {len(st.positions)} open positions."
+            if r.max_exposure_per_instrument is not None and (
+                exposure > r.max_exposure_per_instrument
+            ):
+                exceeded["exposure"] = f"Your largest position is worth {mt(exposure)}."
+            if r.max_leverage is not None and base["exposure"] > equity * r.max_leverage:
+                exceeded["leverage"] = "Your open positions already use more leverage."
+            if r.max_open_risk_pct is not None and st.positions:
+                if open_risk is None:
+                    exceeded["open_risk"] = "An open position has no stop loss."
+                elif open_risk > equity * r.max_open_risk_pct / 100:
+                    exceeded["open_risk"] = "Your open positions already risk more."
+            if r.require_stop_loss:
+                bare = [p.symbol for p in st.positions.values() if not self._protection(st, p)[0]]
+                if bare:
+                    exceeded["stop_loss"] = f"No stop loss on {', '.join(sorted(bare))}."
+            out = []
+            for rid, rule in rules.RULES.items():
+                v = rules.value(r, rid)
+                out.append(
+                    {
+                        "id": rid,
+                        "title": rule.title,
+                        "definition": rule.definition,
+                        "includes": rule.includes,
+                        "mode": rules.mode(r, rid),
+                        "limit": None if v is None else str(v) if not isinstance(v, bool) else "on",
+                        "current": current.get(rid),
+                        "exceeded": exceeded.get(rid) if rules.active(r, rid) else None,
+                    }
+                )
+            return {
+                "account_id": st.account.id,
+                "locked": st.account.type is not AccountType.PRACTICE,
+                "rules": out,
+                "settings": r.to_json(),
+                "version": _hash(st.account.risk.to_json())[:16],
+                "equity": mt(equity),
+                "market_day": {
+                    "starts": "00:00 UTC of market time",
+                    "started_sim": sim // DAY_MS * DAY_MS,
+                    "ends_sim": (sim // DAY_MS + 1) * DAY_MS,
+                },
+                "cooldown_until_sim": st.account.cooldown_until_sim
+                if (st.account.cooldown_until_sim or 0) > sim
+                else None,
+                "notes": [
+                    "Closing or reducing a position and cancelling an entry order always stay "
+                    "possible.",
+                    "Switching a rule on doesn't close positions or cancel orders.",
+                    "A waiting entry order that would break an enforced rule when it fills is "
+                    "cancelled instead.",
+                ],
+            }
+
+    def rename_account(self, user_id: str, account_id: str, name: str) -> dict[str, Any]:
+        clean = " ".join(name.split())[:60]
+        if not clean:
+            raise invalid("invalid_name", "Give the account a name")
+        with self.lock:
+            st = self._practice(user_id, account_id)
+            with self._atomic(st):
+                old, st.account.name = st.account.name, clean
+                self.store.save_account(st.account)
+                self._event(st, "account.renamed", {"from": old, "to": clean}, self._sim_now(st))
+                self._publish_summary(st)
+            self._flush()
+            return self.summary_state(st)
+
+    def archive_account(self, user_id: str, account_id: str, archived: bool) -> dict[str, Any]:
+        """Put a practice account away (it accepts no orders, its records stay readable) or bring
+        it back. Only an account without open positions and orders can be archived."""
+        with self.lock:
+            st = self._practice(user_id, account_id)
+            if (st.account.status is AccountStatus.ARCHIVED) == archived:
+                return self.summary_state(st)
+            if st.account.status is AccountStatus.CLOSED:
+                raise conflict("account_closed", "This account is closed for good")
+            if archived and (st.positions or st.orders):
+                raise conflict(
+                    "account_in_use",
+                    f"Close its {len(st.positions)} open positions and cancel its "
+                    f"{len(st.orders)} working orders first",
+                )
+            with self._atomic(st):
+                self._set_status(
+                    st,
+                    AccountStatus.ARCHIVED if archived else AccountStatus.ACTIVE,
+                    self._sim_now(st),
+                    "archived" if archived else "restored",
+                )
                 self._publish_summary(st)
             self._flush()
             return self.summary_state(st)
@@ -987,6 +1180,8 @@ class Broker:
                     "Only practice accounts can be reset. To try a challenge again, start a new "
                     "attempt",
                 )
+            if st.account.retired:
+                raise conflict("account_archived", "Restore this account before resetting it")
             new_balance = initial_balance or st.account.initial_balance
             new_leverage = leverage or st.account.leverage
             self._check_balance_leverage(new_balance, new_leverage)
@@ -1019,6 +1214,7 @@ class Broker:
                     status=AccountStatus.ACTIVE,
                     cooldown_until_sim=None,
                 )
+                st.equity_day, st.equity_open, st.equity_peak = -1, None, None
                 self.store.save_account(st.account)
                 self._open_period(st, sim)
                 self._publish_summary(st)
@@ -1173,6 +1369,10 @@ class Broker:
         sim = market.sim_now()
         if acc.status is AccountStatus.CLOSED:
             raise Rejection(RejectCode.ACCOUNT_RESTRICTED, "This account is closed")
+        if acc.status is AccountStatus.ARCHIVED:
+            raise Rejection(
+                RejectCode.ACCOUNT_RESTRICTED, "This account is archived: restore it to trade"
+            )
         quote = self._quote(st, req.symbol)
         if quote is None or self.quotes.is_stale(quote, self.wall(), market.paused()):
             raise Rejection(
@@ -1308,11 +1508,6 @@ class Broker:
                 RejectCode.ACCOUNT_RESTRICTED,
                 "Margin call: only orders that reduce positions are allowed until equity recovers",
             )
-        if inc > 0 and acc.cooldown_until_sim is not None and sim < acc.cooldown_until_sim:
-            raise Rejection(
-                RejectCode.ACCOUNT_RESTRICTED,
-                "Your practice cooldown after reaching the loss limit is still running",
-            )
         released = self._released_margin(st, req.symbol, side, qty)
         if margin_needed > base["free_margin"] + released:
             raise Rejection(
@@ -1362,15 +1557,16 @@ class Broker:
         if loss and reward is not None and loss > 0:
             est["risk_reward"] = str((reward / loss).quantize(Decimal("0.01")))
 
-        warnings = self._risk_review(st, inst, side, qty, inc, ref_price, sl, loss, base, sim)
+        warnings = self._risk_review(
+            st, inst, side, qty, inc, ref_price, sl, loss, base, sim, req.plan, replacing
+        )
         warnings = warnings + self._book_estimate(
             st, inst, req.symbol, side, otype, limit, qty, quote, est
         )
         est["warnings"] = [{"code": c, "message": m} for c, m in warnings]
-        if warnings and (acc.risk.enforce or acc.type is not AccountType.PRACTICE):
-            blocking = [m for c, m in warnings if c.startswith("limit_")]
-            if blocking:
-                raise Rejection(RejectCode.RISK_LIMIT, blocking[0])
+        blocking = self._blocking(acc, warnings)
+        if blocking:
+            raise Rejection(RejectCode.RISK_LIMIT, blocking[0])
 
         guard = self._guard(st)
         if guard is not None:
@@ -1448,6 +1644,181 @@ class Broker:
             raise Rejection(RejectCode.INVALID_PROTECTION, "A tick distance must be whole ticks")
         return Trailing(req.mode, req.value)
 
+    @staticmethod
+    def _blocking(acc: Account, found: list[tuple[str, str]]) -> list[str]:
+        """The messages of broken rules that are enforced (all of them outside practice)."""
+        return [
+            m
+            for c, m in found
+            if c in rules.CODE_RULE
+            and (
+                acc.type is not AccountType.PRACTICE
+                or rules.mode(acc.risk, rules.CODE_RULE[c]) == "enforce"
+            )
+        ]
+
+    # ------------------------------------------------- numbers behind the rules
+    def _track_equity(self, st: AccountState, sim: int, equity: Decimal | None = None) -> None:
+        """Follow the start of the market day and the highest equity (see broker/risk.py)."""
+        if not rules.tracks_equity(st.account.risk):
+            return
+        now = equity if equity is not None else self.metrics(st, reserved=False)["equity"]
+        day = sim // DAY_MS
+        if day != st.equity_day or st.equity_open is None:
+            st.equity_day, st.equity_open, st.equity_dirty = day, now, True
+        if st.equity_peak is None or now > st.equity_peak:
+            st.equity_peak, st.equity_dirty = now, True
+
+    def _start_tracking(self, st: AccountState, old: RiskSettings, sim: int) -> None:
+        new = st.account.risk
+
+        def trailing(r: RiskSettings) -> bool:
+            return rules.active(r, "drawdown") and r.drawdown_type == "trailing"
+
+        def daily(r: RiskSettings) -> bool:
+            return rules.active(r, "daily_loss") and r.daily_loss_basis == "equity"
+
+        if not (trailing(old) and trailing(new)):
+            st.equity_peak = None
+        if not (daily(old) and daily(new)):
+            st.equity_day, st.equity_open = -1, None
+        self._track_equity(st, sim)
+        self._save_equity(st)
+
+    def _save_equity(self, st: AccountState) -> None:
+        self.store.save_risk_state(st.account.id, st.equity_day, st.equity_open, st.equity_peak)
+        st.equity_dirty = False
+
+    def _day_loss(
+        self, st: AccountState, r: RiskSettings, base: dict[str, Any], sim: int
+    ) -> Decimal:
+        day = sim // DAY_MS
+        if r.daily_loss_basis == "equity":
+            start = st.equity_open if st.equity_day == day else None
+            equity: Decimal = base["equity"]
+            return equity * 0 if start is None else start - equity
+        return -(st.day_realized if st.day == day else money.ZERO)
+
+    @staticmethod
+    def _drawdown(st: AccountState, r: RiskSettings, base: dict[str, Any]) -> Decimal:
+        equity: Decimal = base["equity"]
+        if r.drawdown_type == "trailing":
+            return max(st.equity_peak or equity, equity) - equity
+        return st.account.initial_balance - equity
+
+    def _trades_today(self, st: AccountState, sim: int) -> int:
+        return self.store.positions_opened_since(
+            st.account.id, st.account.period_id, sim // DAY_MS * DAY_MS
+        )
+
+    def _open_risk(self, st: AccountState) -> Decimal | None:
+        """Planned loss of all open positions at their stops; None when one has no stop."""
+        total = money.ZERO
+        for p in st.positions.values():
+            sl, _ = self._protection(st, p)
+            net = self._pnl_at(self._inst(st, p.symbol), p, sl.stop_ticks if sl else None)
+            if net is None:
+                return None
+            total += max(money.ZERO, -net)
+        return total
+
+    def _account_rules(
+        self, st: AccountState, r: RiskSettings, base: dict[str, Any], sim: int
+    ) -> list[tuple[str, str]]:
+        """Rules about the state of the account, whatever the order is."""
+        out: list[tuple[str, str]] = []
+        mt = money.money_text
+        if rules.active(r, "daily_loss") and r.max_daily_loss is not None:
+            lost = self._day_loss(st, r, base, sim)
+            if lost >= r.max_daily_loss:
+                what = "equity loss" if r.daily_loss_basis == "equity" else "realized loss"
+                out.append(
+                    (
+                        "limit_daily_loss",
+                        f"Today's {what} ({mt(lost)}) has reached your "
+                        f"{mt(r.max_daily_loss)} daily limit.",
+                    )
+                )
+        if rules.active(r, "drawdown") and r.max_drawdown is not None:
+            down = self._drawdown(st, r, base)
+            if down >= r.max_drawdown:
+                since = "highest equity" if r.drawdown_type == "trailing" else "starting balance"
+                out.append(
+                    (
+                        "limit_drawdown",
+                        f"Equity is {mt(down)} below your {since}; your limit is "
+                        f"{mt(r.max_drawdown)}.",
+                    )
+                )
+        until = st.account.cooldown_until_sim
+        if rules.active(r, "cooldown") and until is not None and sim < until:
+            left = -(-(until - sim) // 60_000)
+            out.append(
+                (
+                    "limit_cooldown",
+                    f"Your cooldown after a loss runs for {left} more market minutes.",
+                )
+            )
+        return out
+
+    def _start_cooldown(self, st: AccountState, net: Decimal, sim: int) -> None:
+        """A closed trade with result ``net`` may start the cooldown the user set up."""
+        r = st.account.risk
+        if (
+            st.account.type is not AccountType.PRACTICE
+            or r.cooldown_minutes is None
+            or not rules.active(r, "cooldown")
+            or net >= 0
+        ):
+            return
+        if r.cooldown_loss is not None:
+            due = -net >= r.cooldown_loss
+        elif r.max_daily_loss is not None:
+            due = self._day_loss(st, r, self.metrics(st), sim) >= r.max_daily_loss
+        else:
+            due = True
+        if due:
+            until = sim + r.cooldown_minutes * 60_000
+            st.account.cooldown_until_sim = max(until, st.account.cooldown_until_sim or 0)
+            self.store.save_account(st.account)
+            self._event(
+                st,
+                "account.cooldown",
+                {
+                    "until_sim": st.account.cooldown_until_sim,
+                    "minutes": r.cooldown_minutes,
+                    "loss": money.money_text(-net),
+                },
+                sim,
+            )
+
+    def _breaks_rule_at_fill(self, st: AccountState, o: Order, q: Quote, price: int) -> str | None:
+        """A waiting entry order was checked when it was placed; the account may have changed
+        since. Sizes get 1% room, so a market order isn't lost to one tick of slippage."""
+        r = st.account.risk
+        if st.account.type is not AccountType.PRACTICE or not rules.any_enforced(r):
+            return None
+        inc = self._increasing_qty(st, o.symbol, o.side, o.remaining)
+        if inc <= 0:
+            return None
+        inst = self._inst(st, o.symbol)
+        px = inst.price(price)
+        loss = None
+        if o.sl_ticks is not None:
+            loss = money.pnl(
+                -calc.gross_pnl(inst, o.side, px, inst.price(o.sl_ticks), inc)
+            ) + 2 * calc.commission(inst, inc, px)
+        room = Decimal("0.99")
+        found = self._risk_review(
+            st, inst, o.side, o.remaining, inc * room, px, o.sl_ticks,
+            None if loss is None else loss * room,
+            self.metrics(st, exclude_order=o.id), q.t, o.plan, o, at_fill=True,
+        )  # fmt: skip
+        blocking = self._blocking(
+            st.account, [x for x in found if rules.CODE_RULE.get(x[0]) in rules.AT_FILL]
+        )
+        return blocking[0] if blocking else None
+
     def _risk_review(
         self,
         st: AccountState,
@@ -1460,23 +1831,38 @@ class Broker:
         loss: Decimal | None,
         base: dict[str, Any],
         sim: int,
+        plan: dict[str, Any],
+        replacing: Order | None = None,
+        at_fill: bool = False,
     ) -> list[tuple[str, str]]:
-        """Educational checks. Codes starting with ``limit_`` break a configured practice rule
-        (rejected when the account enforces its rules); the others are always just warnings."""
+        """Educational checks. Codes starting with ``limit_`` break one of the account's own rules
+        (refused when that rule is enforced); the others are always just warnings."""
         out: list[tuple[str, str]] = []
         r = st.account.risk
         equity: Decimal = base["equity"]
         if inc <= 0:
             return out  # reducing risk is always fine
+
+        def on(rule: str) -> bool:
+            return rules.active(r, rule)
+
         if sl is None:
-            code = "limit_stop_required" if r.require_stop_loss else "no_stop_loss"
+            code = "limit_stop_required" if on("stop_loss") else "no_stop_loss"
             out.append(
                 (
                     code,
                     "No stop loss: nothing limits the loss if the price moves against you.",
                 )
             )
-        if r.max_risk_pct is not None and loss is not None and equity > 0:
+            if rules.strict(r, "risk_per_trade"):
+                out.append(
+                    (
+                        "limit_risk_unknown",
+                        "Without a stop loss the risk of this order can't be measured against "
+                        f"your {r.max_risk_pct}% per-trade limit.",
+                    )
+                )
+        if on("risk_per_trade") and r.max_risk_pct is not None and loss is not None and equity > 0:
             pct = loss / equity * 100
             if pct > r.max_risk_pct:
                 out.append(
@@ -1486,9 +1872,34 @@ class Broker:
                         f"{r.max_risk_pct}% per-trade limit.",
                     )
                 )
+        if on("open_risk") and r.max_open_risk_pct is not None and equity > 0:
+            held = self._open_risk(st)
+            if held is None or loss is None:
+                out.append(
+                    (
+                        "limit_open_risk",
+                        "Your total open risk can't be measured: "
+                        + (
+                            "this order has no stop loss."
+                            if loss is None
+                            else "an open position has no stop loss."
+                        ),
+                    )
+                )
+            elif (held + loss) / equity * 100 > r.max_open_risk_pct:
+                pct = (held + loss) / equity * 100
+                out.append(
+                    (
+                        "limit_open_risk",
+                        f"All open trades together would risk {pct.quantize(Decimal('0.1'))}% of "
+                        f"equity, above your {r.max_open_risk_pct}% limit.",
+                    )
+                )
+        new_position = inst.symbol not in st.positions
         if (
-            r.max_positions is not None
-            and inst.symbol not in st.positions
+            on("positions")
+            and r.max_positions is not None
+            and new_position
             and len(st.positions) >= r.max_positions
         ):
             out.append(
@@ -1498,8 +1909,18 @@ class Broker:
                     f"{r.max_positions}).",
                 )
             )
+        if on("trades_per_day") and r.max_trades_per_day is not None and new_position:
+            n = self._trades_today(st, sim)
+            if n >= r.max_trades_per_day and (replacing is None or at_fill):
+                out.append(
+                    (
+                        "limit_trades_per_day",
+                        f"You already opened {n} trades this market day (limit "
+                        f"{r.max_trades_per_day}).",
+                    )
+                )
         new_exposure = calc.notional(inst, inc, ref_price)
-        if r.max_exposure_per_instrument is not None:
+        if on("exposure") and r.max_exposure_per_instrument is not None:
             pos = st.positions.get(inst.symbol)
             cur = calc.notional(inst, pos.quantity, pos.avg_price) if pos else money.ZERO
             if cur + new_exposure > r.max_exposure_per_instrument:
@@ -1510,7 +1931,7 @@ class Broker:
                         f"{money.money_text(r.max_exposure_per_instrument)} limit.",
                     )
                 )
-        if r.max_leverage is not None and equity > 0:
+        if on("leverage") and r.max_leverage is not None and equity > 0:
             lev = (base["exposure"] + new_exposure) / equity
             if lev > r.max_leverage:
                 out.append(
@@ -1520,16 +1941,23 @@ class Broker:
                         f"above your {r.max_leverage}x practice limit.",
                     )
                 )
-        if r.max_daily_loss is not None:
-            day_loss = -(st.day_realized if st.day == sim // DAY_MS else money.ZERO)
-            if day_loss >= r.max_daily_loss:
-                out.append(
-                    (
-                        "limit_daily_loss",
-                        f"Today's realized loss ({money.money_text(day_loss)}) has reached your "
-                        f"{money.money_text(r.max_daily_loss)} daily limit.",
+        if replacing is None or at_fill:
+            out += self._account_rules(st, r, base, sim)
+        if replacing is None and not at_fill:
+            for rule in ("plan", "review"):
+                if not on(rule):
+                    continue
+                try:
+                    missing = (
+                        "The trade journal isn't available, so this rule can't be checked."
+                        if self.discipline is None
+                        else self.discipline(rule, st.account, inst.symbol, plan)
                     )
-                )
+                except Exception:  # an enforced rule never turns itself off
+                    log.exception("the %s rule could not be checked", rule)
+                    missing = "The trade journal isn't available, so this rule can't be checked."
+                if missing is not None:
+                    out.append((f"limit_{rule}", missing))
         if equity > 0 and new_exposure + base["exposure"] > equity * 10:
             out.append(
                 (
@@ -1650,6 +2078,14 @@ class Broker:
             o = st.orders.get(order_id)
             if o is None:
                 raise self._order_gone(st, order_id)
+            if o.role is OrderRole.STOP_LOSS:
+                pos = st.positions.get(o.symbol)
+                if pos is not None:
+                    try:
+                        inst = self._inst(st, o.symbol)
+                        self._protection_rules(st, inst, pos, o.stop_ticks, None)
+                    except Rejection as r:
+                        raise invalid(r.code.value, r.message) from None
             sim = self._sim_now(st)
             with self._atomic(st):
                 self._cancel(st, o, "user", sim)
@@ -1748,6 +2184,7 @@ class Broker:
                 if sl is None:
                     trailing = None
                 self._check_protection(inst, pos, mark, sl, tp)
+                self._protection_rules(st, inst, pos, sl_cur.stop_ticks if sl_cur else None, sl)
                 guard = self._guard(st)
                 if guard is not None:
                     guard.review_protection(st, pos, sl_cur.stop_ticks if sl_cur else None, sl)
@@ -1760,6 +2197,40 @@ class Broker:
                 self._publish_summary(st)
             self._flush()
             return self._position_view(st, pos)
+
+    def _protection_rules(
+        self, st: AccountState, inst: BrokerInstrument, pos: Position, old: int | None,
+        new: int | None,
+    ) -> None:  # fmt: skip
+        """Enforced personal rules can't be walked around after the fill: no removing a required
+        stop and no moving it further away than the risk limit. Tightening is always fine."""
+        r = st.account.risk
+        if st.account.type is not AccountType.PRACTICE or old is None or new == old:
+            return
+        if new is None:
+            for rule, why in (
+                ("stop_loss", "requires a stop loss"),
+                ("risk_per_trade", "limits the risk per trade"),
+                ("open_risk", "limits your total open risk"),
+            ):
+                if rules.strict(r, rule):
+                    raise Rejection(
+                        RejectCode.RISK_LIMIT,
+                        f"Your own rule {why}, so the stop can be moved but not removed. You can "
+                        "still close the position at any time",
+                    )
+            return
+        wider = new < old if pos.long else new > old
+        equity: Decimal = self.metrics(st)["equity"]
+        strict = r.max_risk_pct is not None and rules.strict(r, "risk_per_trade")
+        if wider and equity > 0 and strict and r.max_risk_pct is not None:
+            pct = -(self._pnl_at(inst, pos, new) or money.ZERO) / equity * 100
+            if pct > r.max_risk_pct:
+                raise Rejection(
+                    RejectCode.RISK_LIMIT,
+                    f"With this stop the position risks {pct.quantize(Decimal('0.1'))}% of "
+                    f"equity, above your {r.max_risk_pct}% per-trade limit",
+                )
 
     @staticmethod
     def _breakeven(inst: BrokerInstrument, pos: Position) -> int:
@@ -2076,6 +2547,35 @@ class Broker:
                 self.save_marks()
             self._flush()
 
+    def on_private_batch(self, market_id: str, batches: dict[str, list[Tick]]) -> None:
+        """New ticks of ALL instruments of one user's practice market, in simulated-time order
+        across instruments (ties in the market's instrument order), so every account in it is
+        valued and executed on prices of the same moment, at any speed. No tick is skipped."""
+        if market_id not in self.markets:
+            return
+        with self.lock:
+            wall = self.wall()
+            order = {s: i for i, s in enumerate(self.markets[market_id].specs)}
+            merged = sorted(
+                ((k.t, order[s], s, k) for s, ks in batches.items() for k in ks),
+                key=lambda x: (x[0], x[1], x[3].seq),
+            )
+            touched: set[str] = set()
+            for _, _, symbol, tick in merged:
+                q = Quote.from_tick(market_id, symbol, tick, wall)
+                if not self.quotes.update(q):
+                    self.stats["duplicate_ticks"] += 1
+                    continue
+                self.stats["ticks"] += 1
+                touched |= self._process_quote(q)
+            for aid in touched:
+                st = self.accounts.get(aid)
+                if st is not None:
+                    self._publish_summary(st)
+            if wall - self._last_mark_save >= MARK_SAVE_WALL_MS:
+                self.save_marks()
+            self._flush()
+
     def on_shared_batch(
         self,
         market_id: str,
@@ -2167,6 +2667,9 @@ class Broker:
                     if q is not None and mid in self.markets:
                         inst = self.markets[mid].instance
                         self.store.save_mark(inst, sym, q.seq, q.t, q.bid, q.ask)
+                for st in self.accounts.values():
+                    if st.equity_dirty:
+                        self._save_equity(st)
 
     def _process_quote(self, q: Quote) -> set[str]:
         key = (q.market_id, q.symbol)
@@ -2207,6 +2710,7 @@ class Broker:
                 else:
                     pos.best_ticks = c if pos.best_ticks is None else min(pos.best_ticks, c)
                     pos.worst_ticks = c if pos.worst_ticks is None else max(pos.worst_ticks, c)
+            self._track_equity(st, q.t)
             if not self._margin_needs_action(st):
                 continue
             try:
@@ -2265,6 +2769,14 @@ class Broker:
                 # that is the setting for the stop loss it creates when it fills.
                 self._trail(st, o, q, inst)
             return
+        if o.role is OrderRole.ENTRY:
+            self._track_equity(st, q.t)
+            broken = self._breaks_rule_at_fill(st, o, q, price)
+            if broken is not None:
+                o.cancel_reason = "risk_rule"
+                self._transition(st, o, OrderStatus.CANCELLED, q.t, reason=broken)
+                self._drop(st, o)
+                return
         reason = {
             OrderRole.STOP_LOSS: ExitReason.TRAILING_STOP if o.trailing else ExitReason.STOP_LOSS,
             OrderRole.TAKE_PROFIT: ExitReason.TAKE_PROFIT,
@@ -2494,6 +3006,7 @@ class Broker:
         trade_ids: list[str] = []
         closed_position: Position | None = None
         comm_close = money.ZERO
+        closed_entry_cost = money.ZERO
         if pos is not None and pos.side is not o.side:
             closed_qty = min(qty, pos.quantity)
             comm_close = comm if closed_qty == qty else money.fee(comm * closed_qty / qty)
@@ -2504,6 +3017,7 @@ class Broker:
                 else money.fee(pos.entry_commission * closed_qty / pos.quantity)
             )
             realized = gross
+            closed_entry_cost = entry_alloc
             planned = None
             if pos.initial_sl_ticks is not None:
                 planned = money.pnl(
@@ -2666,6 +3180,9 @@ class Broker:
         if done:
             self._drop(st, o)
         self.stats["fills"] += 1
+
+        if closed_qty > 0:
+            self._start_cooldown(st, realized - comm_close - closed_entry_cost, sim)
 
         # protection: closed position -> cancel its protective orders; OCO siblings
         if closed_position is not None:

@@ -182,7 +182,7 @@ def objective_checks(
                 "exit_by_plan", "unavailable", "Closed by the challenge's time or session rules."
             )
         )
-    elif reason in ("account_reset", "market_reset"):
+    elif reason in ("account_reset", "market_reset", "market_ended"):
         out.append(_check("exit_by_plan", "unavailable", "Closed by an account or market reset."))
     else:
         out.append(

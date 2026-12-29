@@ -6,15 +6,15 @@ import { getTool } from "./registry.js";
 import { esc } from "./toolbar.js";
 
 const CSS = `
-  .drw-fav { position:absolute; z-index:5; left:10px; top:8px; display:flex; align-items:center; gap:2px; padding:3px; border-radius:8px;
-    background:rgba(29,32,41,.95); border:1px solid #2e3442; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+  .drw-fav { position:absolute; z-index:5; left:10px; top:8px; display:flex; align-items:center; gap:2px; padding:calc(3px*var(--d,1)); border-radius:8px;
+    background:color-mix(in srgb, var(--bg3) 95%, transparent); border:1px solid var(--bg6); box-shadow:0 4px 14px rgba(0,0,0,.35); }
   .drw-fav[hidden] { display:none; }
-  .drw-fav button { width:30px; height:28px; display:grid; place-items:center; border:none; border-radius:6px; background:transparent; color:#c9ced6; cursor:pointer; padding:0; }
-  .drw-fav button:hover { background:rgba(255,255,255,.08); color:#fff; }
-  .drw-fav button.on { color:#ff7a1a; background:rgba(255,122,26,.12); }
-  .drw-fav button:focus-visible { outline:2px solid #ff7a1a; outline-offset:-2px; }
+  .drw-fav button { width:30px; height:28px; display:grid; place-items:center; border:none; border-radius:6px; background:transparent; color:var(--tx1); cursor:pointer; padding:0; }
+  .drw-fav button:hover { background:color-mix(in srgb, var(--ink) 8%, transparent); color:var(--ink); }
+  .drw-fav button.on { color:var(--accent-fg); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .drw-fav button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   .drw-fav svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  .drw-fav .x { width:18px; color:#6b7383; font-size:14px; }
+  .drw-fav .x { width:18px; color:var(--tx4); font-size:calc(14px*var(--fs,1)); }
 `;
 
 export function createFavoritesBar(wrap, { controller, prefs, shortcutText }) {

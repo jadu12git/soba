@@ -7,9 +7,9 @@
 // time has passed, so you only ever see what was knowable at that moment. Checkpoints stop just
 // BEFORE each decision so you can write down what you'd have done.
 
+import { C, followTheme } from "../theme.js";
 import { checkpoints, esc, fmtSim, replayFrames, replayStart, tfMs, visibleAt } from "./model.js";
 
-const UP = "#26a69a", DOWN = "#ef5350";
 
 function toBars(candles) {
   return candles.map((c) => ({ time: Math.floor(c.t / 1000), open: +c.o, high: +c.h, low: +c.l, close: +c.c }));
@@ -20,10 +20,10 @@ function toMarkers(v, step) {
     time: bar(m.sim_t),
     position: m.side === "buy" ? "belowBar" : "aboveBar",
     shape: m.side === "buy" ? "arrowUp" : "arrowDown",
-    color: m.side === "buy" ? UP : DOWN,
+    color: m.side === "buy" ? C.up : C.down,
     text: `${m.kind === "entry" ? "Entry" : m.kind === "exit" ? "Exit" : m.kind} ${m.side === "buy" ? "buy" : "sell"} ${m.quantity} @ ${m.price}`,
   }));
-  for (const n of v.notes) out.push({ time: bar(n.sim_t), position: "aboveBar", shape: "square", color: "#ff7a1a", text: "Note" });
+  for (const n of v.notes) out.push({ time: bar(n.sim_t), position: "aboveBar", shape: "square", color: C.accent, text: "Note" });
   return out.sort((a, b) => a.time - b.time);
 }
 /** The stop and target in force at the cursor (the last change before it). */
@@ -66,15 +66,15 @@ export function mountHistoryChart(el, { LC, data, onReflect }) {
     ${data.complete === false ? '<div class="jr-small jr-muted">Part of the history before this trade had already left the server\'s memory, so the chart starts later.</div>' : ""}
     <div class="jr-small jr-muted">Bars are the market's own simulated candles. The bar that contains the exit may include price movement after the exit inside that bar.</div>`;
   const host = el.querySelector(".host");
+  let series = null;
   const chart = LC.createChart(host, {
     autoSize: true,
-    layout: { background: { color: "#12151b" }, textColor: "#c9ced6", attributionLogo: false },
-    grid: { vertLines: { color: "#1b1f27" }, horzLines: { color: "#1b1f27" } },
-    timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#2a303c" },
-    rightPriceScale: { borderColor: "#2a303c" },
+    layout: { attributionLogo: false },
+    timeScale: { timeVisible: true, secondsVisible: false },
     handleScroll: true, handleScale: true,
   });
-  const series = chart.addSeries(LC.CandlestickSeries, { upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN });
+  followTheme(chart, () => series?.applyOptions({ upColor: C.up, downColor: C.down, wickUpColor: C.up, wickDownColor: C.down }));
+  series = chart.addSeries(LC.CandlestickSeries, { upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.up, wickDownColor: C.down });
   const markers = LC.createSeriesMarkers ? LC.createSeriesMarkers(series, []) : null;
   let lines = [];
   let idx = frames.length - 1, timer = null;
@@ -91,9 +91,9 @@ export function mountHistoryChart(el, { LC, data, onReflect }) {
     const closed = lastExit && lastExit.sim_t < cursor;
     if (entry && (!closed || idx === frames.length - 1)) {
       // While the trade is open in the replay (and on the whole-trade view): entry, stop, target.
-      lines.push(series.createPriceLine({ price: +entry.price, color: "#c9ced6", lineStyle: 2, lineWidth: 1, title: "Entry" }));
-      if (lv.stop_loss) lines.push(series.createPriceLine({ price: +lv.stop_loss, color: DOWN, lineStyle: 2, lineWidth: 1, title: "Stop" }));
-      if (lv.take_profit) lines.push(series.createPriceLine({ price: +lv.take_profit, color: UP, lineStyle: 2, lineWidth: 1, title: "Target" }));
+      lines.push(series.createPriceLine({ price: +entry.price, color: C.tx1, lineStyle: 2, lineWidth: 1, title: "Entry" }));
+      if (lv.stop_loss) lines.push(series.createPriceLine({ price: +lv.stop_loss, color: C.down, lineStyle: 2, lineWidth: 1, title: "Stop" }));
+      if (lv.take_profit) lines.push(series.createPriceLine({ price: +lv.take_profit, color: C.up, lineStyle: 2, lineWidth: 1, title: "Target" }));
     }
     el.querySelector(".when").textContent = `Cursor ${fmtSim(cursor)}`;
     el.querySelector(".pos").value = String(idx);

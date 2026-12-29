@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from soba.broker.auth import Identity
+from soba.broker.auth import Identity, hash_token
 from soba.broker.errors import BrokerError
 from soba.broker.service import AccountEvent, AccountSnapshot, Broker, account_topic
 from soba.community.service import EVERYBODY, Community, CommunityUpdate, watch_topic
@@ -44,6 +44,7 @@ from soba.market.runtime import (
     quote_topic,
 )
 from soba.market.summary import summarize
+from soba.settings.service import SettingsUpdate, settings_topic
 from soba.streaming.hub import Hub, KeyedMailbox, Mailbox, Topic
 from soba.streaming.protocol import (
     Ping,
@@ -53,6 +54,7 @@ from soba.streaming.protocol import (
     SubscribeCompetitions,
     SubscribeOrderFlow,
     SubscribeQuotes,
+    SubscribeSettings,
     SubscribeWatch,
     Unsubscribe,
     candle_json,
@@ -64,6 +66,8 @@ from soba.streaming.protocol import (
 log = logging.getLogger(__name__)
 
 CLOSE_SLOW_CONSUMER = 4008
+# Channels with somebody's own data. They end when the token they were opened with ends.
+PRIVATE = (SubscribeAccount, SubscribeCompetitions, SubscribeCommunity, SubscribeSettings)
 
 
 @dataclass(slots=True)
@@ -83,6 +87,7 @@ class _Subscription:
     topics: tuple[Topic, ...] = ()
     period: str = ""
     minute: dict[str, int] | None = None
+    token: str = ""  # hash of the token a private subscription was opened with
 
 
 def _dumps(obj: dict[str, Any]) -> str:
@@ -116,6 +121,12 @@ class StreamConnection:
 
     async def serve(self) -> None:
         await self.ws.accept()
+        loop = asyncio.get_running_loop()
+
+        def ended(token_hash: str) -> None:
+            loop.call_soon_threadsafe(self._end_token, token_hash)
+
+        stop_listening = self.identity.on_end(ended) if self.identity is not None else lambda: None
         sender = asyncio.create_task(self._sender())
         receiver = asyncio.create_task(self._receiver())
         try:
@@ -125,6 +136,7 @@ class StreamConnection:
                 if exc is not None and not isinstance(exc, WebSocketDisconnect):
                     log.warning("stream connection ended with error: %r", exc)
         finally:
+            stop_listening()
             for task in (sender, receiver):
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -171,6 +183,7 @@ class StreamConnection:
         | SubscribeWatch
         | SubscribeCompetitions
         | SubscribeCommunity
+        | SubscribeSettings
         | Unsubscribe
         | Ping,
     ) -> None:
@@ -191,8 +204,41 @@ class StreamConnection:
             self._subscribe_competitions(msg)
         elif isinstance(msg, SubscribeCommunity):
             self._subscribe_community(msg)
+        elif isinstance(msg, SubscribeSettings):
+            self._subscribe_settings(msg)
         else:
             self._subscribe(msg)
+        if (
+            isinstance(msg, PRIVATE)
+            and (sub := self.subs.get(msg.id)) is not None
+            and not sub.token
+        ):
+            sub.token = hash_token(msg.token)
+
+    def _end_token(self, token_hash: str) -> None:
+        """A device was signed out: nothing private reaches it from this moment on."""
+        for sub in [s for s in self.subs.values() if s.token == token_hash]:
+            self.subs.pop(sub.id)
+            self._hub_unsubscribe(sub)
+            self._error(sub.id, "session_ended", "this device was signed out")
+
+    def _subscribe_settings(self, msg: SubscribeSettings) -> None:
+        if msg.id in self.subs:
+            self._error(msg.id, "duplicate_id", "subscription id already in use")
+            return
+        if len(self.subs) >= self.settings.max_subscriptions:
+            self._error(msg.id, "too_many_subscriptions", "subscription limit reached")
+            return
+        user = self.identity.user_for(msg.token) if self.identity is not None else None
+        if user is None:
+            self._error(msg.id, "unauthorized", "invalid token")
+            return
+        mailbox = Mailbox(self.wake.set, self.settings.max_pending_finals)
+        topic = settings_topic(user)
+        self.hub.subscribe(topic, mailbox)
+        fmt = PriceFormat(Decimal("1"), 1, 0)
+        self.subs[msg.id] = _Subscription(msg.id, "", topic, mailbox, fmt)
+        self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
 
     def _subscribe_account(self, msg: SubscribeAccount) -> None:
         """Account channel: a full authoritative snapshot, then live events and summaries.
@@ -601,6 +647,8 @@ class StreamConnection:
             return {"type": "account_event", "id": sub.id, "seq": sub.seq + 1, "event": item.event}
         if isinstance(item, AccountSnapshot):
             return {"type": "account", "id": sub.id, "seq": sub.seq + 1, **item.data}
+        if isinstance(item, SettingsUpdate):
+            return {"type": "settings", "id": sub.id, "seq": sub.seq + 1, "rev": item.rev}
         if isinstance(item, CommunityUpdate):
             return {"type": "community", "id": sub.id, "seq": sub.seq + 1, "event": item.data}
         if isinstance(item, CompetitionUpdate):

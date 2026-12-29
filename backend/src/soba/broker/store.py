@@ -44,13 +44,15 @@ from soba.broker.models import (
     Trailing,
 )
 from soba.coach.schema import COACH_SCHEMA
+from soba.settings.schema import SETTINGS_SCHEMA
 
-SCHEMA_VERSION = 9  # 2: executions unique per (order, quote, price level); 3: watchlists;
+SCHEMA_VERSION = 10  # 2: executions unique per (order, quote, price level); 3: watchlists;
 # 4: trading journal (journal_* tables; see soba/journal/service.py);
 # 5: performance analytics (analytics_* tables; see soba/analytics/);
 # 6: trading academy (academy_* tables; see soba/academy/service.py)
 # 7: trading challenges; 8: competitions (competition* tables; see soba/competitions/)
 # 9: AI coach (coach_* tables; see soba/coach/schema.py)
+# 10: settings, sessions, practice markets (see soba/settings/schema.py)
 
 EXECUTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -1070,6 +1072,7 @@ class Store:
         with self._lock:
             self._db.executescript(SCHEMA)
             self._db.executescript(COACH_SCHEMA)
+            self._db.executescript(SETTINGS_SCHEMA)
             row = self._db.execute("SELECT version FROM schema_version").fetchone()
             if row is None:
                 self._db.execute("INSERT INTO schema_version VALUES (?)", (SCHEMA_VERSION,))
@@ -1079,7 +1082,7 @@ class Store:
                 if row[0] < 2:
                     self._upgrade_to_2()
                 if row[0] < SCHEMA_VERSION:
-                    # Versions 3 to 9 only add tables and indexes (created above by
+                    # Versions 3 to 10 only add tables and indexes (created above by
                     # CREATE ... IF NOT EXISTS), so nothing else has to change.
                     self._db.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
@@ -1209,6 +1212,25 @@ class Store:
             risk=RiskSettings.from_json(json.loads(r["risk"])),
             cooldown_until_sim=r["cooldown_until_sim"],
         )
+
+    def load_risk_state(self, account_id: str) -> tuple[int, Decimal | None, Decimal | None]:
+        r = self._one("SELECT * FROM account_risk WHERE account_id=?", (account_id,))
+        return (-1, None, None) if r is None else (r["day"], _od(r["day_open"]), _od(r["peak"]))
+
+    def save_risk_state(
+        self, account_id: str, day: int, day_open: Decimal | None, peak: Decimal | None
+    ) -> None:
+        self._x(
+            "INSERT OR REPLACE INTO account_risk VALUES (?,?,?,?)",
+            (account_id, day, _s(day_open), _s(peak)),
+        )
+
+    def positions_opened_since(self, account_id: str, period_id: str, sim: int) -> int:
+        r = self._one(
+            "SELECT count(*) FROM positions WHERE account_id=? AND period_id=? AND opened_sim>=?",
+            (account_id, period_id, sim),
+        )
+        return int(r[0]) if r else 0
 
     def start_period(
         self, pid: str, account_id: str, number: int, initial: Decimal, now: int, sim: int

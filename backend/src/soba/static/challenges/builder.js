@@ -104,7 +104,7 @@ export function createBuilder(ctx, start, { editing, base, official }) {
       ${start.not_copied?.length ? `<p class="jr-warn">Not carried over from the original, because the builder doesn't offer it: ${esc(start.not_copied.join("; "))}.</p>` : ""}
       <ol class="ch-steps" aria-label="Steps">${STEPS.map((s, i) => `<li><button type="button" data-step="${i}"${i === step ? ' aria-current="step"' : ""} class="${bad.has(i) ? "err" : ""}">${i + 1}. ${s}${bad.has(i) ? '<span class="sr"> (needs attention)</span> ✕' : ""}</button></li>`).join("")}</ol>
       <h3 class="sec stepname" tabindex="-1">Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}</h3><div class="stepbox" style="display:flex;flex-direction:column;gap:12px">${steps[step]()}</div>
-      <p class="saveerr jr-small" role="alert" style="color:#ff9a94"></p>
+      <p class="saveerr jr-small" role="alert" style="color:var(--bad-text)"></p>
       <div class="ch-row"><button type="button" class="jr-ibtn prev"${step ? "" : " disabled"}>Back</button><span class="grow jr-small jr-muted stat" role="status"></span>${step < STEPS.length - 1 ? '<button type="button" class="jr-btn next">Next</button>' : `<button type="button" class="jr-btn save"${result?.valid ? "" : " disabled"}>${editing ? "Save new version" : "Save challenge"}</button>`}</div>`;
     bind(); equivalents(); status();
     if (step === 3) drawPreview();

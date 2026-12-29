@@ -5,6 +5,7 @@
 // Each pattern is a list of named points joined by a line, plus a few extra lines that define it
 // (a neckline, the two converging trendlines, a flag's channel).
 
+import { C as T } from "../theme.js";
 import { registerTool, stroke, line, labelBox, withAlpha } from "./registry.js";
 import { distToSegment, extendSegment } from "./geometry.js";
 
@@ -151,7 +152,7 @@ pattern({ id: "abcd", name: "ABCD pattern", section: "Harmonic", points: ["A", "
   extras: (ctx, pts, box, d) => {
     if (d.anchors.length < 4 || pts.some((p) => !p)) return [];
     const r = abcdRatios(...d.anchors);
-    ctx.save(); ctx.font = "500 10.5px system-ui, sans-serif"; ctx.fillStyle = "#c9ced6"; ctx.textAlign = "center";
+    ctx.save(); ctx.font = "500 10.5px system-ui, sans-serif"; ctx.fillStyle = T.tx1; ctx.textAlign = "center";
     const m1 = { x: (pts[0].x + pts[2].x) / 2, y: (pts[0].y + pts[2].y) / 2 }, m2 = { x: (pts[1].x + pts[3].x) / 2, y: (pts[1].y + pts[3].y) / 2 };
     stroke(ctx, { color: "#8b93a1", width: 1, dash: "dotted" }); line(ctx, pts[0], pts[2]); line(ctx, pts[1], pts[3]);
     if (r.bcOfAb !== null) ctx.fillText(r.bcOfAb.toFixed(3), m1.x, m1.y);

@@ -12,11 +12,11 @@ const NS = "http://www.w3.org/2000/svg";
 let uid = 0;
 
 export const MARKER_STYLE = {
-  period_start: { color: "#ff7a1a", sym: "▶", label: "Practice period start" },
-  reset: { color: "#ff7a1a", sym: "↺", label: "Account reset" },
-  cash_flow: { color: "#c79bff", sym: "$", label: "Balance adjustment" },
-  session: { color: "#7fb3ff", sym: "S", label: "Practice session" },
-  peak: { color: "#4caf8f", sym: "▲", label: "Equity peak" },
+  period_start: { color: "var(--accent)", sym: "▶", label: "Practice period start" },
+  reset: { color: "var(--accent)", sym: "↺", label: "Account reset" },
+  cash_flow: { color: "var(--violet)", sym: "$", label: "Balance adjustment" },
+  session: { color: "var(--info-text)", sym: "S", label: "Practice session" },
+  peak: { color: "var(--good)", sym: "▲", label: "Equity peak" },
 };
 
 /**
@@ -40,7 +40,7 @@ export function lineChart(host, opts) {
 
   host.classList.add("an-chart");
   const legend = series.map((s) => `<span><i class="${s.dash ? "dash" : ""}" style="background:${s.color};color:${s.color}"></i>${esc(s.name)}</span>`).join("") +
-    [...new Set((opts.markers ?? []).map((m) => m.kind))].map((k) => `<span><b style="color:${MARKER_STYLE[k]?.color ?? "#9aa3b2"}" aria-hidden="true">${MARKER_STYLE[k]?.sym ?? "|"}</b> ${esc(MARKER_STYLE[k]?.label ?? k)}</span>`).join("");
+    [...new Set((opts.markers ?? []).map((m) => m.kind))].map((k) => `<span><b style="color:${MARKER_STYLE[k]?.color ?? "var(--tx2)"}" aria-hidden="true">${MARKER_STYLE[k]?.sym ?? "|"}</b> ${esc(MARKER_STYLE[k]?.label ?? k)}</span>`).join("");
   host.innerHTML = `<div class="an-tools"><div class="an-legend">${legend}</div><span class="grow"></span>
     ${opts.compact ? "" : '<button type="button" class="jr-ibtn zin" aria-label="Zoom in">+</button><button type="button" class="jr-ibtn zout" aria-label="Zoom out">−</button><button type="button" class="jr-ibtn zreset">Reset</button>'}
     <button type="button" class="jr-ibtn ztable" aria-pressed="false">Table</button></div>
@@ -96,7 +96,7 @@ export function lineChart(host, opts) {
     }
     for (const m of opts.markers ?? []) {
       if (m.t < win[0] || m.t > win[1]) continue;
-      const st = MARKER_STYLE[m.kind] ?? { color: "#9aa3b2", sym: "|" };
+      const st = MARKER_STYLE[m.kind] ?? { color: "var(--tx2)", sym: "|" };
       out += `<g class="mk"><title>${esc(m.label)}</title><line x1="${X(m.t)}" x2="${X(m.t)}" y1="${PAD.t}" y2="${H - PAD.b}" stroke="${st.color}" opacity=".55"/><text x="${X(m.t) + 2}" y="${PAD.t + 9}" fill="${st.color}">${st.sym}</text></g>`;
     }
     out += "</g>";
@@ -243,7 +243,7 @@ export function scatter(host, points, { xLabel, yLabel, xFmt = (v) => v, yFmt = 
   for (const v of niceTicks(y0, y1, 4)) s += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${P.l - 5}" y="${Y(v) + 3}" text-anchor="end">${esc(yFmt(v))}</text>`;
   for (const v of niceTicks(x0, x1, 4)) s += `<text x="${X(v)}" y="${H - 8}" text-anchor="middle">${esc(xFmt(v))}</text>`;
   s += `</g><line class="zero" x1="${X(0)}" x2="${X(0)}" y1="${P.t}" y2="${H - P.b}"/><line class="zero" x1="${P.l}" x2="${W - P.r}" y1="${Y(0)}" y2="${Y(0)}"/>`;
-  s += pts.map((p, i) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="4" fill="${p.color ?? (p.y > 0 ? "#4caf8f" : p.y < 0 ? "#ef6b67" : "#c9ced6")}" fill-opacity=".8" data-i="${i}" style="cursor:${onPick ? "pointer" : "default"}"><title>${esc(p.label ?? "")}: ${esc(xFmt(p.x))}, ${esc(yFmt(p.y))}</title></circle>`).join("");
+  s += pts.map((p, i) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="4" fill="${p.color ?? (p.y > 0 ? "var(--good)" : p.y < 0 ? "var(--bad)" : "var(--tx1)")}" fill-opacity=".8" data-i="${i}" style="cursor:${onPick ? "pointer" : "default"}"><title>${esc(p.label ?? "")}: ${esc(xFmt(p.x))}, ${esc(yFmt(p.y))}</title></circle>`).join("");
   plot.innerHTML = s + "</svg>";
   if (onPick) plot.querySelectorAll("circle").forEach((c) => { c.onclick = () => onPick(pts[+c.dataset.i]); });
   const tbl = host.querySelector(".tbl");

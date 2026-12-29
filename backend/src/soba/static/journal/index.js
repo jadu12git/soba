@@ -15,6 +15,7 @@
 // Trades are journaled by the SERVER when a position closes (from the broker's own records), so
 // nothing here can create, change or delete a trade, a price or a P&L.
 
+import { registerShortcut } from "../shortcuts.js";
 import { createJournalApi } from "./api.js";
 import { createJournalPanel } from "./panel.js";
 import { createWorkspace } from "./workspace.js";
@@ -161,13 +162,7 @@ export function addJournal(opts) {
     onHide() { panel?.flush(); },
   });
 
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyJ") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    e.preventDefault();
-    opts.sidebar.toggle("journal");
-  });
+  registerShortcut({ id: "panel.journal", label: "Journal", group: "Panels", keys: "Alt+KeyJ", run: () => opts.sidebar.toggle("journal") });
 
   // Load your journal settings soon after the page starts (not during the chart's first load),
   // so automatic screenshots and the checklist work even if the journal was never opened.

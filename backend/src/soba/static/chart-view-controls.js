@@ -21,6 +21,9 @@
 // Zooming changes how many bars fit on the screen. Scrolling slides that window left or right.
 
 // ---- Settings: change these to tune how the dock feels ------------------------------------
+import { registerShortcut } from "./shortcuts.js";
+import { look } from "./chart-look.js";
+
 const ZOOM_STEP = 1.25;      // each click shows 25% more bars (zoom out) or 20% fewer (zoom in)
 const SCROLL_BARS = 1;       // each click of the scroll arrows moves the chart this many bars (candles)
 const HOLD_DELAY_MS = 400;   // hold a scroll arrow this long and it starts repeating...
@@ -35,18 +38,18 @@ const HIDE_DELAY_MS = 2500;  // how long the dock waits, unused, before fading o
 const CSS = `
   /* Dock: one frosted-glass pill that holds all the view controls as small, colored app-style tiles. */
   .chart-controls { position:absolute; left:50%; bottom:44px; transform:translateX(-50%); z-index:5;
-    display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:14px;
-    background:rgba(23,26,33,.62); border:1px solid rgba(255,255,255,.08);
+    display:flex; align-items:center; gap:calc(6px*var(--d,1)); padding:calc(5px*var(--d,1)) calc(6px*var(--d,1)); border-radius:14px;
+    background:color-mix(in srgb, var(--bg2) 62%, transparent); border:1px solid color-mix(in srgb, var(--ink) 8%, transparent);
     -webkit-backdrop-filter:blur(14px) saturate(160%); backdrop-filter:blur(14px) saturate(160%);
-    box-shadow:0 8px 24px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
+    box-shadow:0 8px 24px rgba(0,0,0,.45), inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
     opacity:0; pointer-events:none; transition:opacity .25s; }
   /* Hidden by default. The script adds .show when the pointer reaches the bottom of the chart (see
      "When the dock shows" below). pointer-events:none means a hidden button can't be clicked by accident. */
   .chart-controls.show, .chart-controls:focus-within { opacity:1; pointer-events:auto; }
-  .chart-controls .gap { width:1px; height:18px; margin:0 2px; background:rgba(255,255,255,.12); }
+  .chart-controls .gap { width:1px; height:18px; margin:0 2px; background:color-mix(in srgb, var(--ink) 12%, transparent); }
   .chart-controls button { position:relative; display:grid; place-items:center; width:28px; height:28px; padding:0;
     border:none; border-radius:8px; color:#fff; background:var(--tile); cursor:pointer;
-    box-shadow:0 2px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    box-shadow:0 2px 6px rgba(0,0,0,.35), inset 0 1px 0 color-mix(in srgb, var(--ink) 25%, transparent);
     transition:filter .15s; }
   .chart-controls button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2;
     stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
@@ -60,8 +63,8 @@ const CSS = `
   /* Tooltip: shows the button's data-tip text (and data-keys shortcut) above it on hover or keyboard focus. */
   .chart-controls button[data-tip]:hover::after, .chart-controls button[data-tip]:focus-visible::after {
     content:attr(data-tip) attr(data-keys); position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%);
-    white-space:pre; background:rgba(29,32,41,.95); border:1px solid rgba(255,255,255,.08); color:#e6e8eb;
-    font-size:11px; line-height:1; padding:6px 9px; border-radius:6px; pointer-events:none; }
+    white-space:pre; background:color-mix(in srgb, var(--bg3) 95%, transparent); border:1px solid color-mix(in srgb, var(--ink) 8%, transparent); color:var(--tx0);
+    font-size:calc(11px*var(--fs,1)); line-height:1; padding:calc(6px*var(--d,1)) calc(9px*var(--d,1)); border-radius:6px; pointer-events:none; }
 `;
 
 // ---- The buttons (HTML) -------------------------------------------------------------------
@@ -143,7 +146,7 @@ function holdToRepeat(button, step) {
 
 export function resetView(chart) {
   chart.timeScale().resetTimeScale(); // default candle width, newest candle on the right
-  chart.priceScale("right").applyOptions({ autoScale: true }); // re-fit prices if you dragged the price axis
+  chart.priceScale(look.side).applyOptions({ autoScale: true }); // re-fit prices if you dragged the price axis
 }
 
 // ---- When the dock shows ------------------------------------------------------------------
@@ -215,14 +218,10 @@ export function addChartViewControls(chart, container) {
 
   autoShowDock(dock, container);
 
-  // Keyboard shortcut: Alt+R (Option+R on a Mac). We check e.code ("KeyR"), not e.key, because
-  // on a Mac Option+R types the "®" character, so e.key would not be "r".
-  document.addEventListener("keydown", (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyR") {
-      e.preventDefault();
-      resetView(chart);
-    }
-  });
+  // Keyboard shortcuts (yours can differ: Settings > Keyboard Shortcuts).
+  registerShortcut({ id: "chart.reset", label: "Reset the chart view", group: "Chart", keys: "Alt+KeyR", run: () => resetView(chart) });
+  registerShortcut({ id: "chart.zoom_in", label: "Zoom in", group: "Chart", keys: "", run: actions["zoom-in"] });
+  registerShortcut({ id: "chart.zoom_out", label: "Zoom out", group: "Chart", keys: "", run: actions["zoom-out"] });
 
   return dock;
 }

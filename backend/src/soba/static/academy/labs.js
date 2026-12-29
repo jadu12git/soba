@@ -3,6 +3,7 @@
 // Orders go through SOBA's real broker (fills, spread, protection, partial closes), on the lab
 // account only: the personal practice account, journal and analytics never see lab trades.
 
+import { C, followTheme } from "../theme.js";
 import { UP, DOWN } from "../chart-types.js";
 import { renderExercise, toastEvents } from "./items.js";
 import { esc, md, fmtSeconds } from "./model.js";
@@ -35,7 +36,7 @@ export async function openLab(el, labId, ctx, sessionId = null) {
     const l = v.lab;
     return `<div class="ac-lesson-top"><button type="button" class="jr-ibtn back">← Labs</button><span class="ac-pill sim">simulated</span><span class="ac-pill">${l.kind === "exercises" ? "exercise lab" : "isolated lab account"}</span><span style="flex:1"></span>
       ${v.status === "active" ? '<button type="button" class="jr-ibtn end">End session</button>' : `<span class="ac-status ${esc(v.status)}">${esc(v.status)}</span>`}</div>
-      <h1 style="margin:4px 0 4px;font-size:22px">${esc(l.title)}</h1><div class="ac-block">${md(l.instructions)}</div>
+      <h1 style="margin:4px 0 4px;font-size:calc(22px*var(--fs,1))">${esc(l.title)}</h1><div class="ac-block">${md(l.instructions)}</div>
       ${(l.rules ?? []).length ? `<div class="jr-card"><h3>The plan (rules)</h3><ol style="margin:0;padding-left:18px">${l.rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ol></div>` : ""}`;
   }
 
@@ -109,17 +110,16 @@ export async function openLab(el, labId, ctx, sessionId = null) {
     const host = el.querySelector(".host");
     chart = ctx.LC.createChart(host, {
       autoSize: true,
-      layout: { background: { color: "#12151b" }, textColor: "#c9ced6", attributionLogo: false },
-      grid: { vertLines: { color: "#1b1f27" }, horzLines: { color: "#1b1f27" } },
-      timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#2a303c" },
-      rightPriceScale: { borderColor: "#2a303c" },
+      layout: { attributionLogo: false },
+      timeScale: { timeVisible: true, secondsVisible: false },
     });
+    followTheme(chart);
     series = chart.addSeries(ctx.LC.CandlestickSeries, { upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN });
     series.setData((v.candles ?? []).map((c) => ({ time: c.time, open: +c.open, high: +c.high, low: +c.low, close: +c.close })));
     lines = [];
-    if (v.level) lines.push(series.createPriceLine({ price: +v.level, color: "#ff7a1a", lineWidth: 2, title: "plan level" }));
+    if (v.level) lines.push(series.createPriceLine({ price: +v.level, color: C.accent, lineWidth: 2, title: "plan level" }));
     for (const p of v.account.positions) {
-      lines.push(series.createPriceLine({ price: +p.avg_entry_price, color: "#c9ced6", lineStyle: 2, lineWidth: 1, title: "entry" }));
+      lines.push(series.createPriceLine({ price: +p.avg_entry_price, color: C.tx1, lineStyle: 2, lineWidth: 1, title: "entry" }));
       if (p.stop_loss) lines.push(series.createPriceLine({ price: +p.stop_loss, color: DOWN, lineStyle: 2, lineWidth: 1, title: "SL" }));
       if (p.take_profit) lines.push(series.createPriceLine({ price: +p.take_profit, color: UP, lineStyle: 2, lineWidth: 1, title: "TP" }));
     }

@@ -34,6 +34,7 @@ export class ApiError extends Error {
 
 export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), storage = globalThis.localStorage } = {}) {
   const saved = loadSaved(storage);
+  const prefSubs = new Set();
   const save = () => { try { storage?.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode: keep in memory */ } };
 
   async function raw(method, path, body, headers = {}) {
@@ -61,11 +62,17 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
     return saved.token;
   }
 
+  let ended = null;
+  const endedSubs = new Set();
   async function req(method, path, body, headers) {
+    if (ended) throw new ApiError(401, "session_ended", ended);
     await ensureToken();
     try {
       return await raw(method, path, body, headers);
     } catch (e) {
+      // Signed out from another device, or the profile was deleted: stop and say so. The page asks
+      // what to do next (settings/devices.js); it never becomes somebody new by itself.
+      if (e.code === "session_ended") { ended = e.message; for (const fn of endedSubs) fn(e.message); throw e; }
       if (e.status === 401) {          // the server forgot us (new database): start again
         saved.token = null; saved.accounts = {}; save();
         await ensureToken();
@@ -88,6 +95,13 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
       try { return await req("GET", `/v1/accounts/${known}`); }
       catch (e) { if (e.status !== 404) throw e; }
     }
+    // On a new device (or after clearing the browser) the account you already have on this market.
+    const mine = (await req("GET", "/v1/accounts")).accounts.filter((a) => a.type === "practice" && a.market === market && a.status === "active");
+    if (mine.length) {
+      const a = mine.sort((x, y) => x.created_at - y.created_at)[0];
+      saved.accounts[market] = a.id; save();
+      return req("GET", `/v1/accounts/${a.id}`);
+    }
     const snap = await req("POST", "/v1/accounts", { market, name: "Practice account" });
     saved.accounts[market] = snap.account.id; save();
     return snap;
@@ -96,7 +110,14 @@ export function createClient({ fetchImpl = globalThis.fetch?.bind(globalThis), s
   return {
     get token() { return saved.token; },
     get prefs() { return saved.prefs; },
-    setPrefs(p) { Object.assign(saved.prefs, p); save(); },
+    setPrefs(p) { Object.assign(saved.prefs, p); save(); for (const fn of prefSubs) fn(Object.keys(p)); },
+    onPrefs(fn) { prefSubs.add(fn); },
+    onEnded(fn) { endedSubs.add(fn); if (ended) fn(ended); },
+    noteEnded(text) { if (!ended) { ended = text; for (const fn of endedSubs) fn(text); } },
+    /** Which of your practice accounts this device uses on a market. */
+    useAccount(market, id) { saved.accounts[market] = id; save(); },
+    /** Sign this device in as the person a code or a new start gave us. */
+    signIn(token) { saved.token = token; saved.accounts = {}; ended = null; save(); },
     /** Read storage again (another tab changed it). */
     reload() { Object.assign(saved, loadSaved(storage)); },
     accountFor: (market) => fixed[market] ?? saved.accounts[market] ?? null,

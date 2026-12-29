@@ -24,10 +24,10 @@ const STORAGE_KEY = "soba.chartType.v1";
 // Same family as the timeframe picker: the button sits on the dark header, the dropdown is a white
 // card with an orange top edge and orange highlights.
 const CSS = `
-  .ctp { --ctp-orange:#ff7a1a; --ctp-orange-dark:#e5620a; --ctp-orange-soft:#fff1e6; position:relative; display:flex; }
-  .ctp-toggle { display:flex; align-items:center; gap:4px; height:30px; padding:0 6px 0 7px; border-radius:6px;
-    background:transparent; border:1px solid transparent; color:#e6e8eb; cursor:pointer; font:inherit; }
-  .ctp-toggle:hover, .ctp-toggle[aria-expanded="true"] { background:rgba(255,255,255,.08); }
+  .ctp { --ctp-orange:var(--accent); --ctp-orange-dark:var(--accent-on-white); --ctp-orange-soft:var(--accent-wash); position:relative; display:flex; }
+  .ctp-toggle { display:flex; align-items:center; gap:calc(4px*var(--d,1)); height:30px; padding:0 calc(6px*var(--d,1)) 0 calc(7px*var(--d,1)); border-radius:6px;
+    background:transparent; border:1px solid transparent; color:var(--tx0); cursor:pointer; font:inherit; }
+  .ctp-toggle:hover, .ctp-toggle[aria-expanded="true"] { background:color-mix(in srgb, var(--ink) 8%, transparent); }
   .ctp-toggle:focus-visible { outline:2px solid var(--ctp-orange); outline-offset:1px; }
   .ctp-toggle .ctp-icon { width:20px; height:20px; color:var(--ctp-orange); }
   .ctp-toggle .ctp-chev { width:12px; height:12px; transition:transform .15s; }
@@ -37,27 +37,27 @@ const CSS = `
   /* position:fixed so the card floats above the chart canvas and is never clipped by it. The
      script places it under the button and keeps it inside the window. */
   .ctp-panel { position:fixed; z-index:30; width:270px; overflow-y:auto; overscroll-behavior:contain;
-    background:#fff; color:#1d1f24; border-radius:12px; padding:6px;
+    background:#fff; color:#1d1f24; border-radius:12px; padding:calc(6px*var(--d,1));
     box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid var(--ctp-orange); }
   .ctp-panel[hidden] { display:none; }
-  .ctp-group + .ctp-group { border-top:1px solid #eceef2; margin-top:4px; padding-top:4px; }
-  .ctp-item { display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px; border:none; border-radius:8px;
-    background:transparent; color:#1d1f24; font:inherit; font-size:13px; text-align:left; cursor:pointer; }
-  .ctp-item .ctp-icon { width:20px; height:20px; color:#5b6270; }
+  .ctp-group + .ctp-group { border-top:1px solid #eceef2; margin-top:4px; padding-top:calc(4px*var(--d,1)); }
+  .ctp-item { display:flex; align-items:center; gap:calc(10px*var(--d,1)); width:100%; padding:calc(7px*var(--d,1)) calc(10px*var(--d,1)); border:none; border-radius:8px;
+    background:transparent; color:#1d1f24; font:inherit; font-size:calc(13px*var(--fs,1)); text-align:left; cursor:pointer; }
+  .ctp-item .ctp-icon { width:20px; height:20px; color:var(--tx4); }
   .ctp-item:hover, .ctp-item:focus-visible { background:var(--ctp-orange-soft); outline:none; }
   .ctp-item:hover .ctp-icon, .ctp-item:focus-visible .ctp-icon { color:var(--ctp-orange-dark); }
   .ctp-item[aria-checked="true"] { background:var(--ctp-orange); color:#fff; font-weight:600; }
   .ctp-item[aria-checked="true"] .ctp-icon { color:#fff; }
-  .ctp-item[aria-disabled="true"] { color:#a4a9b3; cursor:not-allowed; background:transparent; }
-  .ctp-item[aria-disabled="true"] .ctp-icon { color:#c3c7cf; }
-  .ctp-item .ctp-soon { margin-left:auto; font-size:10px; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
-    color:#a4a9b3; border:1px solid #dfe2e7; border-radius:4px; padding:1px 5px; }
+  .ctp-item[aria-disabled="true"] { color:var(--tx2); cursor:not-allowed; background:transparent; }
+  .ctp-item[aria-disabled="true"] .ctp-icon { color:var(--tx1); }
+  .ctp-item .ctp-soon { margin-left:auto; font-size:calc(10px*var(--fs,1)); font-weight:600; letter-spacing:.03em; text-transform:uppercase;
+    color:var(--tx2); border:1px solid var(--tx1); border-radius:4px; padding:1px calc(5px*var(--d,1)); }
 
-  .ctp-settings { border-top:1px solid #eceef2; margin-top:4px; padding:8px 10px 6px; font-size:12px; }
+  .ctp-settings { border-top:1px solid #eceef2; margin-top:4px; padding:calc(8px*var(--d,1)) calc(10px*var(--d,1)) calc(6px*var(--d,1)); font-size:calc(12px*var(--fs,1)); }
   .ctp-settings[hidden] { display:none; }
-  .ctp-settings h3 { margin:0 0 6px; font-size:11px; font-weight:600; color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; }
-  .ctp-field { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; }
-  .ctp-field input, .ctp-field select { width:110px; padding:4px 6px; border-radius:6px; border:1px solid #d9dce2;
+  .ctp-settings h3 { margin:0 0 6px; font-size:calc(11px*var(--fs,1)); font-weight:600; color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; }
+  .ctp-field { display:flex; align-items:center; justify-content:space-between; gap:calc(10px*var(--d,1)); margin:6px 0; }
+  .ctp-field input, .ctp-field select { width:110px; padding:calc(4px*var(--d,1)) calc(6px*var(--d,1)); border-radius:6px; border:1px solid #d9dce2;
     background:#fafafa; color:#1d1f24; font:inherit; }
   .ctp-field input:focus, .ctp-field select:focus { outline:none; border-color:var(--ctp-orange); box-shadow:0 0 0 3px var(--ctp-orange-soft); }
   .ctp-info { margin:6px 0 0; color:#8a8f99; }
@@ -177,11 +177,14 @@ export function addChartTypePicker(container, { onChange = () => {}, getInfo = (
   }
 
   // ---- Actions --------------------------------------------------------------------------------
-  function select(id) {
+  /** `options`: also use these settings of the type (a workspace brings its own). */
+  function select(id, options = null) {
     const t = getChartType(id);
     if (!t || !isAvailable(t)) return;
-    const changed = id !== prefs.type;
+    const opts = options ? sanitizeOptions(t, options) : null;
+    const changed = id !== prefs.type || (opts && JSON.stringify(opts) !== JSON.stringify(prefs.options[id] ?? {}));
     prefs.type = id;
+    if (opts) prefs.options[id] = opts;
     save(storage, prefs);
     render();
     if (changed) onChange(id, prefs.options[id] ?? {});

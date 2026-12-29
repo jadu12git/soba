@@ -10,13 +10,13 @@ import { compareRow, fmtMoney, fmtVol, isNum } from "./model.js";
 import { dialog, esc } from "./ui.js";
 
 const CSS = `
-.mw-cmp table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; margin-top:8px; }
-.mw-cmp th, .mw-cmp td { padding:5px 8px; border-bottom:1px solid #2a303c; text-align:right; white-space:nowrap; }
-.mw-cmp th:first-child, .mw-cmp td:first-child { text-align:left; color:#8b93a1; font-weight:400; }
-.mw-cmp thead th { color:#e6e8eb; font-weight:600; }
-.mw-cmp .pick { display:flex; flex-wrap:wrap; gap:4px 10px; margin:6px 0; font-size:12px; }
-.mw-cmp .pick label { display:flex; align-items:center; gap:4px; cursor:pointer; }
-.mw-cmp .why { color:#a9b0bc; font-size:12px; line-height:1.5; margin-top:10px; }
+.mw-cmp table { width:100%; border-collapse:collapse; font-size:calc(12px*var(--fs,1)); font-variant-numeric:tabular-nums; margin-top:8px; }
+.mw-cmp th, .mw-cmp td { padding:calc(5px*var(--d,1)) calc(8px*var(--d,1)); border-bottom:1px solid var(--bg5); text-align:right; white-space:nowrap; }
+.mw-cmp th:first-child, .mw-cmp td:first-child { text-align:left; color:var(--tx3); font-weight:400; }
+.mw-cmp thead th { color:var(--tx0); font-weight:600; }
+.mw-cmp .pick { display:flex; flex-wrap:wrap; gap:calc(4px*var(--d,1)) calc(10px*var(--d,1)); margin:6px 0; font-size:calc(12px*var(--fs,1)); }
+.mw-cmp .pick label { display:flex; align-items:center; gap:calc(4px*var(--d,1)); cursor:pointer; }
+.mw-cmp .why { color:var(--tx2); font-size:calc(12px*var(--fs,1)); line-height:1.5; margin-top:10px; }
 .mw-cmp .wrap { overflow:auto; }
 `;
 

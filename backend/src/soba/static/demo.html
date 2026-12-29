@@ -8,31 +8,47 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png">
 <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
 <script src="https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js"></script>
+<link rel="stylesheet" href="/static/theme.css">
+<script>
+// The colors before the first paint, so a light page never flashes dark. Only a copy of what the
+// settings saved in this browser; static/theme.js does the real work a moment later.
+try {
+  const s = JSON.parse(localStorage.getItem("soba.settings.v1") || "{}"), v = Object.assign({}, s.values, s.device);
+  for (const k in s.pending || {}) v[k] = s.pending[k].v;
+  const d = document.documentElement.dataset, t = v["appearance.theme"];
+  d.theme = t === "light" || (t === "system" && matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+  if (v["appearance.density"]) d.density = v["appearance.density"];
+  if (v["accessibility.pnl_colors"]) d.pnl = v["accessibility.pnl_colors"];
+} catch (e) { document.documentElement.dataset.theme = "dark"; }
+</script>
 <style>
-  :root { color-scheme: dark; --bg:#0f1115; --panel:#171a21; --text:#e6e8eb; --muted:#8b93a1; --accent:#f5b942; --up:#26a69a; --down:#ef5350; }
+  /* Every color is a variable from theme.css. */
   * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100vh; }
-  .banner { background:var(--accent); color:#1b1b1b; text-align:center; font-weight:600; padding:4px 8px; font-size:12px; letter-spacing:.04em; }
-  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid #222733; }
-  select, button { background:#222733; color:var(--text); border:1px solid #2e3442; border-radius:6px; padding:6px 10px; font:inherit; cursor:pointer; }
-  /* The chart and its floating controls share one box (position:relative), so the controls can sit
-     on top of the chart. The controls themselves live in chart-view-controls.js. */
+  body { margin:0; font:calc(14px*var(--fs,1))/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg0); color:var(--tx0); display:flex; flex-direction:column; height:100vh; height:100dvh; }
+  .banner { background:#f5b942; color:#1b1b1b; text-align:center; font-weight:600; padding:calc(4px*var(--d,1)) 8px; font-size:calc(12px*var(--fs,1)); letter-spacing:.04em; }
+  select, button { background:var(--bg4); color:var(--tx0); border:1px solid var(--bg6); border-radius:6px; padding:calc(6px*var(--d,1)) calc(10px*var(--d,1)); font:inherit; cursor:pointer; }
+  /* The top bar keeps every control small: market, instrument, timeframes, chart type, indicators. */
+  header { display:flex; flex-wrap:wrap; align-items:center; background:var(--bg2); border-bottom:1px solid var(--bg4); gap:6px; padding:calc(5px*var(--d,1)) 10px; }
   /* drawing toolbar on the left, then the chart, then the Market Watch panel and its icon rail on the right */
   .workspace { flex:1; display:flex; min-height:300px; position:relative; }
   #draw-toolbar { display:flex; }
-  .chart-wrap { position:relative; flex:1; min-width:0; }
+  /* The chart and its floating controls share one box (position:relative), so the controls can sit
+     on top of the chart. The controls themselves live in chart-view-controls.js. */
+  .chart-wrap { position:relative; flex:1; min-width:0; background:var(--chart-bg); }
   #chart { position:absolute; inset:0; }
   #trade-panel { display:flex; flex-direction:column; }
   #right-sidebar { display:flex; }
-  /* The top bar keeps every control small: market, instrument, timeframes, chart type, indicators. */
-  header { gap:6px; padding:5px 10px; }
-  .symbtn { display:flex; align-items:center; gap:4px; height:30px; padding:0 6px 0 8px; font-weight:600; font-size:13px;
+  .symbtn { display:flex; align-items:center; gap:4px; height:30px; padding:0 6px 0 8px; font-weight:600; font-size:calc(13px*var(--fs,1));
     background:transparent; border:1px solid transparent; }
-  .symbtn:hover, .symbtn[aria-expanded="true"] { background:rgba(255,255,255,.08); }
+  .symbtn:hover, .symbtn[aria-expanded="true"] { background:color-mix(in srgb, var(--ink) 8%, transparent); }
   .symbtn svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  .symbtn:focus-visible { outline:2px solid #ff7a1a; outline-offset:1px; }
-  @media (max-width: 700px) { header { gap:4px; padding:4px 6px; } }
-  footer { padding:6px 14px; color:var(--muted); font-size:12px; background:var(--panel); display:flex; gap:18px; flex-wrap:wrap; }
+  .symbtn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .symbtn.keys { font-weight:400; color:var(--tx2); margin-left:auto; }
+  @media (max-width: 700px) { header { gap:4px; padding:4px 6px; } .symbtn.keys { display:none; } }
+  footer.status { padding:calc(6px*var(--d,1)) 14px; color:var(--tx3); font-size:calc(12px*var(--fs,1)); background:var(--bg2); border-top:1px solid var(--bg4); display:flex; gap:18px; flex-wrap:wrap; }
+  footer.status a { color:inherit; }
+  /* Hidden or not: when the connection is lost, the status bar says so. */
+  .is-offline footer.status { display:flex !important; } .is-offline #status { color:var(--warn-fg); font-weight:600; }
 </style>
 </head>
 <body>
@@ -43,6 +59,7 @@
   <div id="tf-picker"></div>
   <div id="ct-picker"></div>
   <div id="ind-button"></div>
+  <button type="button" id="palette-btn" class="symbtn keys">Search commands</button>
 </header>
 <div id="challenge-bar" hidden></div>
 <div id="competition-bar" hidden></div>
@@ -54,12 +71,13 @@
   <div id="right-sidebar"></div>
 </div>
 <div id="trade-panel"></div>
-<footer>
+<footer class="status">
   <div id="status">Connecting…</div>
   <div id="simtime"></div>
   <div id="seqinfo"></div>
-  <div>Charts by <a href="https://www.tradingview.com/" style="color:var(--muted)">TradingView Lightweight Charts</a></div>
+  <div>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></div>
 </footer>
+<script type="application/json" id="soba-registry">/*registry*/</script>
 <script type="module">
 // type="module" lets this script `import` code from other files.
 import { addChartViewControls } from "/static/chart-view-controls.js";
@@ -79,6 +97,9 @@ import { addChallenges } from "/static/challenges/index.js";
 import { addCompetitions } from "/static/competitions/index.js";
 import { addCoach } from "/static/coach/index.js";
 import { addCommunity } from "/static/community/index.js";
+import { addSettings, settingsStore } from "/static/settings/index.js";
+import { chartOptions } from "/static/chart-look.js";
+import { chartTime } from "/static/format.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -87,13 +108,11 @@ const CHART_KEY = "soba.chart.v1";
 const savedChart = () => { try { return JSON.parse(localStorage.getItem(CHART_KEY) ?? "{}"); } catch { return {}; } };
 const $ = (id) => document.getElementById(id);
 
-const chart = LC.createChart($("chart"), {
-  layout: { background: { color: "#0f1115" }, textColor: "#c9ced6" },
-  grid: { vertLines: { color: "#1c202a" }, horzLines: { color: "#1c202a" } },
-  timeScale: { timeVisible: true, secondsVisible: false },
-  crosshair: { mode: LC.CrosshairMode.Normal },
-  autoSize: true,
-});
+// Your settings (static/settings/). They are read from this browser first, so the page starts with
+// your colors; the server's copy follows. A problem with the settings never stops the chart.
+const settings = settingsStore();
+const perf = { candles: 1000, every: 0, background: true, held: null, quote: null, timer: 0, last: 0 };
+const chart = LC.createChart($("chart"), { ...chartOptions(settings.all()), autoSize: true });
 
 // The chart type menu (Candles, Line, Renko...) lives in chart-type-picker.js, and the code that
 // draws the chosen type lives in chart-series.js. Switching type only redraws: it never
@@ -113,6 +132,7 @@ view = createChartSeries(chart, LC, { type: typePicker.value, options: typePicke
 // Extra subscriptions that indicators ask for (see subscribeCandles / subscribeOrderflow below).
 // Declared before addIndicators, which can ask for them straight away for saved indicators.
 let community = null;             // Social & Community, the last icon
+let settingsApp = null;           // the gear at the bottom of the right sidebar
 let coach = null;                 // created last (its icon sits at the end of the right sidebar)
 const extraCandles = new Map();   // tf -> { id, h: { snapshot, candle } }
 const extraFlows = new Map();     // tf -> { id, h: { snapshot, footprint } }
@@ -153,6 +173,10 @@ let competitions = null; // created below, last (its icon sits under the challen
 const trading = addTrading(chart, LC, {
   wrap: document.querySelector(".chart-wrap"),
   chartEl: $("chart"),
+  setting: (id) => settings.get(id),
+  onOneClick: (on) => settingsApp.oneClick(on),
+  openReset: (account) => settingsApp.resetAccount(account),
+  openRisk: (account) => settingsApp.open({ panel: "risk", arg: account?.id }),
   panelHost: $("trade-panel"),
   getSeries: () => view.series,
   getChartKind: () => getChartType(view.type)?.kind ?? "time",
@@ -171,7 +195,7 @@ const trading = addTrading(chart, LC, {
   onAccount: () => { challenges?.onAccount(); competitions?.onAccount(); coach?.onAccount(); },
   eventNotice: (ev) => challenges?.notice(ev) ?? competitions?.notice(ev) ?? null,
   challengeReview: (preview) => (competitions?.accounts.current() ? competitions : challenges)?.ticketReview(preview) ?? "",
-  accountLabel: () => challenges?.accountLabel() ?? competitions?.accountLabel() ?? null,
+  accountLabel: () => challenges?.accountLabel() ?? competitions?.accountLabel() ?? settingsApp?.practice.label() ?? null,
 });
 // Market Watch (the right-hand sidebar: watchlists, live prices, instrument search) lives in
 // static/marketwatch/. Its live prices come from ONE shared subscription on the same WebSocket,
@@ -193,7 +217,7 @@ const marketWatch = addMarketWatch({
   learning: () => drawings.prefs.get().learning !== false,
   setLearning: (on) => drawings.prefs.set({ learning: on }),
   onLearningChange: (fn) => drawings.prefs.onChange(fn),
-  say: (text) => { $("status").textContent = text; },
+  say: (text, level) => trading.say(text, level),
 });
 // The trading journal (static/journal/): the Journal icon right under Market Watch, the full
 // journal workspace, and "Plan this trade" in the order ticket. Trades are journaled by the
@@ -210,7 +234,7 @@ journal = addJournal({
   accountId: () => trading.accountId,
   tradingState: () => trading.state,
   learning: () => drawings.prefs.get().learning !== false,
-  say: (text) => { $("status").textContent = text; },
+  say: (text, level) => trading.say(text, level),
 });
 // Performance analytics (static/analytics/): the chart icon under the Journal, a compact panel and
 // the full analytics workspace. Every number is computed on the server from the broker's and the
@@ -226,7 +250,7 @@ analytics = addAnalytics({
   openTrade: (id) => journal.openWorkspace("trade", id),
   tags: async () => { try { return await journal.store.loadTags(); } catch { return []; } },
   setups: async () => { try { await journal.store.loadTemplates(); return journal.store.setups; } catch { return []; } },
-  say: (text) => { $("status").textContent = text; },
+  say: (text, level) => trading.say(text, level),
 });
 // The Trading Academy (static/academy/): the graduation-cap icon under Analytics, a compact panel
 // and the full Academy (lessons, exercises on simulated charts, labs with a separate lab account).
@@ -235,7 +259,7 @@ const academy = addAcademy({
   sidebar: marketWatch.sidebar,
   client: trading.client,
   LC,
-  say: (text) => { $("status").textContent = text; },
+  say: (text, level) => trading.say(text, level),
 });
 // Trading Challenges (static/challenges/): the trophy icon under the Academy, a live risk dashboard,
 // the full workspace, and the indicator above the chart while a challenge account is on screen. A
@@ -266,6 +290,7 @@ coach = addCoach({
   trading, chart, indicators, drawings, state, journal, analytics, academy, challenges, competitions,
   wrap: document.querySelector(".chart-wrap"),
   community: () => community,
+  openSettings: (category) => settingsApp.open({ category }),
   view: () => view,
   openSymbol: (symbol, tf) => { selectSymbol(symbol); if (tf && tf !== state.tf) state.tfPicker.select(tf); },
   say: (text, level) => trading.say(text, level),
@@ -282,10 +307,23 @@ community = addCommunity({
   openSymbol: (symbol, tf) => { selectSymbol(symbol); if (tf && tf !== state.tf) state.tfPicker.select(tf); },
   say: (text, level) => trading.say(text, level),
 });
+// Settings (static/settings/): the gear at the bottom of the right sidebar, the settings page, named
+// workspaces, the command palette and the setup guide. It changes how things look and what they
+// start with; rules of the broker, of challenges and of competitions stay on the server.
+settingsApp = addSettings({
+  store: settings, sidebar: marketWatch.sidebar,
+  trading, chart, LC, indicators, drawings, typePicker, state, marketWatch, journal, analytics, academy, challenges, competitions, coach, community, send,
+  wrap: document.querySelector(".chart-wrap"), paletteButton: $("palette-btn"),
+  view: () => view,
+  openMarket: (id, info) => openMarket(id, info),
+  selectSymbol: (sym) => selectSymbol(sym),
+  setPerformance,
+  say: (text, level, meta) => trading.say(text, level, meta),
+});
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, coach, community, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, coach, community, settings: settingsApp, state };
 
 async function getJSON(path) {
   let r;
@@ -328,12 +366,37 @@ function sendFlow(tf, e) {
   send({ op:"subscribe", channel:"orderflow", id: e.id, market: state.market, symbol: state.symbol, tf, history: 1000, rows: 4 });
 }
 
+// ---- performance (Settings > Performance): how many candles, and how often they are drawn --------
+// The server's market, your orders and their messages are never slowed down: only drawing is.
+function setPerformance(p, reload) { Object.assign(perf, p); if (reload && state.ws) subscribe(); }
+const drawCandle = (m) => { view.onCandle(m.candle, m.final); indicators.onCandle(m.candle, m.final); drawings.onCandle(m.candle, m.final); showTime(m); };
+function drawHeld() {
+  clearTimeout(perf.timer); perf.timer = 0;
+  if (document.hidden && !perf.background) return;   // "visibilitychange" draws it
+  perf.last = performance.now();
+  const m = perf.held, q = perf.quote; perf.held = perf.quote = null;
+  if (m && m.id === state.candleSub) drawCandle(m);
+  if (q) view.setQuote(q[0], q[1]);
+}
+/** True when this update waits: too soon after the last one, or in a tab nobody looks at. */
+function wait() {
+  const idle = document.hidden && !perf.background, left = perf.every - (performance.now() - perf.last);
+  if (!idle && left <= 0) { perf.last = performance.now(); return false; }
+  if (!idle) perf.timer ||= setTimeout(drawHeld, left);
+  return true;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) drawHeld(); });
+function showTime(m) {
+  $("simtime").textContent = `Market time ${chartTime(m.candle.t, "full")}`;
+  $("seqinfo").textContent = "seq " + m.seq + (m.final ? " (candle closed)" : "");
+}
+
 function send(obj) { if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj)); }
 
 function subscribe() {
   if (state.candleSub) send({ op:"unsubscribe", id: state.candleSub });
   state.candleSub = "c" + (++state.subId);
-  send({ op:"subscribe", channel:"candles", id: state.candleSub, market: state.market, symbol: state.symbol, tf: state.tf, history: 1000 });
+  send({ op:"subscribe", channel:"candles", id: state.candleSub, market: state.market, symbol: state.symbol, tf: state.tf, history: perf.candles });
   watchChartQuote();
   drawings.refresh();
   view.setTimeframe(state.tf);
@@ -375,13 +438,14 @@ function watchChartQuote() {
     state.quoteSeq = row.seq;
     const q = { t: row.t, seq: row.seq, bid: row.bid, ask: row.ask, mid: row.mid, spread: row.spread };
     state.spread = +q.spread;
-    view.setQuote(+q.bid, +q.ask);
+    if (perf.every && perf.timer || document.hidden && !perf.background) perf.quote = [+q.bid, +q.ask]; else view.setQuote(+q.bid, +q.ask);
     trading.onQuote(q);
   });
 }
 
 function onMessage(ev) {
   const m = JSON.parse(ev.data);
+  if (settingsApp.onMessage(m)) return;    // "your settings changed on another device"
   if (community.onMessage(m)) return;      // "something changed" notes of the community, ids only
   if (competitions.onMessage(m)) return;   // standings and notifications, with their own checks
   if (trading.onMessage(m)) return;   // account updates have their own sequence checks
@@ -409,11 +473,8 @@ function onMessage(ev) {
     [...extraCandles.values()].find((e) => e.id === m.id).h.candle(m.candle, m.final);
   } else if (m.type === "candle" && m.id === state.candleSub) {
     rejoins = 0;
-    view.onCandle(m.candle, m.final);
-    indicators.onCandle(m.candle, m.final);
-    drawings.onCandle(m.candle, m.final);
-    $("simtime").textContent = "Simulated time " + new Date(m.candle.t).toISOString().replace("T"," ").slice(0,16) + " UTC";
-    $("seqinfo").textContent = "seq " + m.seq + (m.final ? " (candle closed)" : "");
+    // A closed candle is always drawn (indicators need every one); the moving one may wait.
+    if (m.final) { perf.held = null; drawCandle(m); } else if (wait()) perf.held = m; else drawCandle(m);
   } else if (m.type === "error" && m.code === "unknown_market" && state.market !== state.home && rejoins < 30) {
     // After a server restart the market of a challenge or competition needs some seconds to be
     // built again. Ask again on a fresh connection; everything on the page subscribes anew.
@@ -429,9 +490,9 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
   // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; marketWatch.onWsOpen(); subscribe(); trading.onWsOpen(); competitions.onWsOpen(); community.onWsOpen(); };
+  ws.onopen = () => { $("status").textContent = "Live"; document.body.classList.remove("is-offline"); perf.held = perf.quote = null; state.seq = {}; state.candleSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; marketWatch.onWsOpen(); subscribe(); trading.onWsOpen(); competitions.onWsOpen(); community.onWsOpen(); settingsApp.onWsOpen(); };
   ws.onmessage = onMessage;
-  ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; marketWatch.onWsClose(); setTimeout(connect, 1500); };
+  ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; document.body.classList.add("is-offline"); marketWatch.onWsClose(); setTimeout(connect, 1500); };
 }
 
 /** Load a market's instruments and make it the market on screen (only once they have arrived). */
@@ -442,7 +503,8 @@ async function loadInstruments(id = state.market) {
   state.market = id;
   state.instruments = {};
   for (const i of data.instruments) state.instruments[i.symbol] = i;
-  const last = savedChart()[state.market];
+  const last = savedChart()[state.market], start = settings.get("general.start_symbol");
+  if (!state.symbol && state.instruments[start]) state.symbol = start;   // Settings > General
   if (!state.instruments[state.symbol]) state.symbol = state.instruments[last] ? last : data.instruments[0].symbol;
   marketWatch.setMarket(state.market);
   applyPrecision();
@@ -466,6 +528,7 @@ async function openMarket(id, info = null) {
   state.picker?.set(id, state.markets[id]?.name);
   subscribe();
   marketWatch.selected(null);
+  settingsApp.practice.moved();
 }
 
 function showSymbol() {
@@ -474,6 +537,7 @@ function showSymbol() {
   $("symbol-btn").title = `${i?.name ?? state.symbol}. Click to change instrument (Alt+S)`;
   $("symbol-btn").setAttribute("aria-label", `Instrument ${state.symbol}, ${i?.name ?? ""}. Change instrument`);
   document.title = `${state.symbol} · Soba`;
+  settingsApp.look.title();
 }
 
 /**
@@ -505,6 +569,7 @@ addChartViewControls(chart, document.querySelector(".chart-wrap"));
 
 async function init() {
   // The timeframe bar and its dropdown (favorites, recents, search) live in timeframe-picker.js.
+  state.tf = settings.get("general.start_timeframe");
   state.tfPicker = addTimeframePicker($("tf-picker"), { value: state.tf, onChange: (tf) => { state.tf = tf; subscribe(); } });
   const markets = (await getJSON("/v1/markets")).markets;
   for (const m of markets) state.markets[m.id] = m;
@@ -517,7 +582,8 @@ async function init() {
   });
   connect();
   await challenges.start();
-  competitions.start();
+  await competitions.start();
+  await settingsApp.start();
 }
 init().catch(e => { $("status").textContent = "Failed to load: " + e.message; });
 </script>

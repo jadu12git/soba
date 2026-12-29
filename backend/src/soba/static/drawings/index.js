@@ -37,6 +37,8 @@
 // Drawings only READ candles (to snap to them and to measure). They never open a subscription,
 // never change the market, and can't place orders.
 
+import { addShortcutProvider, singleKeys } from "../shortcuts.js";
+import { chartTime } from "../format.js";
 import "./tools-modes.js";
 import "./tools-lines.js";
 import "./tools-annotations.js";
@@ -69,17 +71,17 @@ export const TF_SECONDS = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 
 
 const CSS = `
   .drw-cursor canvas { cursor: var(--draw-cursor) !important; }
-  .drw-ohlc { position:absolute; top:6px; left:50%; transform:translateX(-50%); z-index:4; pointer-events:none; display:flex; gap:10px;
-    font:12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-variant-numeric:tabular-nums; color:#8b93a1;
-    background:rgba(15,17,21,.7); padding:2px 8px; border-radius:6px; white-space:nowrap; }
+  .drw-ohlc { position:absolute; top:6px; left:50%; transform:translateX(-50%); z-index:4; pointer-events:none; display:flex; gap:calc(10px*var(--d,1));
+    font:calc(12px*var(--fs,1))/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-variant-numeric:tabular-nums; color:var(--tx3);
+    background:color-mix(in srgb, var(--bg0) 70%, transparent); padding:2px calc(8px*var(--d,1)); border-radius:6px; white-space:nowrap; }
   .drw-ohlc:empty { display:none; }
-  .drw-ohlc b { font-weight:500; color:#e6e8eb; }
-  .drw-ohlc .up { color:#26a69a; } .drw-ohlc .down { color:#ef5350; }
+  .drw-ohlc b { font-weight:500; color:var(--tx0); }
+  .drw-ohlc .up { color:var(--up-fg); } .drw-ohlc .down { color:var(--down-fg); }
   .drw-note { position:absolute; left:50%; bottom:70px; transform:translateX(-50%); z-index:5; pointer-events:none; max-width:80%;
-    background:rgba(29,32,41,.95); border:1px solid #2e3442; color:#e6e8eb; font-size:12px; padding:6px 10px; border-radius:8px; text-align:center; }
+    background:color-mix(in srgb, var(--bg3) 95%, transparent); border:1px solid var(--bg6); color:var(--tx0); font-size:calc(12px*var(--fs,1)); padding:calc(6px*var(--d,1)) calc(10px*var(--d,1)); border-radius:8px; text-align:center; }
   .drw-note[hidden] { display:none; }
-  .drw-edit { position:absolute; z-index:7; min-width:80px; min-height:28px; padding:4px; resize:both; border-radius:4px;
-    border:1px solid #ff7a1a; background:#14171d; color:#e6e8eb; font-family:system-ui, -apple-system, Segoe UI, Roboto, sans-serif; outline:none; }
+  .drw-edit { position:absolute; z-index:7; min-width:80px; min-height:28px; padding:calc(4px*var(--d,1)); resize:both; border-radius:4px;
+    border:1px solid var(--accent); background:var(--bg1); color:var(--tx0); font-family:system-ui, -apple-system, Segoe UI, Roboto, sans-serif; outline:none; }
 `;
 
 function safeStorage() { try { return window.localStorage; } catch { return null; } }
@@ -110,7 +112,7 @@ export function addDrawings(chart, opts) {
 
   const coords = createCoords({ chart, series: () => opts.getSeries(), bars });
   const fmtPrice = (p) => (+p).toFixed(inst().precision);
-  const fmtTime = (t) => { const iso = new Date(t * 1000).toISOString(); return iso.slice(0, 10) + " " + iso.slice(11, 16); };
+  const fmtTime = (t) => chartTime(t * 1000, "stamp");
   // What tools get to paint and measure with. Everything here is read-only.
   function getApi() {
     return {
@@ -209,6 +211,9 @@ export function addDrawings(chart, opts) {
   // Shortcuts: each tool's default, unless you changed it (keyboard shortcuts dialog).
   const shortcutMap = () => effectiveShortcuts(allTools(), prefs.get().shortcuts);
   const shortcutOf = (id) => shortcutMap().get(id) ?? null;
+  const toText = (sc) => (sc ? `Alt+${sc.shift ? "Shift+" : ""}${sc.code}` : "");
+  addShortcutProvider(() => { const m = shortcutMap(); return allTools().filter((t) => t.kind !== "transient" || t.shortcut).map((t) => ({ id: `tool.${t.id}`, tool: t.id, label: `Draw: ${t.name}`, group: "Drawing tools", keys: toText(m.get(t.id)), standard: toText(t.shortcut), search: "drawing tool", run: () => pick(t.id) })); });
+  const pick = (id) => { const t = getTool(id); controller.setTool(t.id, t.id === "symbol" ? { symbol: prefs.get().symbol } : {}); say(`${t.name}${t.kind === "cursor" ? "" : ": click on the chart to place it. Esc cancels."}`, 1800); };
   let tree = null, keysDialog = null, learningUi = null;
   const toolbar = createToolbar(opts.toolbar, {
     controller, prefs, counts, onRemove: removeWhat, shortcutOf,
@@ -298,7 +303,7 @@ export function addDrawings(chart, opts) {
       if (controller.escape()) e.preventDefault();
       return;
     }
-    if (e.key === "?" && !mod && !e.altKey) { e.preventDefault(); keysDialog.toggle(); return; }
+    if (e.key === "?" && !mod && !e.altKey && singleKeys()) { e.preventDefault(); keysDialog.toggle(); return; }
     if (e.key === "Enter" && !mod && controller.finishPending()) { e.preventDefault(); return; }
     if (e.key === "Enter" && !mod && controller.keepTransient()) { e.preventDefault(); say("Kept as a Date and price range drawing.", 1500); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && !mod && controller.selected.length) {
@@ -330,8 +335,7 @@ export function addDrawings(chart, opts) {
       const t = hit && getTool(hit[0]);
       if (t) {
         e.preventDefault();
-        controller.setTool(t.id, t.id === "symbol" ? { symbol: prefs.get().symbol } : {});
-        say(`${t.name}${t.kind === "cursor" ? "" : ": click on the chart to place it. Esc cancels."}`, 1800);
+        pick(t.id);
       }
     }
   });

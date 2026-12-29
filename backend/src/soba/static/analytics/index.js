@@ -12,6 +12,7 @@
 // Everything is computed on the server from the broker's and journal's own records (one
 // calculation layer, also used for reports). Analytics never changes a trade, order or balance.
 
+import { registerShortcut } from "../shortcuts.js";
 import { createAnalyticsApi } from "./api.js";
 import { createAnalyticsPanel } from "./panel.js";
 import { createAnalyticsWorkspace } from "./workspace.js";
@@ -59,13 +60,7 @@ export function addAnalytics(opts) {
     onHide() { panel?.onHide(); },
   });
 
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyP") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    e.preventDefault();
-    opts.sidebar.toggle("analytics");
-  });
+  registerShortcut({ id: "panel.analytics", label: "Performance Analytics", group: "Panels", keys: "Alt+KeyP", run: () => opts.sidebar.toggle("analytics") });
 
   // Account events arrive in bursts (a close books several ledger rows): refresh once, shortly after.
   const RELEVANT = new Set(["position.opened", "position.changed", "position.closed", "trade.closed", "account.reset", "account.period_started", "account.status"]);

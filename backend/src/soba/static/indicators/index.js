@@ -22,6 +22,7 @@
 //
 // Shortcut: "/" opens the library (when you aren't typing in a box).
 
+import { registerShortcut } from "../shortcuts.js";
 import "./catalog.js";
 import { createIndicatorEngine } from "./engine.js";
 import { createIndicatorState } from "./state.js";
@@ -31,12 +32,12 @@ import { createSettingsDialog } from "./settings-dialog.js";
 import { createFootprintStore } from "../order-flow.js";
 
 const CSS = `
-  .ind-open { display:flex; align-items:center; gap:6px; height:30px; padding:0 10px 0 8px; border-radius:6px; background:transparent;
-    border:1px solid transparent; color:#e6e8eb; font:inherit; cursor:pointer; }
-  .ind-open:hover, .ind-open[aria-expanded="true"] { background:rgba(255,255,255,.08); }
-  .ind-open:focus-visible { outline:2px solid #ff7a1a; outline-offset:1px; }
-  .ind-open svg { width:20px; height:20px; color:#ff7a1a; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-  .ind-open .ind-count { font-size:11px; font-weight:600; color:#1b1b1b; background:#ff7a1a; border-radius:9px; padding:0 6px; }
+  .ind-open { display:flex; align-items:center; gap:calc(6px*var(--d,1)); height:30px; padding:0 calc(10px*var(--d,1)) 0 calc(8px*var(--d,1)); border-radius:6px; background:transparent;
+    border:1px solid transparent; color:var(--tx0); font:inherit; cursor:pointer; }
+  .ind-open:hover, .ind-open[aria-expanded="true"] { background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .ind-open:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .ind-open svg { width:20px; height:20px; color:var(--accent-fg); fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .ind-open .ind-count { font-size:calc(11px*var(--fs,1)); font-weight:600; color:var(--on-accent); background:var(--accent); border-radius:9px; padding:0 calc(6px*var(--d,1)); }
   .ind-open .ind-count:empty { display:none; }
 `;
 const ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15c3-1 4-9 8-9s4 6 8 4"/><path d="M2 11c3 0 4-4 7-4" opacity=".5"/><path d="M12.5 3.5h-2.2c-1 0-1.5.6-1.7 1.6L7 16.2"/><path d="M6.6 9.2h4.2"/></svg>';
@@ -133,17 +134,13 @@ export function addIndicators(chart, LC, opts) {
   state.onChange(count);
   count();
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || library.isOpen) return;
-    if (e.target.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
-    e.preventDefault();
-    library.open();
-  });
+  registerShortcut({ id: "chart.indicators", label: "Indicators", group: "Chart", keys: "Slash", search: "study library", when: () => !library.isOpen, run: () => library.open() });
 
   return {
     setSnapshot: (candles, forming) => engine.setSnapshot(candles, forming, { barSeconds: TF_SECONDS[opts.getTimeframe()] ?? null }),
     onCandle: (candle, final) => engine.onCandle(candle, final),
     refresh: () => renderer.refresh(),
+    restyle: () => renderer.restyle(),
     setPrecision: (p) => renderer.setPrecision(p),
     openLibrary: () => library.open(),
     state, engine,

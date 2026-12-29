@@ -25,6 +25,7 @@ const RIGHT_MARGIN = 56;   // px between the pills and the price axis
 export function createOrderPills(wrap, ctx) {
   const layer = document.createElement("div");
   layer.className = "trd-pills";
+  layer.setAttribute("role", "group");
   layer.setAttribute("aria-label", "Orders on the chart");
   wrap.appendChild(layer);
   const nodes = new Map();   // line key -> element
@@ -134,28 +135,28 @@ export function createOrderPills(wrap, ctx) {
 
 export const PILL_CSS = `
 .trd-pills{position:absolute;inset:0;pointer-events:none;z-index:6}
-.trd-pill{position:absolute;display:flex;align-items:center;gap:4px;pointer-events:auto;font:12px/1 system-ui,-apple-system,sans-serif;white-space:nowrap;user-select:none;-webkit-user-select:none}
-.trd-pill .body{display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:4px;background:#11141a;border:1px solid currentColor;font-variant-numeric:tabular-nums}
+.trd-pill{position:absolute;display:flex;align-items:center;gap:calc(4px*var(--d,1));pointer-events:auto;font:calc(12px*var(--fs,1))/1 system-ui,-apple-system,sans-serif;white-space:nowrap;user-select:none;-webkit-user-select:none}
+.trd-pill .body{display:flex;align-items:center;gap:calc(6px*var(--d,1));height:22px;padding:0 calc(8px*var(--d,1));border-radius:4px;background:var(--bg1);border:1px solid currentColor;font-variant-numeric:tabular-nums}
 .trd-pill .body.grab{cursor:ns-resize;touch-action:none}
 .trd-pill .grip{opacity:.7;letter-spacing:-2px;margin-right:2px}
-.trd-pill .tag{font-weight:700;font-size:11px}
-.trd-pill .qty{color:#e6e9ef;font-weight:600}
+.trd-pill .tag{font-weight:700;font-size:calc(11px*var(--fs,1))}
+.trd-pill .qty{color:var(--tx0);font-weight:600}
 .trd-pill .sep{width:1px;align-self:stretch;margin:4px 0;background:currentColor;opacity:.5}
-.trd-pill .txt{color:#e6e9ef}
+.trd-pill .txt{color:var(--tx0)}
 .trd-pill .money{font-weight:700}
-.trd-pill .money.profit{color:#4fd1c5}.trd-pill .money.loss{color:#ff8a8a}.trd-pill .money.flat{color:#e6e9ef}
-.trd-pill .extra{color:#aab2bf;font-size:11px}
-.trd-pill .badge{height:22px;display:flex;align-items:center;padding:0 10px;border-radius:11px;font-weight:700;color:#fff;background:#1a7068}
-.trd-pill .badge.sell{background:#c62f3a}
-.trd-pill button.badge{border:0;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 0 0 2px rgba(255,255,255,.0)}
-.trd-pill button.badge:hover{filter:brightness(1.15);box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.trd-pill .money.profit{color:var(--good-fg)}.trd-pill .money.loss{color:var(--bad-text)}.trd-pill .money.flat{color:var(--tx0)}
+.trd-pill .extra{color:var(--tx2);font-size:calc(11px*var(--fs,1))}
+.trd-pill .badge{height:22px;display:flex;align-items:center;padding:0 calc(10px*var(--d,1));border-radius:11px;font-weight:700;color:#fff;background:var(--up-deep)}
+.trd-pill .badge.sell{background:var(--down-deep)}
+.trd-pill button.badge{border:0;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 0 0 2px color-mix(in srgb, var(--ink) 0%, transparent)}
+.trd-pill button.badge:hover{filter:brightness(1.15);box-shadow:0 0 0 2px color-mix(in srgb, var(--ink) 35%, transparent)}
 .trd-pill button.badge:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.trd-pill .cancel{width:20px;height:20px;border-radius:50%;border:1px solid currentColor;background:#11141a;color:inherit;font:700 14px/1 system-ui;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.trd-pill .cancel:hover{background:#2a2f3a}.trd-pill .cancel:focus-visible{outline:2px solid #fff;outline-offset:1px}
-.trd-pill[data-kind=draft_tp],.trd-pill[data-kind=take_profit]{color:#26a69a}
-.trd-pill[data-kind=draft_sl],.trd-pill[data-kind=stop_loss]{color:#ef5350}
-.trd-pill[data-kind=draft_entry],.trd-pill[data-kind=pending]{color:#ff7a1a}
-.trd-pill[data-kind=position]{color:#c9ced6}
+.trd-pill .cancel{width:20px;height:20px;border-radius:50%;border:1px solid currentColor;background:var(--bg1);color:inherit;font:700 calc(14px*var(--fs,1))/1 system-ui;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.trd-pill .cancel:hover{background:var(--bg5)}.trd-pill .cancel:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.trd-pill[data-kind=draft_tp],.trd-pill[data-kind=take_profit]{color:var(--up-fg)}
+.trd-pill[data-kind=draft_sl],.trd-pill[data-kind=stop_loss]{color:var(--down-fg)}
+.trd-pill[data-kind=draft_entry],.trd-pill[data-kind=pending]{color:var(--accent-fg)}
+.trd-pill[data-kind=position]{color:var(--tx1)}
 .trd-pill[data-kind^=draft] .body{border-style:dashed}
 @media (max-width:700px){.trd-pill .extra{display:none}.trd-pill .body{height:26px}.trd-pill .cancel{width:24px;height:24px}}
 `;

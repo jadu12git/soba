@@ -1,6 +1,7 @@
 // Community, the parts without a page: safe text, dates, facts, notifications, what a chart shares,
 // and the unfinished post in this browser. Pure functions, tested in Node.
 
+import { num, realTime } from "../format.js";
 import { cap, esc, fmtDuration, fmtMoney, fmtR, fmtSim, query, renderMarkdown } from "../journal/model.js";
 
 export { cap, esc, query };
@@ -28,9 +29,9 @@ export function ago(ms, now = Date.now()) {
   if (s < 3600) return `${Math.floor(s / 60)} min`;
   if (s < 86400) return `${Math.floor(s / 3600)} h`;
   if (s < 7 * 86400) return plural(Math.floor(s / 86400), "day");
-  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return realTime(ms, "day");
 }
-export const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export const full = (ms) => realTime(ms);
 export const timeHtml = (ms) => `<time datetime="${new Date(ms).toISOString()}" title="${esc(full(ms))}">${esc(ago(ms))}</time>`;
 /** An event happens in real time: my own time first, the organizer's time zone after it. */
 export function eventTime(ms, tz, mine = Intl.DateTimeFormat().resolvedOptions().timeZone) {
@@ -50,11 +51,11 @@ export function factText(f) {
   switch (f.format) {
     case "money": return `${fmtMoney(v)} simulated`;
     case "r": return fmtR(v);
-    case "pct": case "max_pct": case "drawdown_pct": case "return_pct": return `${(+v).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
+    case "pct": case "max_pct": case "drawdown_pct": case "return_pct": return `${num(Math.round(+v * 10) / 10)}%`;
     case "date": return full(+v);
     case "sim": return fmtSim(+v);
     case "duration": return fmtDuration(+v);
-    case "number": return (+v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    case "number": return num(Math.round(+v * 100) / 100);
     default: return String(v);
   }
 }

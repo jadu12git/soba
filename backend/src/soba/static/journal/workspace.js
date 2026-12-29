@@ -3,6 +3,7 @@
 // chart". Sections: Overview, Trades, Calendar, Daily journal, Trading plans, Playbook,
 // Mistakes & lessons, Progress.
 
+import { realTime } from "../format.js";
 import { shareButton } from "../community/share.js";
 import { EMOTIONS, cap, esc, fmtDuration, fmtR, fmtSignedMoney, isoWeek, monthGrid, outcomeHtml, renderMarkdown, shiftMonth, statusHtml, today } from "./model.js";
 import { renderTradeDetail } from "./trade-detail.js";
@@ -223,7 +224,7 @@ export function createWorkspace(ctx) {
       <div class="jr-ws-cols">
         <div class="jr-card"><h3>Trades closed this day (${t.length})</h3>${t.length ? `<ul class="jr-list">${t.map((e) => `<li><button type="button" class="jr-row" data-entry="${esc(e.id)}"><span class="sym">${esc(e.facts.symbol)} ${esc(e.facts.direction)}</span>${outcomeHtml(e.facts)}<span class="meta">${fmtR(e.facts.r_multiple)}</span>${statusHtml(e.status)}</button></li>`).join("")}</ul>` : '<p class="jr-muted">No trades closed this day.</p>'}</div>
         <div class="jr-card"><h3>Notes and sessions</h3>${d.sessions.map((s) => `<p class="jr-small">Session ${esc(s.status)} · ${s.summary.trades} trades · ${fmtSignedMoney(s.summary.net_pnl)}${s.data?.objective ? ` · ${esc(s.data.objective)}` : ""}</p>`).join("")}
-          ${d.notes.map((n) => `<p class="jr-note"><span class="when">${new Date(n.created_at).toLocaleTimeString()} · ${esc(n.kind)}${n.symbol ? ` · ${esc(n.symbol)}` : ""}</span> <span class="jr-md">${renderMarkdown(n.body)}</span></p>`).join("") || '<p class="jr-muted">No notes.</p>'}</div>
+          ${d.notes.map((n) => `<p class="jr-note"><span class="when">${realTime(n.created_at, "clock")} · ${esc(n.kind)}${n.symbol ? ` · ${esc(n.symbol)}` : ""}</span> <span class="jr-md">${renderMarkdown(n.body)}</span></p>`).join("") || '<p class="jr-muted">No notes.</p>'}</div>
       </div>
       <p class="jr-small jr-muted">Days are your practice dates in ${esc(d.timezone)}. Saved automatically.</p></div>`;
     const dayroot = main.querySelector(".dayroot");
@@ -319,7 +320,7 @@ export function createWorkspace(ctx) {
         <p class="jr-small jr-muted">Small samples say little: with fewer than about 20 trades per setup, treat these numbers as early notes, not conclusions.</p></div>` : ""}
       <div class="jr-ws-cols">
         <div class="jr-card"><h3>My setups <span class="grow"></span><button type="button" class="jr-ibtn newsetup">New setup</button></h3>
-          ${s.mine.map((t) => `<div class="jr-check"><div style="flex:1"><button type="button" class="jr-ibtn" data-setup="${esc(t.id)}" style="border:none;padding:0;background:none;color:#fff;font-weight:600">${esc(t.name)}</button>${t.archived ? ' <span class="jr-pill">archived</span>' : ""}<div class="ev">${esc(t.description ?? "")}</div></div>
+          ${s.mine.map((t) => `<div class="jr-check"><div style="flex:1"><button type="button" class="jr-ibtn" data-setup="${esc(t.id)}" style="border:none;padding:0;background:none;color:var(--ink);font-weight:600">${esc(t.name)}</button>${t.archived ? ' <span class="jr-pill">archived</span>' : ""}<div class="ev">${esc(t.description ?? "")}</div></div>
             <button type="button" class="jr-ibtn edsetup" data-id="${esc(t.id)}">Edit</button>${t.archived ? "" : shareButton("strategy", t.id)}<button type="button" class="jr-ibtn dup" data-kind="setup" data-src="${esc(t.id)}">Duplicate</button><button type="button" class="jr-ibtn arch" data-kind="setup" data-id="${esc(t.id)}" data-a="${t.archived ? 0 : 1}">${t.archived ? "Restore" : "Archive"}</button></div>`).join("") || '<p class="jr-muted jr-small">No setups yet. Copy a starter or create your own.</p>'}</div>
         <div class="jr-card"><h3>Starter setups</h3><p class="jr-small jr-muted">${esc(s.note)}</p>
           ${s.starters.map((t) => `<details class="jr-check"><summary style="flex:1"><b>${esc(t.name)}</b> <span class="jr-muted jr-small">${esc(t.description)}</span></summary>

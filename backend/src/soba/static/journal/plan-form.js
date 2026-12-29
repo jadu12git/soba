@@ -40,8 +40,8 @@ export function openPlanDialog(d, ctx) {
         <label class="f">Confidence (1–5)<select name="confidence">${options(RATING, "")}</select></label>
         <label class="f">How do you feel?<select name="emotion">${options(EMOTIONS, "")}</select></label>
       </div>
-      ${checklist.length ? `<fieldset style="border:1px solid #2e3442;border-radius:8px;padding:6px 10px"><legend class="jr-small jr-muted">Checklist</legend>
-        <div class="cl">${checklist.map((c, i) => `<label style="flex-direction:row;gap:6px;color:#e6e8eb;display:flex;align-items:flex-start"><input type="checkbox" data-cl="${i}"> ${esc(c)}</label>`).join("")}</div></fieldset>` : ""}
+      ${checklist.length ? `<fieldset style="border:1px solid var(--bg6);border-radius:8px;padding:6px 10px"><legend class="jr-small jr-muted">Checklist</legend>
+        <div class="cl">${checklist.map((c, i) => `<label style="flex-direction:row;gap:6px;color:var(--tx0);display:flex;align-items:flex-start"><input type="checkbox" data-cl="${i}"> ${esc(c)}</label>`).join("")}</div></fieldset>` : ""}
       <label class="f" style="margin-top:8px">Notes<textarea name="notes" rows="2" maxlength="4000"></textarea></label>
       <p class="jr-small jr-muted">Saving a plan doesn't send the order. You still press Buy or Sell yourself.</p>`;
     const dlg = openDialog(d.plan_id ? "Update your trade plan" : "Plan this trade", html, {
@@ -70,7 +70,7 @@ export function openPlanDialog(d, ctx) {
       const t = all.find((x) => (x.id ?? x.key) === e.target.value);
       const box = dlg.root.querySelector(".cl");
       const items = t?.checklist?.length ? t.checklist : checklist;
-      if (box) box.innerHTML = items.map((c, i) => `<label style="flex-direction:row;gap:6px;color:#e6e8eb;display:flex"><input type="checkbox" data-cl="${i}"> ${esc(c)}</label>`).join("");
+      if (box) box.innerHTML = items.map((c, i) => `<label style="flex-direction:row;gap:6px;color:var(--tx0);display:flex"><input type="checkbox" data-cl="${i}"> ${esc(c)}</label>`).join("");
       checklist.splice(0, checklist.length, ...items);
       const st = dlg.root.querySelector("[name=strategy]");
       if (t && !st.value) st.value = t.strategy ?? t.name;

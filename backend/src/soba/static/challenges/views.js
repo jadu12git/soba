@@ -2,6 +2,7 @@
 // objective lists, challenge cards and the live risk dashboard. They only format what the server
 // sent; every name and text goes through esc().
 
+import { realTime } from "../format.js";
 import {
   COMPLETION, LIMIT_STATE, accountTitle, esc, estimate, fmtMoney, fmtSignedMoney, isOpen, liveSummary, plural, ruleTitle, simClock, statusOf, timeLeft, timelineRow, usd,
 } from "./model.js";
@@ -35,7 +36,7 @@ export function cardHtml(c, { why = "", lessons = {} } = {}) {
   return `<article class="ch-card" data-card="${esc(c.id)}">
     <div class="ch-row"><h4 class="grow">${esc(c.name)}</h4></div>
     <div class="ch-row"><span class="ch-tag">${esc(c.category_name)}</span><span class="ch-tag lv">${esc(cap(c.difficulty))}</span><span class="ch-tag">${esc(COMPLETION[h.state] ?? h.state)}</span></div>
-    <p class="sum">${esc(c.summary)}</p>${why ? `<p class="jr-small" style="color:#ffcfa8">${esc(why)}</p>` : ""}
+    <p class="sum">${esc(c.summary)}</p>${why ? `<p class="jr-small" style="color:var(--accent-text)">${esc(why)}</p>` : ""}
     <dl><dt>You practise</dt><dd>${esc(c.learning_objective)}</dd>
       <dt>Virtual capital</dt><dd>${esc(usd(c.balance))}</dd><dt>Time</dt><dd>${esc(estimate(c.est_minutes))}, ${plural(c.phases, "phase")}</dd>
       <dt>Instruments</dt><dd>${esc(c.instruments.join(", "))}</dd>
@@ -102,6 +103,6 @@ export function eventsHtml(events, { jump = false } = {}) {
 export function attemptRow(a) {
   const when = a.ended_at ?? a.started_at ?? a.created_at;
   return `<button type="button" class="jr-row" data-attempt="${esc(a.id)}"><span class="sym">${esc(a.name)} <span class="jr-muted">attempt ${a.number}</span></span>${statusHtml(a.outcome ?? a.status)}
-    <span class="meta">${esc(new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}${a.reason && !isOpen(a) ? ` · ${esc(a.reason)}` : ""}</span><span class="jr-out ${+a.net > 0 ? "profit" : +a.net < 0 ? "loss" : "breakeven"}">${a.net !== null ? esc(fmtSignedMoney(a.net)) : ""}</span></button>`;
+    <span class="meta">${esc(realTime(when, "day"))}${a.reason && !isOpen(a) ? ` · ${esc(a.reason)}` : ""}</span><span class="jr-out ${+a.net > 0 ? "profit" : +a.net < 0 ? "loss" : "breakeven"}">${a.net !== null ? esc(fmtSignedMoney(a.net)) : ""}</span></button>`;
 }
 export { accountTitle };

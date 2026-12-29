@@ -10,28 +10,28 @@ import { reorder, nextGroupName, visibleOn } from "./manage.js";
 
 const CSS = `
   .drw-tree { position:absolute; z-index:8; left:10px; top:44px; width:290px; max-height:calc(100% - 60px); display:flex; flex-direction:column;
-    background:#1d2029; border:1px solid #2e3442; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:#e6e8eb; font-size:12.5px; }
-  .drw-tree .hd { display:flex; align-items:center; justify-content:space-between; padding:8px 10px 4px; font-weight:600; font-size:13px; }
-  .drw-tree .hd button { border:none; background:transparent; color:#8b93a1; font-size:18px; cursor:pointer; line-height:1; }
-  .drw-tree .acts { display:flex; gap:2px; padding:2px 8px 6px; border-bottom:1px solid #2e3442; flex-wrap:wrap; }
-  .drw-tree .acts button { height:26px; padding:0 7px; border:1px solid #2e3442; border-radius:6px; background:#222733; color:#c9ced6; font:inherit; font-size:11.5px; cursor:pointer; }
+    background:var(--bg3); border:1px solid var(--bg6); border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:var(--tx0); font-size:calc(12.5px*var(--fs,1)); }
+  .drw-tree .hd { display:flex; align-items:center; justify-content:space-between; padding:calc(8px*var(--d,1)) calc(10px*var(--d,1)) calc(4px*var(--d,1)); font-weight:600; font-size:calc(13px*var(--fs,1)); }
+  .drw-tree .hd button { border:none; background:transparent; color:var(--tx3); font-size:calc(18px*var(--fs,1)); cursor:pointer; line-height:1; }
+  .drw-tree .acts { display:flex; gap:2px; padding:2px calc(8px*var(--d,1)) calc(6px*var(--d,1)); border-bottom:1px solid var(--bg6); flex-wrap:wrap; }
+  .drw-tree .acts button { height:26px; padding:0 calc(7px*var(--d,1)); border:1px solid var(--bg6); border-radius:6px; background:var(--bg4); color:var(--tx1); font:inherit; font-size:calc(11.5px*var(--fs,1)); cursor:pointer; }
   .drw-tree .acts button:disabled { opacity:.4; cursor:default; }
-  .drw-tree ul { list-style:none; margin:0; padding:4px; overflow:auto; }
-  .drw-tree li { display:flex; align-items:center; gap:6px; padding:3px 4px; border-radius:6px; }
-  .drw-tree li.sel { background:rgba(255,122,26,.14); }
-  .drw-tree li.grp { color:#8b93a1; font-weight:600; }
+  .drw-tree ul { list-style:none; margin:0; padding:calc(4px*var(--d,1)); overflow:auto; }
+  .drw-tree li { display:flex; align-items:center; gap:calc(6px*var(--d,1)); padding:calc(3px*var(--d,1)) calc(4px*var(--d,1)); border-radius:6px; }
+  .drw-tree li.sel { background:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .drw-tree li.grp { color:var(--tx3); font-weight:600; }
   .drw-tree li.in { padding-left:20px; }
   .drw-tree li.off .nm { opacity:.5; }
-  .drw-tree .nm { flex:1; min-width:0; display:flex; align-items:center; gap:6px; padding:3px 2px; border:none; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+  .drw-tree .nm { flex:1; min-width:0; display:flex; align-items:center; gap:calc(6px*var(--d,1)); padding:calc(3px*var(--d,1)) 2px; border:none; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
   .drw-tree .nm span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .drw-tree .nm small { color:#8b93a1; font-weight:400; }
+  .drw-tree .nm small { color:var(--tx3); font-weight:400; }
   .drw-tree svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  .drw-tree .ic { width:24px; height:24px; display:grid; place-items:center; border:none; border-radius:5px; background:transparent; color:#8b93a1; cursor:pointer; padding:0; }
-  .drw-tree .ic:hover, .drw-tree .nm:hover { color:#fff; background:rgba(255,255,255,.06); }
-  .drw-tree .ic.on { color:#ff7a1a; }
-  .drw-tree button:focus-visible { outline:2px solid #ff7a1a; outline-offset:-2px; }
-  .drw-tree input { flex:1; min-width:0; padding:3px 6px; border-radius:5px; border:1px solid #ff7a1a; background:#14171d; color:#e6e8eb; font:inherit; }
-  .drw-tree .empty { padding:14px 12px; color:#8b93a1; line-height:1.4; }
+  .drw-tree .ic { width:24px; height:24px; display:grid; place-items:center; border:none; border-radius:5px; background:transparent; color:var(--tx3); cursor:pointer; padding:0; }
+  .drw-tree .ic:hover, .drw-tree .nm:hover { color:var(--ink); background:color-mix(in srgb, var(--ink) 6%, transparent); }
+  .drw-tree .ic.on { color:var(--accent-fg); }
+  .drw-tree button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .drw-tree input { flex:1; min-width:0; padding:calc(3px*var(--d,1)) calc(6px*var(--d,1)); border-radius:5px; border:1px solid var(--accent); background:var(--bg1); color:var(--tx0); font:inherit; }
+  .drw-tree .empty { padding:calc(14px*var(--d,1)) calc(12px*var(--d,1)); color:var(--tx3); line-height:1.4; }
 `;
 const svg = (inner) => `<svg viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
 
@@ -95,7 +95,7 @@ export function createObjectTree(wrap, { controller, store, getScope, getTimefra
     if (!panel) return;
     const all = list(), sel = selected(), tf = getTimeframe();
     const focusKey = document.activeElement?.closest?.(".drw-tree") ? document.activeElement.dataset?.key : null;
-    panel.innerHTML = `<div class="hd"><span>Object Tree <small style="color:#8b93a1;font-weight:400">${all.length} drawing${all.length === 1 ? "" : "s"}</small></span><button type="button" aria-label="Close Object Tree" data-key="close">×</button></div>` +
+    panel.innerHTML = `<div class="hd"><span>Object Tree <small style="color:var(--tx3);font-weight:400">${all.length} drawing${all.length === 1 ? "" : "s"}</small></span><button type="button" aria-label="Close Object Tree" data-key="close">×</button></div>` +
       `<div class="acts" role="toolbar" aria-label="Arrange">` +
       `<button type="button" data-act="group" ${sel.size < 2 ? "disabled" : ""} title="Group the selected drawings: they select, move, hide and lock together">Group</button>` +
       `<button type="button" data-act="ungroup" ${![...sel].some((id) => store.get(id)?.group) ? "disabled" : ""}>Ungroup</button>` +

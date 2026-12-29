@@ -2,6 +2,7 @@
 // mastery, Review, Achievements and Glossary, plus the lesson player, labs and onboarding.
 // It opens over the chart without touching it: the market keeps running and positions stay open.
 
+import { realTime } from "../format.js";
 import { openLesson } from "./lesson.js";
 import { openLab, labsListHtml } from "./labs.js";
 import { CAP_ICON } from "./panel.js";
@@ -22,7 +23,7 @@ export function createAcademyWorkspace(opts) {
     root.innerHTML = `<header class="ac-ws-head"><h1>${CAP_ICON} Trading Academy</h1><span class="ac-pill sim">Educational simulation</span><span class="grow"></span>
         <span class="jr-small jr-muted">The market keeps running while you learn.</span><button type="button" class="jr-ibtn close" aria-label="Close the Academy">Close ✕</button></header>
       <div class="ac-ws-main"><nav class="ac-nav" aria-label="Academy sections">${SECTIONS.map((s) => `<button type="button" data-s="${s.id}">${esc(s.label)}</button>`).join("")}</nav>
-      <main class="ac-page" tabindex="-1"></main></div>`;
+      <main class="ac-page" tabindex="0"></main></div>`;
     document.body.appendChild(root);
     root.querySelector(".close").onclick = close;
     root.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => show(b.dataset.s)));
@@ -91,9 +92,9 @@ export function createAcademyWorkspace(opts) {
       const recs = h.recommendations ?? [];
       el.innerHTML = `<h2>Overview</h2>
         <div class="ac-grid">
-          <div class="jr-card"><h3>Level</h3><b style="font-size:18px">${esc(h.level.current.title)}</b><p class="jr-small jr-muted" style="margin:2px 0">${h.xp} XP · ${esc(lp.text)}</p><div class="ac-bar"><i style="width:${lp.pct}%"></i></div><p class="jr-small jr-muted">${esc(h.level.current.description)}</p></div>
-          <div class="jr-card"><h3>Progress</h3><b style="font-size:18px">${h.progress.completed} / ${h.progress.published}</b> <span class="jr-muted">published lessons</span><div class="ac-bar ok"><i style="width:${h.progress.pct}%"></i></div><p class="jr-small jr-muted">${cur.counts?.planned_lessons ?? ""} more lessons are planned and labelled as such.</p></div>
-          <div class="jr-card"><h3>Learning days</h3>${h.streak.enabled ? `<b style="font-size:18px">${plural(h.streak.current, "day")}</b> <span class="jr-muted">in a row (best ${h.streak.longest})</span><p class="jr-small jr-muted">${esc(h.streak.note)}</p>` : '<p class="jr-small jr-muted">Streaks are turned off.</p>'}</div>
+          <div class="jr-card"><h3>Level</h3><b style="font-size:calc(18px*var(--fs,1))">${esc(h.level.current.title)}</b><p class="jr-small jr-muted" style="margin:2px 0">${h.xp} XP · ${esc(lp.text)}</p><div class="ac-bar"><i style="width:${lp.pct}%"></i></div><p class="jr-small jr-muted">${esc(h.level.current.description)}</p></div>
+          <div class="jr-card"><h3>Progress</h3><b style="font-size:calc(18px*var(--fs,1))">${h.progress.completed} / ${h.progress.published}</b> <span class="jr-muted">published lessons</span><div class="ac-bar ok"><i style="width:${h.progress.pct}%"></i></div><p class="jr-small jr-muted">${cur.counts?.planned_lessons ?? ""} more lessons are planned and labelled as such.</p></div>
+          <div class="jr-card"><h3>Learning days</h3>${h.streak.enabled ? `<b style="font-size:calc(18px*var(--fs,1))">${plural(h.streak.current, "day")}</b> <span class="jr-muted">in a row (best ${h.streak.longest})</span><p class="jr-small jr-muted">${esc(h.streak.note)}</p>` : '<p class="jr-small jr-muted">Streaks are turned off.</p>'}</div>
         </div>
         <h3>Continue</h3><div class="ac-grid">${[h.current, h.next].filter(Boolean).map(lessonCard).join("") || '<p class="jr-muted">You have completed your path. Explore the courses or the labs.</p>'}</div>
         <h3>Recommended for you</h3>${recs.length ? `<div class="ac-list">${recs.slice(0, 4).map((r) => `<div class="ac-rec"><b>${esc(r.target?.title ?? r.target_id)}</b><span class="why">${esc(r.explanation)}</span><div class="ac-btns"><button type="button" class="jr-ibtn ro" data-k="${esc(r.target_kind)}" data-id="${esc(r.target_id)}" data-r="${esc(r.id)}">Open</button><button type="button" class="jr-ibtn rs" data-r="${esc(r.id)}" data-st="saved">Save for later</button><button type="button" class="jr-ibtn rs" data-r="${esc(r.id)}" data-st="dismissed">Dismiss</button></div></div>`).join("")}</div>` : '<p class="jr-muted jr-small">No recommendations right now. They appear when your answers or your own journal tags show a pattern, with the evidence shown.</p>'}
@@ -201,7 +202,7 @@ export function createAcademyWorkspace(opts) {
       el.innerHTML = `<h2>Achievements</h2><p class="jr-muted">Earned for learning milestones, never for profits.</p>
         <div class="ac-grid">${a.achievements.map((x) => `<div class="ac-ach${x.met ? " earned" : ""}"><span class="i" aria-hidden="true">${x.met ? "★" : "☆"}</span><div><b>${esc(x.title)}</b><span class="sr">${x.met ? " (earned)" : " (not yet)"}</span><br><span class="jr-small jr-muted">${esc(x.description)}</span><div class="ac-bar" aria-hidden="true"><i style="width:${Math.min(100, (x.progress / Math.max(1, x.target)) * 100)}%"></i></div><span class="jr-small">${x.progress} / ${x.target}</span></div></div>`).join("")}</div>
         <h3>Certificates</h3>${a.certificates.length ? a.certificates.map((c) => `<div class="jr-card"><b>${esc(c.title)}</b><p class="jr-small jr-muted">${esc(c.statement ?? "")} Issued ${new Date(c.issued_at).toLocaleDateString()}. Code ${esc(c.code ?? c.id)}.</p></div>`).join("") : '<p class="jr-small jr-muted">A SOBA educational certificate is issued when every published lesson of a module is completed and its check is passed. It is not a professional qualification.</p>'}
-        <h3>XP history</h3><table class="ac-trades"><tbody>${xp.history.slice(0, 30).map((h) => `<tr><td style="text-align:left">${new Date(h.created_at).toLocaleString()}</td><td>+${h.amount}</td><td style="text-align:left">${esc(h.reason)}</td></tr>`).join("")}</tbody></table>`;
+        <h3>XP history</h3><table class="ac-trades"><tbody>${xp.history.slice(0, 30).map((h) => `<tr><td style="text-align:left">${realTime(h.created_at)}</td><td>+${h.amount}</td><td style="text-align:left">${esc(h.reason)}</td></tr>`).join("")}</tbody></table>`;
     },
 
     async glossary(el, focus) {
@@ -214,7 +215,7 @@ export function createAcademyWorkspace(opts) {
         dl.innerHTML = items.map((x) => `<dt id="acg-item-${esc(x.id)}">${esc(x.term)} <button type="button" class="ac-link bm" data-id="${esc(x.id)}" aria-label="Save ${esc(x.term)}">☆</button></dt><dd>${md(x.short)}${x.detail ? md(x.detail) : ""}${x.formula ? `<p><code>${esc(x.formula)}</code></p>` : ""}${x.example ? `<p class="jr-small"><b>Example:</b> ${esc(x.example)}</p>` : ""}${x.limitations ? `<p class="jr-small jr-muted">Limits: ${esc(x.limitations)}</p>` : ""}
           ${(x.related ?? []).length ? `<p class="jr-small">Related: ${x.related.map((r) => `<button type="button" class="ac-link rel" data-g="${esc(r.id)}">${esc(r.term)}</button>`).join(", ")}</p>` : ""}${(x.lessons ?? []).filter((l) => l.published).length ? `<p class="jr-small">Lessons: ${x.lessons.filter((l) => l.published).map((l) => `<button type="button" class="ac-link" data-l="${esc(l.id)}">${esc(l.title)}</button>`).join(", ")}</p>` : ""}</dd>`).join("");
         let letter = "";
-        for (const x of items) { const k = x.term[0].toUpperCase(); if (k !== letter) { letter = k; dl.querySelector(`#acg-item-${CSS.escape(x.id)}`).insertAdjacentHTML("beforebegin", `<span id="acg-${k}"></span>`); } }
+        for (const x of items) { const k = x.term[0].toUpperCase(); if (k !== letter) { letter = k; dl.querySelector(`#acg-item-${CSS.escape(x.id)}`).insertAdjacentHTML("afterbegin", `<span id="acg-${k}"></span>`); } }
         dl.querySelectorAll(".rel").forEach((b) => (b.onclick = () => dl.querySelector(`#acg-item-${CSS.escape(b.dataset.g)}`)?.scrollIntoView({ block: "start" })));
         dl.querySelectorAll(".bm").forEach((b) => (b.onclick = async () => { await api.bookmark("glossary", b.dataset.id, true); b.textContent = "★"; }));
         wireLessons(dl);

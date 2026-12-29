@@ -284,12 +284,49 @@ export function createIndicatorState(storage) {
     applyTemplate(name) {
       const t = s.templates[name];
       if (!t) return false;
-      const copy = cleanLayout(JSON.parse(JSON.stringify(t)));
-      // Fresh uids, so the template's copy and anything removed earlier can never be confused.
-      s.instances = copy.instances.map((i) => ({ ...i, uid: `i${s.nextId++}` }));
-      s.panes = copy.panes;
-      changed("layout");
+      return api.applyLayout(t).ok;
+    },
+    renameTemplate(from, to) {
+      const n = String(to ?? "").trim();
+      if (!s.templates[from] || !NAME.test(n) || (n !== from && s.templates[n])) return false;
+      s.templates = Object.fromEntries(Object.entries(s.templates).map(([k, v]) => [k === from ? n : k, v]));
+      changed("templates");
       return true;
+    },
+
+    /** The indicators and panes on the chart, as plain data. */
+    layout: () => JSON.parse(JSON.stringify({ instances: s.instances, panes: s.panes })),
+    /**
+     * Put a layout on the chart: instead of the present indicators, or with `add` next to them.
+     * Adding skips an indicator that is already there with the same settings. Anything unknown or
+     * damaged is dropped. Returns { ok, added, skipped }.
+     */
+    applyLayout(raw, { add = false } = {}) {
+      const copy = cleanLayout(JSON.parse(JSON.stringify(raw ?? {})));
+      const key = (i) => JSON.stringify([i.id, i.params, i.calcTf]);
+      const have = new Set(add ? s.instances.map(key) : []);
+      const fresh = copy.instances.filter((i) => !have.has(key(i))), skipped = copy.instances.length - fresh.length;
+      const room = MAX_INSTANCES - (add ? s.instances.length : 0), take = fresh.slice(0, room);
+      const panes = add ? s.panes.slice() : [], ids = new Map();
+      for (const p of copy.panes) {
+        if (!take.some((i) => i.pane === p.id)) continue;
+        const id = add ? freshPaneId(panes) : p.id;
+        ids.set(p.id, id); panes.push({ ...p, id });
+      }
+      // Fresh uids, so the copy and anything removed earlier can never be confused.
+      const next = take.map((i) => ({ ...i, uid: `i${s.nextId++}`, pane: ids.get(i.pane) ?? i.pane }));
+      s.instances = add ? [...s.instances, ...next] : next;
+      s.panes = panes;
+      changed("layout");
+      return { ok: true, added: next.length, skipped: skipped + fresh.length - take.length };
+    },
+
+    /** Templates and favorites from another device (settings/apply.js). */
+    library: () => (Object.keys(s.templates).length || s.favorites.length ? JSON.parse(JSON.stringify({ templates: s.templates, favorites: s.favorites })) : {}),
+    setLibrary(raw) {
+      const clean = loadState(JSON.stringify({ version: 1, nextId: 1, templates: raw?.templates ?? {}, favorites: raw?.favorites ?? [] }));
+      s.templates = clean.templates; s.favorites = clean.favorites;
+      changed("templates");
     },
 
     /** Is this instance shown on the given timeframe? */

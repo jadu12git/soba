@@ -18,7 +18,7 @@ export function createTicket(wrap, ctx) {
   el.setAttribute("aria-label", "Order ticket");
   el.hidden = true;
   el.innerHTML = `
-    <header><h2>Order ticket <small class="sym"></small></h2><button type="button" class="x" aria-label="Close order ticket">×</button></header>
+    <header><h2>Order ticket <small class="sym"></small></h2><button type="button" class="defs" data-settings="trading" title="What the ticket starts with, and which questions it asks">Defaults</button><button type="button" class="x" aria-label="Close order ticket">×</button></header>
     <div class="quote" aria-live="off"><div><span>Bid</span><b class="bid">–</b></div><div><span>Spread</span><b class="spr">–</b></div><div><span>Ask</span><b class="ask">–</b></div></div>
     <div class="book-slot"></div>
     <div class="sides" role="group" aria-label="Direction">
@@ -187,6 +187,16 @@ export function createTicket(wrap, ctx) {
     }
     // The journal's pre-trade checklist, when you turned it on (it only blocks if you asked it to).
     if (ctx.beforeSubmit && !(await ctx.beforeSubmit(body()))) return;
+    if (ctx.setting?.("trading.confirm_submit") && ctx.confirm) {
+      const p = lastPreview, b = body(), sent_ = JSON.stringify(b);
+      ctx.confirm(`${side === "buy" ? "Buy" : "Sell"} ${p.quantity} ${b.symbol} (${TYPES.find(([v]) => v === b.type)[1].toLowerCase()})? Estimated price ${p.estimated_price}, ${b.stop_loss ? `stop loss ${b.stop_loss}, planned risk ${fmtMoney(p.loss_at_stop)}` : "no stop loss"}. Virtual money.`,
+        "Send order", async () => { if (JSON.stringify(body()) !== sent_ && b.tif !== "gtd") throw new Error("The order changed meanwhile. Check it and send it again."); await send(); });
+      return;
+    }
+    await send();
+  }
+  async function send() {
+    if (inflight) return;
     const aid = ctx.accountId();
     inflight = true; updateButton();
     const key = newKey();   // one click = one order, even if the request is retried
@@ -232,7 +242,19 @@ export function createTicket(wrap, ctx) {
     source = pre.source ?? "ticket";
     plan = pre.plan ?? null;
     showPlan();
-    f.type.value = pre.type ?? f.type.value ?? "market";
+    // A new ticket starts with your defaults (Settings > Trading Preferences). The server checks them
+    // like anything you type.
+    const def = (k) => ctx.setting?.(`trading.${k}`);
+    if (fresh && !pre.type && def("order_type")) f.type.value = def("order_type");
+    else f.type.value = pre.type ?? f.type.value ?? "market";
+    if (fresh) {
+      if (def("tif")) f.tif.value = def("tif");
+      const size = def("sizing");
+      if (size && !pre.quantity && !pre.sizing) { f.sizing.value = size === "quantity" ? "qty" : size; if (size !== "quantity") f.risk.value = String(def(size)); }
+      else if (pre.quantity) f.sizing.value = "qty";
+      const q = ctx.quote?.(), px = q ? (side === "buy" ? q.ask : q.bid) : "";
+      for (const k of ["limit_price", "stop_price"]) if (pre[k] === undefined) f[k].value = px;
+    }
     if (!f.quantity.value || pre.quantity) f.quantity.value = pre.quantity ?? inst?.min_quantity ?? "1";
     for (const k of ["limit_price", "stop_price", "stop_loss", "take_profit"]) if (pre[k] !== undefined) f[k].value = pre[k] ?? "";
     if (pre.sizing) { f.sizing.value = pre.sizing.mode; f.risk.value = pre.sizing.value; }

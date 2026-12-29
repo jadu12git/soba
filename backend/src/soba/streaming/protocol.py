@@ -112,6 +112,16 @@ class SubscribeCommunity(_Msg):
     watch: Annotated[str, Field(max_length=70, pattern=r"^(post|group):[a-z0-9_]+$")] | None = None
 
 
+class SubscribeSettings(_Msg):
+    """Says when your settings changed on another tab or device (only the revision is sent), and
+    when this device was signed out."""
+
+    op: Literal["subscribe"]
+    channel: Literal["settings"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    token: Annotated[str, Field(max_length=100)]
+
+
 class Unsubscribe(_Msg):
     op: Literal["unsubscribe"]
     id: Annotated[str, Field(pattern=ID_PATTERN)]
@@ -129,6 +139,7 @@ ClientMessage = (
     | SubscribeWatch
     | SubscribeCompetitions
     | SubscribeCommunity
+    | SubscribeSettings
     | Unsubscribe
     | Ping
 )
@@ -156,10 +167,12 @@ def parse_client_message(data: object) -> ClientMessage:
             model = SubscribeCompetitions
         elif channel == "community":
             model = SubscribeCommunity
+        elif channel == "settings":
+            model = SubscribeSettings
         else:
             raise ValueError(
                 "channel must be 'candles', 'quotes', 'orderflow', 'account', 'watch', "
-                "'competitions' or 'community'"
+                "'competitions', 'community' or 'settings'"
             )
     elif op == "unsubscribe":
         model = Unsubscribe

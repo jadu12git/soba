@@ -187,6 +187,11 @@ def test_results_cannot_be_sent_or_changed_by_a_client(app: App) -> None:  # noq
         ("POST", f"{V}/admin/competitions/{cid}/cancel", {"reason": "because I am losing"}),
         ("GET", f"{V}/admin/queue", None),
         ("POST", f"/v1/accounts/{acc}/reset", {"confirm": True, "initial_balance": "1000000"}),
+        ("PUT", f"/v1/accounts/{acc}/risk-settings", {"max_leverage": 100}),
+        ("PUT", f"/v1/accounts/{acc}/name", {"name": "Mine"}),
+        ("PUT", f"/v1/accounts/{acc}/archived", {"archived": True}),
+        ("PATCH", f"/v1/practice/markets/{me['market_id']}", {"speed": 600}),
+        ("POST", f"/v1/practice/markets/{me['market_id']}/step", {"unit": "1h"}),
         ("POST", "/v1/accounts", {"market": me["market_id"]}),
         ("POST", f"/v1/challenges/attempts/{acc}/begin", {}),
     ]:

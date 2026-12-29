@@ -122,6 +122,7 @@ test("client: guest token, one account per market, idempotency header, retry aft
     const json = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
     if (path === "/v1/auth/guest") return json(201, { token: `soba_t${++tokens}` });
     if (forget && init.headers.Authorization === "Bearer soba_t1") return json(401, { code: "unauthorized", detail: "no" });
+    if (path === "/v1/accounts" && init.method === "GET") return json(200, { accounts: [] });   // none on another device either
     if (path === "/v1/accounts" && init.method === "POST") return json(201, { account: { id: `acc${++accounts}` } });
     if (path.startsWith("/v1/accounts/") && init.method === "GET") return json(200, { account: { id: path.split("/").pop() } });
     if (path.endsWith("/orders")) return json(201, { order: { status: "pending" } });

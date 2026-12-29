@@ -7,7 +7,9 @@
 // server in candle/price coordinates, so zoom level and screen size never change a result.
 // A table of every candle (and keyboard inputs for points) is the accessible alternative.
 
-import { heikinAshi, UP, DOWN } from "../chart-types.js";
+import { chartTime } from "../format.js";
+import { C, alpha, followTheme } from "../theme.js";
+import { heikinAshi } from "../chart-types.js";
 import { esc, snapPoint, togglePoint, zoneFrom, roundPrice, nearestCandle, aggregate, tfSeconds } from "./model.js";
 
 const TYPES = [
@@ -24,7 +26,7 @@ const MODE_TEXT = {
 };
 
 const num = (c) => ({ time: c.time, open: +c.open, high: +c.high, low: +c.low, close: +c.close });
-const fmtT = (s) => new Date(s * 1000).toISOString().slice(11, 16);
+const fmtT = (s) => chartTime(s * 1000, "clock");
 
 /**
  * opts: { mode: view|point|zone|line, side (high|low for snapping), allowTypes, annotations,
@@ -68,13 +70,12 @@ export function createEduChart(box, LC, data, opts = {}) {
   const host = box.querySelector(".host");
   const chart = LC.createChart(host, {
     autoSize: true,
-    layout: { background: { color: "#12151b" }, textColor: "#c9ced6", attributionLogo: false },
-    grid: { vertLines: { color: "#1b1f27" }, horzLines: { color: "#1b1f27" } },
-    timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#2a303c" },
-    rightPriceScale: { borderColor: "#2a303c" },
+    layout: { attributionLogo: false },
+    timeScale: { timeVisible: true, secondsVisible: false },
     crosshair: { mode: LC.CrosshairMode?.Normal ?? 0 },
     localization: { priceFormatter: (p) => (+p).toFixed(precision) },
   });
+  followTheme(chart, () => { if (series) makeSeries(); });
   let series = null, markersApi = null, revealSeries = null, line = null;
   let priceLines = [];
   let bars = candles.map(num);
@@ -82,9 +83,9 @@ export function createEduChart(box, LC, data, opts = {}) {
 
   function makeSeries() {
     if (series) chart.removeSeries(series);
-    if (type === "line") series = chart.addSeries(LC.LineSeries, { color: "#ffb27a", lineWidth: 2 });
-    else if (type === "bars") series = chart.addSeries(LC.BarSeries, { upColor: UP, downColor: DOWN });
-    else series = chart.addSeries(LC.CandlestickSeries, { upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN });
+    if (type === "line") series = chart.addSeries(LC.LineSeries, { color: C.accentFg, lineWidth: 2 });
+    else if (type === "bars") series = chart.addSeries(LC.BarSeries, { upColor: C.up, downColor: C.down });
+    else series = chart.addSeries(LC.CandlestickSeries, { upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.up, wickDownColor: C.down });
     const src = type === "heikin_ashi" ? heikinAshi(bars) : bars;
     series.setData(type === "line" ? src.map((b) => ({ time: b.time, value: b.close })) : src);
     markersApi = LC.createSeriesMarkers ? LC.createSeriesMarkers(series, []) : null;
@@ -99,26 +100,26 @@ export function createEduChart(box, LC, data, opts = {}) {
     for (const l of priceLines) series.removePriceLine(l);
     priceLines = [];
     const mk = [];
-    if (opts.highlight) mk.push({ time: opts.highlight, position: "aboveBar", color: "#ff7a1a", shape: "arrowDown", text: "this candle" });
+    if (opts.highlight) mk.push({ time: opts.highlight, position: "aboveBar", color: C.accent, shape: "arrowDown", text: "this candle" });
     for (const m of opts.markers ?? []) {
-      priceLines.push(series.createPriceLine({ price: +m.price, color: "#7fb3ff", lineStyle: 2, lineWidth: 1, title: m.label, axisLabelVisible: true }));
+      priceLines.push(series.createPriceLine({ price: +m.price, color: C.infoText, lineStyle: 2, lineWidth: 1, title: m.label, axisLabelVisible: true }));
     }
     const ann = opts.annotations ?? {};
     for (const z of ann.zones ?? []) {
-      priceLines.push(series.createPriceLine({ price: +z.low, color: "#ffc65c", lineStyle: 1, lineWidth: 1, title: z.label ?? "" }));
-      priceLines.push(series.createPriceLine({ price: +z.high, color: "#ffc65c", lineStyle: 1, lineWidth: 1, title: "" }));
+      priceLines.push(series.createPriceLine({ price: +z.low, color: C.warnFg, lineStyle: 1, lineWidth: 1, title: z.label ?? "" }));
+      priceLines.push(series.createPriceLine({ price: +z.high, color: C.warnFg, lineStyle: 1, lineWidth: 1, title: "" }));
     }
-    for (const s of ann.swings ?? []) mk.push({ time: s.time, position: s.side === "high" ? "aboveBar" : "belowBar", color: s.side === "high" ? "#ffb4b0" : "#8fd3b6", shape: "circle", text: s.label ?? (s.side === "high" ? "SH" : "SL") });
-    for (const p of state.points) mk.push({ time: p.time, position: opts.side === "low" ? "belowBar" : "aboveBar", color: "#ff7a1a", shape: opts.side === "low" ? "arrowUp" : "arrowDown", text: p.price });
-    if (state.low != null) priceLines.push(series.createPriceLine({ price: +state.low, color: "#ff7a1a", lineWidth: 2, title: "zone low" }));
-    if (state.high != null) priceLines.push(series.createPriceLine({ price: +state.high, color: "#ff7a1a", lineWidth: 2, title: "zone high" }));
-    if (state.clicks.length === 1 && opts.mode === "zone") priceLines.push(series.createPriceLine({ price: +state.clicks[0], color: "#ff7a1a", lineStyle: 2, lineWidth: 1, title: "first click" }));
+    for (const s of ann.swings ?? []) mk.push({ time: s.time, position: s.side === "high" ? "aboveBar" : "belowBar", color: s.side === "high" ? C.badText : C.goodText, shape: "circle", text: s.label ?? (s.side === "high" ? "SH" : "SL") });
+    for (const p of state.points) mk.push({ time: p.time, position: opts.side === "low" ? "belowBar" : "aboveBar", color: C.accent, shape: opts.side === "low" ? "arrowUp" : "arrowDown", text: p.price });
+    if (state.low != null) priceLines.push(series.createPriceLine({ price: +state.low, color: C.accent, lineWidth: 2, title: "zone low" }));
+    if (state.high != null) priceLines.push(series.createPriceLine({ price: +state.high, color: C.accent, lineWidth: 2, title: "zone high" }));
+    if (state.clicks.length === 1 && opts.mode === "zone") priceLines.push(series.createPriceLine({ price: +state.clicks[0], color: C.accent, lineStyle: 2, lineWidth: 1, title: "first click" }));
     mk.sort((a, b) => a.time - b.time);
     markersApi?.setMarkers(mk);
     if (line) { chart.removeSeries(line); line = null; }
     const pts = [state.p1, state.p2].filter(Boolean).sort((a, b) => a.time - b.time);
     if (pts.length) {
-      line = chart.addSeries(LC.LineSeries, { color: "#ff7a1a", lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+      line = chart.addSeries(LC.LineSeries, { color: C.accent, lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
       if (pts.length === 2) {
         // extend the line across the chart in candle coordinates
         const i1 = nearestCandle(candles, pts[0].time), i2 = nearestCandle(candles, pts[1].time);
@@ -191,7 +192,7 @@ export function createEduChart(box, LC, data, opts = {}) {
 
   function showReveal() {
     if (revealSeries) chart.removeSeries(revealSeries);
-    revealSeries = chart.addSeries(LC.CandlestickSeries, { upColor: "rgba(38,166,154,.45)", downColor: "rgba(239,83,80,.45)", borderVisible: false, wickUpColor: "rgba(38,166,154,.45)", wickDownColor: "rgba(239,83,80,.45)", lastValueVisible: false, priceLineVisible: false });
+    revealSeries = chart.addSeries(LC.CandlestickSeries, { upColor: alpha(C.up, 0.45), downColor: alpha(C.down, 0.45), borderVisible: false, wickUpColor: alpha(C.up, 0.45), wickDownColor: alpha(C.down, 0.45), lastValueVisible: false, priceLineVisible: false });
     revealSeries.setData(revealed.map(num));
     drawOverlay();
     chart.timeScale().fitContent();

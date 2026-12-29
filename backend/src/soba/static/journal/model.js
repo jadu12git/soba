@@ -4,6 +4,8 @@
 // records. Nothing here recalculates P&L, risk or R: these functions only format, group and
 // describe what the server sent.
 
+import { chartTime, num, realTime } from "../format.js";
+
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const STATUS = {
@@ -27,7 +29,7 @@ export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 export function fmtMoney(v) {
   if (v === null || v === undefined || v === "") return "—";
   const n = +v;
-  const s = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const s = num(Math.abs(n), 2);
   return `${n < 0 ? "−" : ""}$${s}`;
 }
 export function fmtSignedMoney(v) {
@@ -50,9 +52,9 @@ export function fmtDuration(ms) {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 /** Simulated market time (UTC, it's the market's clock). */
-export const fmtSim = (ms) => (ms == null ? "—" : new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC (sim)");
+export const fmtSim = (ms) => (ms == null ? "—" : chartTime(ms) + " (sim)");
 /** Real practice time, in the browser's time zone. */
-export const fmtPractice = (ms) => (ms == null ? "—" : new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+export const fmtPractice = (ms) => (ms == null ? "—" : realTime(ms));
 
 export function outcomeHtml(f) {
   const o = OUTCOME[f?.outcome] ?? OUTCOME.breakeven;

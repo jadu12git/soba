@@ -2,6 +2,7 @@
 // position, the interactive items, notes and a bookmark. It renders the server's typed content
 // blocks; there is no lesson-specific code, so new lessons are content only.
 
+import { realTime } from "../format.js";
 import { askButton } from "../coach/ask.js";
 import { shareButton } from "../community/share.js";
 import { createEduChart } from "./chart.js";
@@ -32,7 +33,7 @@ export async function openLesson(el, lessonId, ctx) {
         <button type="button" class="jr-ibtn bm" aria-pressed="${les.bookmarked}">${les.bookmarked ? "★ Saved" : "☆ Save"}</button>
         ${askButton("lesson", les.id)}${shareButton("lesson", les.id)}<button type="button" class="jr-ibtn nt">Notes (${les.notes.length})</button>
       </div>
-      <h1 id="ac-lt" style="margin:4px 0 2px;font-size:22px">${esc(les.title)}</h1>
+      <h1 id="ac-lt" style="margin:4px 0 2px;font-size:calc(22px*var(--fs,1))">${esc(les.title)}</h1>
       <p class="jr-muted" style="margin:0">${esc(les.description)}</p>
       <nav class="ac-steps" aria-label="Lesson sections">${les.sections.map((s, i) => `<button type="button" data-i="${i}" aria-label="${i + 1}. ${esc(STAGE_LABEL[s.stage] ?? s.stage)}: ${esc(s.title)}"></button>`).join("")}</nav>
       <div class="sec"></div>
@@ -63,7 +64,7 @@ export async function openLesson(el, lessonId, ctx) {
     if (box.hidden) return;
     const draw = () => {
       box.innerHTML = `<div class="jr-card" style="margin-top:14px"><h3>Your notes on this lesson</h3>
-        ${les.notes.map((n) => `<div class="jr-note" data-id="${esc(n.id)}"><div>${md(n.body)}</div><div class="when">${new Date(n.updated_at).toLocaleString()} · <button type="button" class="ac-link del">Delete</button></div></div>`).join("") || '<p class="jr-muted jr-small">No notes yet.</p>'}
+        ${les.notes.map((n) => `<div class="jr-note" data-id="${esc(n.id)}"><div>${md(n.body)}</div><div class="when">${realTime(n.updated_at)} · <button type="button" class="ac-link del">Delete</button></div></div>`).join("") || '<p class="jr-muted jr-small">No notes yet.</p>'}
         <textarea class="nb" aria-label="New note" placeholder="Write a note (only you can see it)" style="width:100%;min-height:60px;margin-top:8px"></textarea>
         <div class="ac-actions"><button type="button" class="jr-btn add">Add note</button><span class="err jr-small" role="alert"></span></div></div>`;
       box.querySelector(".add").onclick = async () => {

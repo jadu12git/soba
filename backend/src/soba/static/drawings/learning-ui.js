@@ -7,31 +7,31 @@ import { esc } from "./toolbar.js";
 import { guideFor, stepHint, reviewAnalysis } from "./learning.js";
 
 const CSS = `
-  .drw-guide { position:absolute; z-index:7; left:10px; top:44px; width:330px; max-width:calc(100% - 24px); padding:10px 12px;
-    background:rgba(29,32,41,.96); border:1px solid #2e3442; border-left:3px solid #ff7a1a; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:#e6e8eb; font-size:12.5px; line-height:1.45;
+  .drw-guide { position:absolute; z-index:7; left:10px; top:44px; width:330px; max-width:calc(100% - 24px); padding:calc(10px*var(--d,1)) calc(12px*var(--d,1));
+    background:color-mix(in srgb, var(--bg3) 96%, transparent); border:1px solid var(--bg6); border-left:3px solid var(--accent); border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:var(--tx0); font-size:calc(12.5px*var(--fs,1)); line-height:1.45;
     pointer-events:none; }
   .drw-guide button { pointer-events:auto; }
-  .drw-guide h4 { margin:0 0 6px; font-size:13px; }
-  .drw-guide dl { margin:0; } .drw-guide dt { color:#ff7a1a; font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin-top:6px; }
+  .drw-guide h4 { margin:0 0 6px; font-size:calc(13px*var(--fs,1)); }
+  .drw-guide dl { margin:0; } .drw-guide dt { color:var(--accent-fg); font-weight:600; font-size:calc(11px*var(--fs,1)); text-transform:uppercase; letter-spacing:.04em; margin-top:6px; }
   .drw-guide dd { margin:1px 0 0; }
-  .drw-guide .row, .drw-rev .row { display:flex; gap:6px; justify-content:flex-end; margin-top:10px; flex-wrap:wrap; }
-  .drw-guide button, .drw-rev button.btn { padding:5px 10px; border-radius:6px; border:1px solid #2e3442; background:#222733; color:#e6e8eb; font:inherit; cursor:pointer; }
-  .drw-guide button.go { background:#ff7a1a; border-color:#ff7a1a; color:#111; font-weight:600; }
-  .drw-guide button:focus-visible, .drw-rev button:focus-visible { outline:2px solid #ff7a1a; outline-offset:1px; }
+  .drw-guide .row, .drw-rev .row { display:flex; gap:calc(6px*var(--d,1)); justify-content:flex-end; margin-top:10px; flex-wrap:wrap; }
+  .drw-guide button, .drw-rev button.btn { padding:calc(5px*var(--d,1)) calc(10px*var(--d,1)); border-radius:6px; border:1px solid var(--bg6); background:var(--bg4); color:var(--tx0); font:inherit; cursor:pointer; }
+  .drw-guide button.go { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+  .drw-guide button:focus-visible, .drw-rev button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .drw-hint { position:absolute; z-index:4; top:32px; left:50%; transform:translateX(-50%); pointer-events:none; max-width:70%;
-    background:rgba(255,122,26,.14); border:1px solid rgba(255,122,26,.5); color:#ffd2ad; font-size:12px; padding:4px 10px; border-radius:6px; text-align:center; }
+    background:color-mix(in srgb, var(--accent) 14%, transparent); border:1px solid color-mix(in srgb, var(--accent) 50%, transparent); color:var(--accent-text); font-size:calc(12px*var(--fs,1)); padding:calc(4px*var(--d,1)) calc(10px*var(--d,1)); border-radius:6px; text-align:center; }
   .drw-hint[hidden] { display:none; }
   .drw-rev { position:absolute; z-index:8; right:70px; top:10px; width:360px; max-height:calc(100% - 20px); display:flex; flex-direction:column;
-    background:#1d2029; border:1px solid #2e3442; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:#e6e8eb; font-size:12.5px; }
-  .drw-rev .hd { display:flex; align-items:center; justify-content:space-between; padding:10px 12px 4px; font-weight:600; font-size:13px; }
-  .drw-rev .hd button { border:none; background:transparent; color:#8b93a1; font-size:18px; cursor:pointer; }
-  .drw-rev .note { margin:0 12px 6px; color:#8b93a1; line-height:1.4; font-size:11.5px; }
-  .drw-rev ul { list-style:none; margin:0; padding:0 8px 4px; overflow:auto; }
-  .drw-rev li { padding:7px 8px; margin:4px 0; border-radius:6px; background:#222733; border-left:3px solid #6ea8ff; line-height:1.4; }
-  .drw-rev li.warn { border-left-color:#ef5350; } .drw-rev li.tip { border-left-color:#f5b942; }
-  .drw-rev li b { display:block; font-size:11px; color:#8b93a1; font-weight:600; margin-bottom:2px; }
-  .drw-rev li button { margin-top:4px; padding:2px 8px; border-radius:5px; border:1px solid #2e3442; background:transparent; color:#ff7a1a; font:inherit; font-size:11.5px; cursor:pointer; }
-  .drw-rev .ft { padding:8px 12px; border-top:1px solid #2e3442; }
+    background:var(--bg3); border:1px solid var(--bg6); border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:var(--tx0); font-size:calc(12.5px*var(--fs,1)); }
+  .drw-rev .hd { display:flex; align-items:center; justify-content:space-between; padding:calc(10px*var(--d,1)) calc(12px*var(--d,1)) calc(4px*var(--d,1)); font-weight:600; font-size:calc(13px*var(--fs,1)); }
+  .drw-rev .hd button { border:none; background:transparent; color:var(--tx3); font-size:calc(18px*var(--fs,1)); cursor:pointer; }
+  .drw-rev .note { margin:0 12px 6px; color:var(--tx3); line-height:1.4; font-size:calc(11.5px*var(--fs,1)); }
+  .drw-rev ul { list-style:none; margin:0; padding:0 calc(8px*var(--d,1)) calc(4px*var(--d,1)); overflow:auto; }
+  .drw-rev li { padding:calc(7px*var(--d,1)) calc(8px*var(--d,1)); margin:4px 0; border-radius:6px; background:var(--bg4); border-left:3px solid var(--info-text); line-height:1.4; }
+  .drw-rev li.warn { border-left-color:var(--down); } .drw-rev li.tip { border-left-color:var(--warn); }
+  .drw-rev li b { display:block; font-size:calc(11px*var(--fs,1)); color:var(--tx3); font-weight:600; margin-bottom:2px; }
+  .drw-rev li button { margin-top:4px; padding:2px calc(8px*var(--d,1)); border-radius:5px; border:1px solid var(--bg6); background:transparent; color:var(--accent-fg); font:inherit; font-size:calc(11.5px*var(--fs,1)); cursor:pointer; }
+  .drw-rev .ft { padding:calc(8px*var(--d,1)) calc(12px*var(--d,1)); border-top:1px solid var(--bg6); }
 `;
 
 const LEVEL_NAME = { warn: "Check this", tip: "Tip", info: "Note" };
@@ -122,7 +122,7 @@ export function createLearningUi(wrap, { controller, store, prefs, getScope, get
     review.innerHTML = `<div class="hd"><span>Review my analysis</span><button type="button" aria-label="Close review">×</button></div>` +
       `<p class="note">Plain rules about YOUR drawings, checked against the closed candles on this chart (never the one still forming). They describe what you drew; they don't predict anything or tell you to trade.</p>` +
       `<ul>${findings.map((f, i) => `<li class="${f.level}"><b>${LEVEL_NAME[f.level]}${f.name ? `: ${esc(f.name)}` : ""}</b>${esc(f.text)}${f.id ? `<br><button type="button" data-i="${i}">Show on chart</button>` : ""}</li>`).join("")}</ul>` +
-      `<div class="ft"><label style="display:flex;gap:8px;align-items:center;color:#c9ced6;cursor:pointer"><input type="checkbox" class="la" ${on() ? "checked" : ""} style="accent-color:#ff7a1a"> Learning Assist (tool guides and step hints)</label></div>`;
+      `<div class="ft"><label style="display:flex;gap:8px;align-items:center;color:var(--tx1);cursor:pointer"><input type="checkbox" class="la" ${on() ? "checked" : ""} style="accent-color:var(--accent)"> Learning Assist (tool guides and step hints)</label></div>`;
     review.querySelector(".hd button").onclick = closeReview;
     review.querySelector(".la").onchange = (e) => prefs.set({ learning: e.target.checked, ...(e.target.checked ? { seenGuides: [] } : {}) });
     for (const b of review.querySelectorAll("[data-i]")) b.onclick = () => controller.select([findings[+b.dataset.i].id]);

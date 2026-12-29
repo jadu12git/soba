@@ -33,6 +33,7 @@ where = ["src"]
 soba = [
   "static/*.html",
   "static/*.js",
+  "static/*.css",
   "static/*/*.js",
   "academy/content/*.json",
   "academy/content/lessons/*.json",
@@ -40,6 +41,7 @@ soba = [
   "competitions/content/*.json",
   "community/content/*.json",
   "coach/content/*.json",
+  "settings/registry.json",
   "coach/content/prompts/*.md",
 ]
 

@@ -12,6 +12,7 @@
 // share it, and paints a practice room's annotations over it. It never creates the chart again,
 // never places an order, and when the community is down the rest of the page doesn't notice.
 
+import { registerShortcut } from "../shortcuts.js";
 import { TF_SECONDS } from "../drawings/index.js";
 import { getTool } from "../drawings/registry.js";
 import { getIndicator } from "../indicators/registry.js";
@@ -108,12 +109,7 @@ export function addCommunity(opts) {
     onShow() { panel?.visible(true); if (store.me) store.load().catch(() => {}); }, onHide() { panel?.visible(false); },
   });
   const covered = () => [...document.querySelectorAll(OTHER)].some((x) => !x.hidden);
-  addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyU") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && !t.closest(".cm")) return;
-    e.preventDefault(); if (!covered()) sidebar.toggle("community");
-  });
+  registerShortcut({ id: "panel.community", label: "Community", group: "Panels", keys: "Alt+KeyU", typingIn: ".cm", run: () => { if (!covered()) sidebar.toggle("community"); } });
 
   async function share(kind, ref = "") {
     const s = SHARES[kind];
@@ -141,5 +137,9 @@ export function addCommunity(opts) {
     /** A draft the AI Coach prepared, after the user accepted it. */
     async openDraft(id) { try { if (!(await ctx.need())) return; const row = (await api.drafts()).items.find((d) => d.id === id); if (!row) return say("That draft was published or deleted.", "warn"); await draft.open(row); ctx.go("compose"); } catch (x) { say(x.message, "warn"); } },
     get panel() { return panel; }, get workspace() { return workspace; }, roomLayer: layer,
+    /** The settings changed something here. */
+    async refresh() { if (store.me) await store.load(); },
+    /** Make a profile, after a question. Resolves true when there is one. */
+    join: () => ctx.need(),
   };
 }

@@ -69,6 +69,8 @@ export function createPrefs(storage, { isTool = () => true, groupOf = () => null
   const save = () => { try { storage?.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* full or blocked */ } };
   return {
     get: () => p,
+    /** Values from another device, checked like everything else that is loaded. */
+    clean(patch) { const c = sanitizePrefs({ ...p, ...patch }, isTool); return Object.fromEntries(Object.keys(patch).map((k) => [k, c[k]])); },
     set(patch) { p = { ...p, ...patch }; save(); for (const fn of listeners) fn(p); },
     rememberTool(id) {
       const g = groupOf(id);

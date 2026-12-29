@@ -16,7 +16,7 @@ export function joinDialog(ctx) {
       <div class="cm-form"><label class="f">User name<input name="username" maxlength="20" autocomplete="off" value="${esc(me?.username ?? "")}" ${me?.username && !me.can_rename ? "readonly" : ""}></label>
       <p class="cm-help">3 to 20 letters, numbers or underscores. It doesn't have to be your real name.${me?.username ? " This is the name you use in competitions too." : ""}</p>
       <label class="cm-tick"><input type="checkbox" name="beginner"><span>I am new to trading<small>You see more explanations and questions for beginners.</small></span></label>
-      <h3 style="margin:4px 0 0;font-size:13.5px">How we treat each other</h3>${guidelinesHtml(c)}
+      <h3 style="margin:4px 0 0;font-size:calc(13.5px*var(--fs,1))">How we treat each other</h3>${guidelinesHtml(c)}
       <label class="cm-tick"><input type="checkbox" name="agree"><span>I have read this and agree</span></label></div>`, {
       okLabel: "Join", wide: true, onClose: () => resolve(ok),
       onOk: async (r) => {

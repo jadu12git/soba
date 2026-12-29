@@ -1,6 +1,7 @@
 // Pieces of HTML used by the sidebar panel and the workspace: cards, standings, score parts, the
 // match view, Learning Assist. They only format what the server sent; every name goes through esc().
 
+import { realTime } from "../format.js";
 import { avatarHtml } from "./styles.js";
 import { CONSEQUENCE, ruleHtml } from "../challenges/views.js";
 import {
@@ -53,7 +54,7 @@ export const compRow = (c, now) => `<button type="button" class="jr-row" data-co
 export function resultRow(r) {
   const open = r.status !== "active";
   return `<button type="button" class="jr-row" ${open ? `data-result="${esc(r.participant_id)}"` : `data-comp="${esc(r.competition_id)}"`}><span class="sym">${esc(r.name)}</span>${partHtml(r)}
-    <span class="meta">${esc(new Date(r.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}, ${esc(r.format_name)}${r.place ? `, ${ordinal(r.place)} of ${r.of}` : ""}</span><span class="meta">${r.score !== null ? `Score ${score(r.score)}` : ""}</span></button>`;
+    <span class="meta">${esc(realTime(r.at, "day"))}, ${esc(r.format_name)}${r.place ? `, ${ordinal(r.place)} of ${r.of}` : ""}</span><span class="meta">${r.score !== null ? `Score ${score(r.score)}` : ""}</span></button>`;
 }
 
 /** The score parts with their weights. `rows` are the server's components. */
@@ -73,7 +74,7 @@ export function standingsHtml(t, mine, { compact = false, rows = t.rows } = {}) 
     <tbody>${rows.map((r) => { const me = r.me || r.handle === mine; return `<tr class="${me ? "me" : ""}"${me ? ' aria-current="true"' : ""}><td class="rank">${r.place ?? "–"}</td>${showMoves ? `<td>${moveHtml(r.move)}</td>` : ""}<td>${traderHtml({ ...r, me })}</td><td class="num"><b>${r.outcome === "eliminated" ? "–" : score(r.score, 2)}</b></td><td class="num">${pct(r.return_pct)}</td>
       ${compact ? "" : `<td class="num">${pct(r.drawdown_pct, { sign: false })}</td>${ids.map((i) => { const c = r.components.find((x) => x.id === i); return `<td class="num opt">${score(c?.score, 0)}</td>`; }).join("")}<td class="wrap">${partHtml(r)}${r.note ? `<br><span class="jr-small jr-muted">${esc(r.note)}</span>` : ""}</td><td>${me ? "" : `<button type="button" class="ch-link" data-cmp="${esc(r.handle)}">Compare<span class="sr"> with ${esc(r.name)}</span></button>`}</td>`}</tr>`; }).join("")}</tbody></table></div>`;
 }
-export const updatedHtml = (t) => `<span class="jr-small jr-muted">Updated ${esc(new Date(t.at).toLocaleTimeString())}</span>`;
+export const updatedHtml = (t) => `<span class="jr-small jr-muted">Updated ${esc(realTime(t.at, "clock"))}</span>`;
 
 export function limitsHtml(live) {
   return live.floors.map((f) => { const st = LIMIT_STATE[f.state] ?? LIMIT_STATE.unavailable; return `<div class="ch-limit"><div class="top"><b>${f.type.startsWith("daily") ? "Daily loss limit" : "Loss limit"}</b><span class="ch-st ${st.tone}"><span aria-hidden="true">${st.icon}</span>${st.label}</span></div>

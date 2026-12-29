@@ -5,6 +5,7 @@
 // note stays at the same spot on screen whatever you scroll to: useful for a reminder like
 // "Only trade with the trend today".
 
+import { C } from "../theme.js";
 import { registerTool, stroke, line, labelBox, withAlpha, arrowHead } from "./registry.js";
 import { distToSegment } from "./geometry.js";
 
@@ -20,7 +21,7 @@ const base = { group: "text", section: "Notes and labels", editable: true, bound
 function textBox(ctx, d, x, y, opts = {}) {
   const size = d.style.fontSize ?? 13;
   return labelBox(ctx, lines(d, opts.fallback), x, y, {
-    color: opts.color ?? "#e6e8eb", bg: opts.bg ?? "rgba(23,26,33,.94)", border: opts.border ?? d.style.color,
+    color: opts.color ?? C.tx0, bg: opts.bg ?? withAlpha(C.bg2, 0.94), border: opts.border ?? d.style.color,
     size, weight: d.style.bold ? 700 : 500, pad: 6, align: opts.align ?? "left", clampWidth: opts.clampWidth ?? 0,
   });
 }
@@ -96,7 +97,7 @@ registerTool({
     // The tail.
     ctx.beginPath(); ctx.moveTo(p.x - 5, top + h); ctx.lineTo(p.x, p.y); ctx.lineTo(p.x + 5, top + h);
     ctx.fillStyle = d.style.color; ctx.fill();
-    ctx.fillStyle = "#e6e8eb"; ctx.textBaseline = "top";
+    ctx.fillStyle = C.tx0; ctx.textBaseline = "top";
     ls.forEach((s, i) => ctx.fillText(s, left + pad, top + pad + i * lh));
     ctx.restore();
     api.boxes.set(d.id, { x: left, y: top, w, h });
@@ -167,7 +168,7 @@ registerTool({
     ctx.restore();
     let box = { x: p.x - 2, y: top, w: 22, h: p.y - top };
     if (d.settings.text) {
-      const t = textBox(ctx, d, p.x + 22, top - 2, { border: null, bg: "rgba(23,26,33,.85)", color: d.style.color });
+      const t = textBox(ctx, d, p.x + 22, top - 2, { border: null, bg: withAlpha(C.bg2, 0.85), color: d.style.color });
       box = { x: box.x, y: Math.min(box.y, t.y), w: t.x + t.w - box.x, h: Math.max(box.h, t.h) };
     }
     api.boxes.set(d.id, box);

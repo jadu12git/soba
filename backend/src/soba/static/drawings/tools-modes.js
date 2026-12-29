@@ -3,6 +3,7 @@
 //   kind "cursor"     how the pointer behaves (crosshair, dot, arrow, eraser)
 //   kind "transient"  a temporary measurement or zoom box that disappears again
 
+import { num } from "../format.js";
 import { registerTool, labelBox, withAlpha } from "./registry.js";
 import { measure, formatDuration, signed } from "./geometry.js";
 
@@ -41,7 +42,7 @@ export function rulerText(a, b, api) {
     `${signed(m.change, api.precision)} (${signed(m.percent, 2)}%), ${signed(m.ticks, 0)} ticks`,
     `${m.bars ?? "?"} bars, ${formatDuration(m.seconds)} simulated`,
   ];
-  if (m.volume !== null) lines.push(`Volume ${Math.round(m.volume).toLocaleString("en-US")} (simulated)`);
+  if (m.volume !== null) lines.push(`Volume ${num(Math.round(m.volume))} (simulated)`);
   return lines;
 }
 

@@ -14,7 +14,7 @@ import { renderReviewForm } from "./review-form.js";
 import { mountHistoryChart } from "./history-chart.js";
 import { openDialog, showImage } from "./ui.js";
 
-const EXIT = { manual: "You closed it", stop_loss: "Stop loss", take_profit: "Take profit", liquidation: "Liquidation (margin)", reversal: "Reversed", market_reset: "Market reset",
+const EXIT = { manual: "You closed it", stop_loss: "Stop loss", take_profit: "Take profit", liquidation: "Liquidation (margin)", reversal: "Reversed", market_reset: "Market reset", market_ended: "Practice market ended",
   challenge_breach: "Closed by a loss limit", challenge_rule: "Closed by a rule", challenge_end: "Challenge or competition ended" };
 const MARK = { met: "✓", not_met: "✗", unavailable: "–" };
 const kv = (rows) => `<dl class="jr-kv">${rows.filter(Boolean).map(([k, v, title]) => `<dt${title ? ` title="${esc(title)}"` : ""}>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
@@ -124,7 +124,7 @@ export function renderTradeDetail(el, ctx) {
     };
     el.querySelector(".revs").onclick = async () => {
       const revs = await api.revisions(e.id);
-      openDialog("Earlier versions of this review", revs.length ? revs.map((r) => `<div class="jr-card" style="margin-bottom:6px"><div class="jr-small jr-muted">${fmtPractice(r.created_at)} · ${esc(r.status ?? "")}</div><pre style="white-space:pre-wrap;margin:4px 0 0;font:inherit;font-size:12px">${esc(Object.entries(r.review ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"))}</pre></div>`).join("") : '<p class="jr-muted">No earlier versions.</p>', { cancelLabel: "Close", wide: true });
+      openDialog("Earlier versions of this review", revs.length ? revs.map((r) => `<div class="jr-card" style="margin-bottom:6px"><div class="jr-small jr-muted">${fmtPractice(r.created_at)} · ${esc(r.status ?? "")}</div><pre style="white-space:pre-wrap;margin:4px 0 0;font:inherit;font-size:calc(12px*var(--fs,1))">${esc(Object.entries(r.review ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"))}</pre></div>`).join("") : '<p class="jr-muted">No earlier versions.</p>', { cancelLabel: "Close", wide: true });
     };
     el.querySelector(".upl").onchange = async (ev) => {
       const file = ev.target.files?.[0];

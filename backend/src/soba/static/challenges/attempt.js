@@ -75,7 +75,7 @@ export function createAttemptPage(ctx, view, at) {
     if (drills) parts.push('<h3 style="margin-top:10px">Position size calculations</h3><div class="drill" aria-live="polite"></div>');
     if (refl) parts.push(`<h3 style="margin-top:10px">Final reflection</h3>${live?.status === "review" ? `${refl.config.prompts.map((q, i) => `<label class="ch-f" style="margin:6px 0"><span class="lab">${esc(q)}</span><textarea class="rf" rows="2" maxlength="2000">${esc(p.reflection[i] ?? "")}</textarea></label>`).join("")}<p class="jr-small jr-muted">At least ${refl.config.min_chars} characters each. Only whether it's complete counts; the words aren't graded.</p><button type="button" class="jr-btn save-rf">Save reflection</button>` : '<p class="jr-muted">It opens when the trading objectives are met.</p>'}`);
     box.hidden = !parts.length;
-    box.innerHTML = `${parts.join("")}<p class="err jr-small" role="alert" style="color:#ff9a94"></p>`;
+    box.innerHTML = `${parts.join("")}<p class="err jr-small" role="alert" style="color:var(--bad-text)"></p>`;
     const guard = (fn) => async (e) => { e.target.disabled = true; try { ctx.accounts.put(await fn()); ctx.show("attempt", v.id); } catch (x) { box.querySelector(".err").textContent = x.message; e.target.disabled = false; } };
     box.querySelector(".save-sr")?.addEventListener("click", guard(() => api.sessionReview(v.id, +box.querySelector(".sn").value, box.querySelector(".sr-text").value)));
     box.querySelector(".save-rf")?.addEventListener("click", guard(() => api.reflection(v.id, [...box.querySelectorAll(".rf")].map((t) => t.value))));

@@ -3,6 +3,7 @@
 // Everything the language model wrote is escaped before it becomes HTML (renderMarkdown escapes
 // first), so an answer can never bring its own markup, links or scripts into the page.
 
+import { chartTime, realTime } from "../format.js";
 import { esc, renderMarkdown } from "../journal/model.js";
 
 export { esc };
@@ -185,7 +186,7 @@ export const CARD_TITLE = {
 export const CARD_STATUS = { open: "Waiting for you", accepted: "Accepted", dismissed: "Dismissed", answered: "Answered", info: "" };
 export const PLAN_STATE = { too_early: ["◔", "Too early to say"], running: ["◑", "In progress"], reached: ["✓", "Target reached"], missed: ["○", "Target not reached yet"] };
 
-export const fmtDate = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+export const fmtDate = (ms) => realTime(ms, "day");
 /** A moment of the simulation, in UTC like everywhere in SOBA. */
-export const fmtSimTime = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—");
+export const fmtSimTime = (ms) => (ms ? chartTime(ms) : "—");
 export const duration = (ms) => (ms === null || ms === undefined ? "—" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);

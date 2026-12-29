@@ -7,6 +7,7 @@
 // Handles: the entry (moves entry and start), the stop and target lines (price only) and the
 // right edge (end time only). Every number is recomputed from these on each repaint.
 
+import { C } from "../theme.js";
 import { registerTool, labelBox, withAlpha } from "./registry.js";
 import { planPosition, fmtMoney, fmtQty } from "./risk.js";
 import { signed } from "./geometry.js";
@@ -42,7 +43,7 @@ function position(side) {
   registerTool({
     id: `${side}Position`, name: long ? "Long position" : "Short position", group: "positions",
     icon: long ? ICON.long : ICON.short, anchors: 1,
-    shortcut: { code: long ? "KeyL" : "KeyS", alt: true },
+    shortcut: { code: long ? "KeyL" : "KeyS", alt: true, shift: true },
     caps: { noStyle: true },
     style: { width: 1 },
     settings: { balance: 10000, sizing: "risk%", riskPercent: 1, riskAmount: 100, qty: 1, riskLimit: 2, compact: false },
@@ -81,7 +82,7 @@ function position(side) {
       ctx.setLineDash([]); ctx.lineWidth = 1;
       ctx.strokeStyle = GREEN; ctx.beginPath(); ctx.moveTo(x1, yT); ctx.lineTo(x2, yT); ctx.stroke();
       ctx.strokeStyle = RED; ctx.beginPath(); ctx.moveTo(x1, yS); ctx.lineTo(x2, yS); ctx.stroke();
-      ctx.strokeStyle = "#e6e8eb"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x1, yE); ctx.lineTo(x2, yE); ctx.stroke();
+      ctx.strokeStyle = C.tx0; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x1, yE); ctx.lineTo(x2, yE); ctx.stroke();
 
       const plan = planFor(d, api), cur = api.trading.currency, P = api.fmtPrice, s = d.settings;
       const mid = (x1 + x2) / 2;

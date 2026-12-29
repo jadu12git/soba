@@ -2,6 +2,7 @@
 // stay, quiet reminders, and today's allowance. For administrators also the totals of the
 // installation (never who asked what).
 
+import { num } from "../format.js";
 import { esc, duration, plural, usageText } from "./model.js";
 import { CATEGORIES, toggleHtml } from "./dialogs.js";
 
@@ -48,7 +49,7 @@ export function settingsPage({ ctx, main, reload }) {
 }
 
 function adminHtml(a) {
-  const n = (x) => Number(x ?? 0).toLocaleString("en-US");
+  const n = (x) => num(Number(x ?? 0));
   return `<div class="jr-card"><h3>This installation, last ${a.days} days (administrators only)</h3><p class="co-hint">Totals. No names, no questions and no answers.</p>
     ${a.rows.length ? `<div class="ch-scroll" tabindex="0" role="region" aria-label="Usage table"><table class="jr-table"><thead><tr>${["Model", "Mode", "Answers", "Failed", "Tokens in", "Tokens out", "First words", "Complete", "Cost"].map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${a.rows.map((r) => `<tr style="cursor:default"><td>${esc(r.model)}</td><td>${esc(r.mode)}</td><td>${n(r.answers)}</td><td>${n(r.failed)}</td><td>${n(r.input_tokens)}</td><td>${n(r.output_tokens)}</td><td>${duration(r.first_text_ms)}</td><td>${duration(r.total_ms)}</td><td>${r.cost === null ? "no price set" : `$${esc(r.cost)}`}</td></tr>`).join("")}</tbody></table></div>` : "<p>No answers yet.</p>"}
     ${a.errors.length ? `<p>Failures: ${a.errors.map((e) => `${esc(e.error)} (${e.count})`).join(", ")}.</p>` : ""}${a.feedback.length ? `<p>Feedback: ${a.feedback.map((e) => `${esc(e.kind)} (${e.count})`).join(", ")}.</p>` : ""}</div>`;

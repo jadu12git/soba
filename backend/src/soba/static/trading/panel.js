@@ -52,6 +52,7 @@ export function createPanel(host, ctx) {
       <input type="search" class="q" placeholder="Search" aria-label="Search this tab">
       <button type="button" class="tool csv" hidden>Export CSV</button>
       <button type="button" class="tool closeall" hidden>Close all…</button>
+      <button type="button" class="tool" data-settings="accounts">Accounts</button>
       <button type="button" class="tool collapse" aria-expanded="true" aria-label="Collapse trading panel">▾</button>
     </div>
     <div class="body" role="tabpanel"></div>`;
@@ -227,7 +228,7 @@ export function createPanel(host, ctx) {
 
   return {
     el,
-    render: draw,
+    render: draw, setHeight,
     /** Show a tab ("positions", "orders", ...) and expand the panel if it was collapsed. */
     showTab: select,
     reloadHistory() { remote = {}; if (REMOTE[tab]) load(tab); },

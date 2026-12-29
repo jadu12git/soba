@@ -5,6 +5,7 @@
 // Nothing here decides a rule. Every threshold, remaining amount, state and result shown on
 // screen was calculated by the server; this file only words and arranges them.
 
+import { chartTime, num, realTime } from "../format.js";
 import { esc, fmtMoney, fmtSignedMoney } from "../journal/model.js";
 
 export { esc, fmtMoney, fmtSignedMoney };
@@ -45,11 +46,11 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 export function usd(v) {
   if (v === null || v === undefined || v === "") return "—";
   const s = fmtMoney(v);
-  return s.endsWith(".00") ? s.slice(0, -3) : s;
+  return /[.,]00$/.test(s) ? s.slice(0, -3) : s;
 }
-export const simDate = (ms) => (ms === null || ms === undefined ? "—" : new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC (sim)");
-export const simClock = (ms) => (ms === null || ms === undefined ? "—" : new Date(ms).toISOString().slice(11, 16));
-export const realDate = (ms) => (ms === null || ms === undefined ? "—" : new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+export const simDate = (ms) => (ms === null || ms === undefined ? "—" : chartTime(ms) + " (sim)");
+export const simClock = (ms) => (ms === null || ms === undefined ? "—" : chartTime(ms, "clock"));
+export const realDate = (ms) => (ms === null || ms === undefined ? "—" : realTime(ms));
 
 export function duration(ms) {
   if (ms === null || ms === undefined || ms < 0) return "—";

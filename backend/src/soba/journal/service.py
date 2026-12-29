@@ -293,6 +293,28 @@ class Journal:
         saved = _j(r["data"]) if r else {}
         return {**catalog.DEFAULT_PREFS, **(saved or {})}
 
+    def discipline(self, rule: str, account: Any, symbol: str, plan: dict[str, Any]) -> str | None:
+        """What is missing for the personal rules "a plan before each trade" and "review the last
+        trade first", or None. The broker asks this before a new position is opened."""
+        if rule == "plan":
+            r = self.store.row(
+                "SELECT symbol FROM journal_plans WHERE id=? AND user_id=? AND account_id=?",
+                (str(plan.get("journal_plan_id") or ""), account.user_id, account.id),
+            )
+            if r is None or r["symbol"] != symbol:
+                return f"Write a trade plan for {symbol} first (your rule: no trade without a plan)"
+            return None
+        r = self.store.row(
+            "SELECT e.symbol, e.status FROM trades t LEFT JOIN journal_entries e ON "
+            "e.position_id = t.position_id JOIN positions p ON p.id = t.position_id WHERE "
+            "t.account_id=? AND t.period_id=? AND p.status='closed' ORDER BY t.closed_sim DESC, "
+            "t.rowid DESC LIMIT 1",
+            (account.id, account.period_id),
+        )
+        if r is None or r["status"] == "reviewed":
+            return None
+        return "Review your last trade in the journal first (your rule: review before the next one)"
+
     def update_prefs(self, user: str, changes: dict[str, Any]) -> dict[str, Any]:
         cur = self.prefs(user)
         for k, v in changes.items():
