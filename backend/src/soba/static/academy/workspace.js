@@ -23,7 +23,7 @@ export function createAcademyWorkspace(opts) {
     root.innerHTML = `<header class="ac-ws-head"><h1>${CAP_ICON} Trading Academy</h1><span class="ac-pill sim">Educational simulation</span><span class="grow"></span>
         <span class="jr-small jr-muted">The market keeps running while you learn.</span><button type="button" class="jr-ibtn close" aria-label="Close the Academy">Close ✕</button></header>
       <div class="ac-ws-main"><nav class="ac-nav" aria-label="Academy sections">${SECTIONS.map((s) => `<button type="button" data-s="${s.id}">${esc(s.label)}</button>`).join("")}</nav>
-      <main class="ac-page" tabindex="-1"></main></div>`;
+      <main class="ac-page" tabindex="0"></main></div>`;
     document.body.appendChild(root);
     root.querySelector(".close").onclick = close;
     root.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => show(b.dataset.s)));
@@ -215,7 +215,7 @@ export function createAcademyWorkspace(opts) {
         dl.innerHTML = items.map((x) => `<dt id="acg-item-${esc(x.id)}">${esc(x.term)} <button type="button" class="ac-link bm" data-id="${esc(x.id)}" aria-label="Save ${esc(x.term)}">☆</button></dt><dd>${md(x.short)}${x.detail ? md(x.detail) : ""}${x.formula ? `<p><code>${esc(x.formula)}</code></p>` : ""}${x.example ? `<p class="jr-small"><b>Example:</b> ${esc(x.example)}</p>` : ""}${x.limitations ? `<p class="jr-small jr-muted">Limits: ${esc(x.limitations)}</p>` : ""}
           ${(x.related ?? []).length ? `<p class="jr-small">Related: ${x.related.map((r) => `<button type="button" class="ac-link rel" data-g="${esc(r.id)}">${esc(r.term)}</button>`).join(", ")}</p>` : ""}${(x.lessons ?? []).filter((l) => l.published).length ? `<p class="jr-small">Lessons: ${x.lessons.filter((l) => l.published).map((l) => `<button type="button" class="ac-link" data-l="${esc(l.id)}">${esc(l.title)}</button>`).join(", ")}</p>` : ""}</dd>`).join("");
         let letter = "";
-        for (const x of items) { const k = x.term[0].toUpperCase(); if (k !== letter) { letter = k; dl.querySelector(`#acg-item-${CSS.escape(x.id)}`).insertAdjacentHTML("beforebegin", `<span id="acg-${k}"></span>`); } }
+        for (const x of items) { const k = x.term[0].toUpperCase(); if (k !== letter) { letter = k; dl.querySelector(`#acg-item-${CSS.escape(x.id)}`).insertAdjacentHTML("afterbegin", `<span id="acg-${k}"></span>`); } }
         dl.querySelectorAll(".rel").forEach((b) => (b.onclick = () => dl.querySelector(`#acg-item-${CSS.escape(b.dataset.g)}`)?.scrollIntoView({ block: "start" })));
         dl.querySelectorAll(".bm").forEach((b) => (b.onclick = async () => { await api.bookmark("glossary", b.dataset.id, true); b.textContent = "★"; }));
         wireLessons(dl);

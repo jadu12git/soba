@@ -128,7 +128,7 @@ registerTool({
 
 registerTool({
   id: "crossLine", name: "Cross line", group: "lines", icon: ICON.crossLine, anchors: 1,
-  shortcut: { code: "KeyC", alt: true },
+  shortcut: { code: "KeyC", alt: true, shift: true },
   caps: {},
   draw(ctx, d, g) {
     const p = g.pts[0];
@@ -146,7 +146,7 @@ registerTool({
 // After placing, dragging anchor 3 changes only the width; dragging 1 or 2 tilts both lines.
 registerTool({
   id: "parallelChannel", name: "Parallel channel", group: "lines", icon: ICON.channel, anchors: 3,
-  shortcut: { code: "KeyP", alt: true },
+  shortcut: { code: "KeyP", alt: true, shift: true },
   caps: { fill: true, extend: true },
   style: { fill: true, fillOpacity: 0.12 },
   settings: { extendLeft: false, extendRight: false, showMiddle: true },

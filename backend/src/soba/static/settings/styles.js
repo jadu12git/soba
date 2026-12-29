@@ -61,6 +61,12 @@ const CSS = `
 .st .body { flex:1; min-height:0; overflow:auto; padding:calc(4px*var(--d,1)) calc(14px*var(--d,1)) calc(16px*var(--d,1)); } .st .body h3 { margin:calc(14px*var(--d,1)) 0 calc(2px*var(--d,1)); font-size:calc(12px*var(--fs,1)); color:var(--tx3); font-weight:600; }
 .st footer { display:block; padding:calc(10px*var(--d,1)) calc(12px*var(--d,1)); border-top:1px solid var(--bg4); background:transparent; } .st footer .jr-btn { width:100%; }
 .st-mini { border:1px solid var(--bg5); border-radius:10px; padding:calc(10px*var(--d,1)); background:var(--bg3); display:flex; flex-direction:column; gap:calc(8px*var(--d,1)); }
+#practice-bar { display:flex; align-items:center; flex-wrap:wrap; gap:calc(6px*var(--d,1)) 12px; padding:calc(5px*var(--d,1)) 14px; background:var(--bg2); border-bottom:1px solid var(--bg5); font-size:calc(13px*var(--fs,1)); }
+#practice-bar[hidden] { display:none; }
+#practice-bar .spd, #practice-bar .steps { display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--tx2); }
+#practice-bar .grow { flex:1; }
+#practice-bar select { background:var(--bg0); color:var(--tx0); border:1px solid var(--bg6); border-radius:6px; padding:3px 6px; font:inherit; }
+.st-ws main:focus { outline:none; }
 .st-prev { height:150px; border:1px solid var(--bg5); border-radius:10px; overflow:hidden; } .st-prev svg { display:block; width:100%; height:100%; }
 .st-pal-back { position:fixed; inset:0; z-index:97; background:rgba(0,0,0,.45); display:flex; justify-content:center; align-items:flex-start; padding-top:12vh; }
 .st-pal { width:min(620px, calc(100vw - 20px)); max-height:64vh; display:flex; flex-direction:column; background:var(--bg2); color:var(--tx0); border:1px solid var(--bg6); border-radius:14px; box-shadow:0 22px 60px rgba(0,0,0,.5); overflow:hidden; font-size:calc(13.5px*var(--fs,1)); }

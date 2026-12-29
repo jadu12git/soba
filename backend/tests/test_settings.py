@@ -270,6 +270,9 @@ def test_workspaces(kit: Kit, ana: Person) -> None:
     bob = kit.person("Bob", joined=False)
     bob.patch(f"{S}/documents/{d['id']}", {"name": "Mine"}, 404)
     bob.delete(f"{S}/documents/{d['id']}", 404)
+    # nothing open on the side is an arrangement too
+    shut = ana.patch(f"{S}/documents/{twin['id']}", {"data": {**WORKSPACE, "panel": ""}})
+    assert shut["data"]["panel"] == ""
     ana.delete(f"{S}/documents/{d['id']}")
     assert len(ana.get(f"{S}/documents")["documents"]) == 1
 
@@ -277,11 +280,22 @@ def test_workspaces(kit: Kit, ana: Person) -> None:
 @pytest.mark.parametrize("data", [
     {"values": {"coach.enabled": True}}, {"timeframe": "7m"}, {"script": "alert(1)"},
     {"indicators": {"__proto__": {"x": 1}}}, {"symbol": "<img src=x>"}, {"values": []},
-    {"indicators": {"a": "x" * 80_000}},
+    {"symbol": ""}, {"indicators": {"a": "x" * 80_000}},
 ])  # fmt: skip
 def test_damaged_workspaces_are_refused(ana: Person, data: dict[str, Any]) -> None:
     r = ana.post(f"{S}/documents", {"kind": "workspace", "name": "X", "data": data}, 422)
     assert r["code"] == "invalid_document"
+
+
+def test_account_changes_are_in_the_history(ana: Person) -> None:
+    market = ana.get("/v1/markets")["markets"][0]["id"]
+    aid = ana.post("/v1/accounts", {"market": market, "name": "Main"}, 201)["account"]["id"]
+    ana.put(f"/v1/accounts/{aid}/risk-settings",
+             {"max_positions": 2, "modes": {"positions": "enforce"}})  # fmt: skip
+    ana.post(f"/v1/accounts/{aid}/reset", {"confirm": True}, 200)
+    ana.put(f"/v1/accounts/{aid}/archived", {"archived": True})
+    kinds = [i["kind"] for i in ana.get(f"{S}/history")["items"]]
+    assert kinds[:3] == ["account.archived", "account.reset", "risk.changed"]
 
 
 # --------------------------------------------------------------------------------- import, export

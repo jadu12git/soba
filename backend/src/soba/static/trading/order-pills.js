@@ -146,7 +146,7 @@ export const PILL_CSS = `
 .trd-pill .money{font-weight:700}
 .trd-pill .money.profit{color:var(--good-fg)}.trd-pill .money.loss{color:var(--bad-text)}.trd-pill .money.flat{color:var(--tx0)}
 .trd-pill .extra{color:var(--tx2);font-size:calc(11px*var(--fs,1))}
-.trd-pill .badge{height:22px;display:flex;align-items:center;padding:0 calc(10px*var(--d,1));border-radius:11px;font-weight:700;color:var(--ink);background:var(--up-deep)}
+.trd-pill .badge{height:22px;display:flex;align-items:center;padding:0 calc(10px*var(--d,1));border-radius:11px;font-weight:700;color:#fff;background:var(--up-deep)}
 .trd-pill .badge.sell{background:var(--down-deep)}
 .trd-pill button.badge{border:0;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 0 0 2px color-mix(in srgb, var(--ink) 0%, transparent)}
 .trd-pill button.badge:hover{filter:brightness(1.15);box-shadow:0 0 0 2px color-mix(in srgb, var(--ink) 35%, transparent)}

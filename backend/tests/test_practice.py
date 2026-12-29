@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Iterator
 from decimal import Decimal
@@ -178,6 +179,30 @@ def test_a_restart_continues_the_same_market_paused() -> None:
     again.run(m["id"], 2000)
     after = candles(again, m["id"])
     assert after[: len(before)] == before and len(after) > len(before)
+
+
+def test_after_a_restart_only_the_markets_of_people_who_are_back_are_built() -> None:
+    w = World()
+    mine, other = w.new(), w.new(user="usr_b")
+    again = World(w.store, ms=w.wall.ms + 1000)
+
+    async def go() -> None:
+        task = asyncio.create_task(again.svc.run_forever())
+        await asyncio.sleep(0.05)
+        assert again.svc.recovering == {mine["id"], other["id"]}
+        again.svc.list("usr_a")
+        for _ in range(600):
+            if mine["id"] in again.svc.live:
+                break
+            await asyncio.sleep(0.05)
+        task.cancel()
+        await again.svc.shutdown()
+
+    asyncio.run(go())
+    assert (
+        again.svc.recovering == {other["id"]}
+        and not again.svc.list("usr_a")["markets"][0]["loading"]
+    )
 
 
 def test_a_market_whose_secret_is_gone_settles_its_account() -> None:

@@ -402,7 +402,7 @@ export function createAnalyticsWorkspace(ctx) {
         const n = d ? +d.net : 0;
         return d ? `<button type="button" data-day="${c.day}" class="${n > 0 ? "profit" : n < 0 ? "loss" : ""}" aria-label="${c.day}: ${d.trades} trades, net ${esc(fmtMoney(d.net))}, ${d.reviewed} reviewed">
           <span class="d">${+c.day.slice(8)}</span><span class="s">${signedHtml(d.net)}</span><span class="s">${d.trades} trade${d.trades > 1 ? "s" : ""}${d.reviewed ? ` · ${d.reviewed}✓` : ""}</span>${d.adherence_of ? `<span class="s">rules ${d.adherence}/${d.adherence_of}</span>` : ""}</button>`
-          : `<div class="blank" style="border:1px solid var(--bg3);border-radius:8px;padding:5px 6px;color:var(--tx4);font-size:calc(12px*var(--fs,1))">${+c.day.slice(8)}</div>`;
+          : `<div class="blank" style="border:1px solid var(--bg3);border-radius:8px;padding:5px 6px;color:var(--tx3);font-size:calc(12px*var(--fs,1))">${+c.day.slice(8)}</div>`;
       }).join("")}</div>
       <div class="an-row jr-small" style="margin-top:6px">${cal.weeks.map((w) => `<span class="jr-pill">${esc(w.week)}: ${w.trades} · ${esc(fmtMoney(w.net))}</span>`).join("")}</div>
       <p class="jr-small jr-muted">${esc(cal.note ?? "")}</p>`;

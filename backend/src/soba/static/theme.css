@@ -54,3 +54,5 @@
 :root[data-targets="large"] input:is([type=checkbox], [type=radio]) { min-width:22px; min-height:22px; }
 .no-ohlc .drw-ohlc, .no-ind-legend .ind-legend { display:none !important; }
 [data-tone] { color:var(--tx0); }
+/* The page area gets the focus when a page opens, so that reading starts there; it is no control. */
+main[tabindex]:focus { outline:none !important; }

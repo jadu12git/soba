@@ -77,7 +77,9 @@ class PracticeMarkets:
         self.instruments = {s.symbol: s for s in instruments}
         self.live: dict[str, Live] = {}
         self.kept: list[str] = []
-        self.recovering: set[str] = set()
+        self.recovering: set[str] = set()  # saved, not running yet since the server started
+        self._asked: list[str] = []  # whose owner is back
+        self._wake = asyncio.Event()
         self.tick_listeners: list[Callable[[str, str, list[Tick]], None]] = []
         self._autorun = False
         self._attach_archived()
@@ -133,7 +135,17 @@ class PracticeMarkets:
             "SELECT * FROM practice_markets WHERE user_id=? ORDER BY created_at DESC, id LIMIT 50",
             (user,),
         )
+        for r in rows:
+            if r["id"] in self.recovering:
+                self._ask(r["id"])
         return {"markets": [self.view(r) for r in rows]}
+
+    def _ask(self, mid: str) -> None:
+        """Bring a saved market back. Only when its owner is here: building one again takes a
+        second or two of computing, and a restart should not do that for everybody at once."""
+        if mid not in self._asked:
+            self._asked.append(mid)
+            self._wake.set()
 
     # --------------------------------------------------------------------------------- starting
     def check(self, user: str, cfg: dict[str, Any]) -> None:
@@ -158,7 +170,7 @@ class PracticeMarkets:
                 "too_many_markets",
                 f"You can have {MAX_LIVE} practice markets at a time. End one first",
             )
-        if len(self.live) + len(self.recovering) >= MAX_LIVE_ALL:
+        if len(self.live) >= MAX_LIVE_ALL:
             raise BrokerError(
                 503, "busy", "All practice markets of this server are in use. Try again later"
             )
@@ -258,13 +270,17 @@ class PracticeMarkets:
         self._autorun = True
         for live in list(self.live.values()):
             self._spawn(live)
-        for mid in list(self.recovering):
-            try:
-                self._recovered(mid, await asyncio.to_thread(self._rebuild, mid))
-            except Exception:
-                log.exception("practice market %s could not be restored", mid)
         while True:
-            await asyncio.sleep(3600)
+            await self._wake.wait()
+            self._wake.clear()
+            while self._asked:
+                mid = self._asked[0]
+                try:
+                    if mid in self.recovering:
+                        self._recovered(mid, await asyncio.to_thread(self._rebuild, mid))
+                except Exception:
+                    log.exception("practice market %s could not be restored", mid)
+                self._asked.remove(mid)
 
     def _spawn(self, live: Live) -> None:
         if live.task is None or live.task.done():

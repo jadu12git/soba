@@ -114,6 +114,8 @@ export function discipline(a) {
     modes: { risk_per_trade: "enforce", open_risk: "enforce", daily_loss: "enforce", drawdown: "enforce", positions: "enforce", trades_per_day: "enforce", stop_loss: "enforce", cooldown: "enforce", plan: "warn" },
   };
 }
+/** "3" for the daily loss -> "3 USD"; rules without a number say nothing more. */
+export const limitText = (r) => { const [, kind, unit] = FIELDS[r.id]?.[0] ?? []; return kind === "on" || !kind ? "" : `${r.limit}${unit.startsWith("%") || unit.startsWith("x ") ? "" : " "}${unit}`; };
 const MODES = [["off", "Off"], ["warn", "Warn me"], ["enforce", "Refuse the order"]];
 
 /** The form -> what is sent. Throws in words. A rule that is on needs its number. */
@@ -172,7 +174,7 @@ export async function riskPanel(el, env, arg) {
       try {
         const p = await req("POST", `/v1/accounts/${a.id}/risk/preview`, body), before = new Map(status.rules.map((r) => [r.id, r]));
         const on = p.rules.filter((r) => r.mode !== "off" || before.get(r.id).mode !== "off");
-        openDialog("What changes", `<p>For <b>${esc(a.name)}</b>, from the next order on.</p>${on.length ? `<table class="st-tab"><thead><tr><th scope="col">Rule</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Now</th></tr></thead><tbody>${on.map((r) => { const b = before.get(r.id), t = (x) => (x.mode === "off" ? "Off" : `${MODES.find(([k]) => k === x.mode)[1]}${x.limit ? `, ${esc(x.limit)}` : ""}`); return `<tr><th scope="row">${esc(r.title)}</th><td>${t(b)}</td><td>${t(r)}</td><td>${esc(r.current ?? "")}${r.exceeded && r.mode !== "off" ? `<br><b>${r.mode === "enforce" ? "New positions are refused now" : "You would be warned now"}</b>` : ""}</td></tr>`; }).join("")}</tbody></table>` : "<p>All rules are off.</p>"}
+        openDialog("What changes", `<p>For <b>${esc(a.name)}</b>, from the next order on.</p>${on.length ? `<table class="st-tab"><thead><tr><th scope="col">Rule</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Now</th></tr></thead><tbody>${on.map((r) => { const b = before.get(r.id), t = (x) => (x.mode === "off" ? "Off" : `${MODES.find(([k]) => k === x.mode)[1]}${x.limit && limitText(x) ? `, ${esc(limitText(x))}` : ""}`); return `<tr><th scope="row">${esc(r.title)}</th><td>${t(b)}</td><td>${t(r)}</td><td>${esc(r.current ?? "")}${r.exceeded && r.mode !== "off" ? `<br><b>${r.mode === "enforce" ? "New positions are refused now" : "You would be warned now"}</b>` : ""}</td></tr>`; }).join("")}</tbody></table>` : "<p>All rules are off.</p>"}
           <p class="st-small">You can still close positions, make them smaller and set stop losses. You can change the rules again at any time; each change is written to the security history.</p>`, {
           okLabel: "Save these rules", async onOk() {
             const s = await req("PUT", `/v1/accounts/${a.id}/risk-settings`, { ...body, if_version: a.risk_version });

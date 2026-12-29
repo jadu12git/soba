@@ -125,7 +125,7 @@ export function addSettings(app) {
       if (m.type === "error" && m.code === "session_ended") { client.noteEnded(m.message); return true; }
       return m.id === sub && m.type === "snapshot";
     },
-    onWsOpen() { sub = null; if (store.loaded) { subscribe(); store.online(); store.load().catch(() => {}); } },
+    onWsOpen() { sub = null; if (practice.current()) practice.load().catch(() => {}); if (store.loaded) { subscribe(); store.online(); store.load().catch(() => {}); } },
     /** After the chart is there. */
     async start() {
       const panel = store.get("general.start_panel");

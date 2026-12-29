@@ -43,7 +43,7 @@ function position(side) {
   registerTool({
     id: `${side}Position`, name: long ? "Long position" : "Short position", group: "positions",
     icon: long ? ICON.long : ICON.short, anchors: 1,
-    shortcut: { code: long ? "KeyL" : "KeyS", alt: true },
+    shortcut: { code: long ? "KeyL" : "KeyS", alt: true, shift: true },
     caps: { noStyle: true },
     style: { width: 1 },
     settings: { balance: 10000, sizing: "risk%", riskPercent: 1, riskAmount: 100, qty: 1, riskLimit: 2, compact: false },

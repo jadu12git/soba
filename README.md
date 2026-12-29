@@ -234,7 +234,9 @@ read, how its answers are checked, how to test it) is in [`docs/coach/METHOD.md`
 [`docs/coach/EVALUATION.md`](docs/coach/EVALUATION.md) and
 [`docs/coach/REPORT.md`](docs/coach/REPORT.md). Social & Community (who can see what, how posts are
 ordered, moderation) is in [`docs/community/METHOD.md`](docs/community/METHOD.md) and
-[`docs/community/REPORT.md`](docs/community/REPORT.md).
+[`docs/community/REPORT.md`](docs/community/REPORT.md). Platform Settings (which value
+applies, sync, risk rules, practice markets) is in [`docs/settings/METHOD.md`](docs/settings/METHOD.md) and
+[`docs/settings/REPORT.md`](docs/settings/REPORT.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >

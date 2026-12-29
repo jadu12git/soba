@@ -54,16 +54,25 @@ export function createPractice({ req, app, store, say, storage = globalThis.loca
     get markets() { return markets; }, get options() { return options; },
     label: () => (current() ? "Practice market" : null),
     async load() { const [o, l] = await Promise.all([options ?? req("GET", "/v1/practice/options"), req("GET", "/v1/practice/markets")]); options = o; markets = l.markets; tell(); return markets; },
+    /** After a restart of the server a saved market is built again as soon as you are back: wait for it. */
+    async ready(id) {
+      for (let i = 0; ; i++) {
+        const m = markets.find((x) => x.id === id);
+        if (!m?.loading) return m;
+        if (i > 80) throw new Error("This market takes too long to come back. Try again in a minute.");
+        await new Promise((r) => setTimeout(r, 750)); await api.load();
+      }
+    },
     async open(id) {
       if (!options) await api.load();
-      const m = markets.find((x) => x.id === id);
+      const m = await api.ready(id);
       if (!m) throw new Error("This market doesn't exist any more.");
       await app.openMarket(id, { name: m.name, practice: true });
       keep(id); tell();
     },
     async leave() { keep(null); await app.openMarket(app.state.home); tell(); },
     async create(body) { const m = put(await req("POST", "/v1/practice/markets", body)); await api.open(m.id); return m; },
-    control: (id, patch) => act(async () => put(await req("PATCH", `/v1/practice/markets/${id}`, patch))),
+    control: (id, patch) => act(async () => { await api.ready(id); return put(await req("PATCH", `/v1/practice/markets/${id}`, patch)); }),
     /** Another market of the same kind: same choices, new random numbers. The old one ends. */
     async again(m) {
       const a = await api.account(m);
@@ -71,7 +80,7 @@ export function createPractice({ req, app, store, say, storage = globalThis.loca
       return api.create({ name: m.name, scenario: m.blind ? "surprise" : m.scenario, difficulty: m.difficulty, instruments: m.instruments, history_days: m.history_days, speed: m.speed, initial_balance: a?.initial_balance ?? "10000", leverage: a?.leverage ?? 20 });
     },
     account: async (m) => (await req("GET", "/v1/accounts")).accounts.find((x) => m.accounts.includes(x.id)) ?? null,
-    async end(id, stay = false) { const m = put(await req("POST", `/v1/practice/markets/${id}/end`)); if (app.state.market === id && !stay) await api.leave(); return m; },
+    async end(id, stay = false) { await api.ready(id); const m = put(await req("POST", `/v1/practice/markets/${id}/end`)); if (app.state.market === id && !stay) await api.leave(); return m; },
     /** After a reload: the practice market you were in. */
     async restore() {
       let id = null; try { id = storage?.getItem(KEEP); } catch { /* private mode */ }
@@ -95,7 +104,7 @@ export async function practicePanel(el, env) {
     const live = practice.markets.filter((m) => m.status === "active"), old = practice.markets.filter((m) => m.status !== "active").slice(0, 10);
     const name = (m) => practice.options.scenarios.find((s) => s.id === m.scenario)?.name ?? "Hidden until the end";
     el.innerHTML = `<p class="st-small">Shared markets, challenges and competitions run at one speed for everybody. Here the market is yours alone, so its speed can't give anybody an advantage. Results stay apart from rankings.</p>
-      <div class="st-list">${live.map((m) => `<div class="st-item${m.id === practice.current()?.id ? " now" : ""}" data-id="${m.id}"><div class="grow"><b>${esc(m.name)}</b> ${m.paused ? '<span class="st-tag">Paused</span>' : `<span class="st-tag">${speedName(m.speed)}</span>`}<br><small>${esc(name(m))}, ${esc(practice.options.difficulties.find((d) => d.id === m.difficulty)?.name)}, ${m.instruments.length} instrument${m.instruments.length === 1 ? "" : "s"}. Market time ${esc(chartTime(m.sim, "full"))}</small></div>
+      <div class="st-list">${live.map((m) => `<div class="st-item${m.id === practice.current()?.id ? " now" : ""}" data-id="${m.id}"><div class="grow"><b>${esc(m.name)}</b> ${m.loading ? '<span class="st-tag">Coming back</span>' : m.paused ? '<span class="st-tag">Paused</span>' : `<span class="st-tag">${speedName(m.speed)}</span>`}<br><small>${esc(name(m))}, ${esc(practice.options.difficulties.find((d) => d.id === m.difficulty)?.name)}, ${m.instruments.length} instrument${m.instruments.length === 1 ? "" : "s"}. Market time ${esc(chartTime(m.sim, "full"))}</small></div>
         <button type="button" class="jr-btn" data-a="open">${m.id === practice.current()?.id ? "On screen" : "Open"}</button><button type="button" class="jr-ibtn" data-a="pause">${m.paused ? "Continue" : "Pause"}</button><button type="button" class="jr-ibtn" data-a="again">New one like this</button><button type="button" class="jr-ibtn" data-a="end">End</button></div>`).join("") || '<p class="ch-empty">You have no practice market yet.</p>'}</div>
       <div class="st-btns"><button type="button" class="jr-btn" data-a="new"${live.length >= practice.options.max_live ? " disabled" : ""}>New practice market</button>${live.length >= practice.options.max_live ? `<small class="st-small">You can run ${practice.options.max_live} at a time. End one first.</small>` : ""}</div>
       ${old.length ? `<h3>Ended</h3><div class="st-list">${old.map((m) => `<div class="st-item"><div class="grow"><b>${esc(m.name)}</b><br><small>${esc(name(m))}, ${esc(practice.options.difficulties.find((d) => d.id === m.difficulty)?.name)}. Its trades stay in the journal and the analytics.</small></div></div>`).join("")}</div>` : ""}`;

@@ -629,7 +629,7 @@ const CSS = `
 .trd-panel [role=tab][aria-selected=true]{color:var(--tx0);border-bottom-color:var(--accent)}
 .trd-panel .acct{margin-left:auto;font-size:calc(12px*var(--fs,1));color:var(--tx1);display:flex;gap:calc(6px*var(--d,1));align-items:center;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .trd-panel .tag{background:var(--bg4);border-radius:4px;padding:1px calc(5px*var(--d,1));color:var(--tx3);font-size:calc(11px*var(--fs,1))}.trd-panel .tag.warn{background:var(--bad-tint);color:var(--bad-text)}
-.trd-panel .q{width:120px;padding:calc(3px*var(--d,1)) calc(6px*var(--d,1))}
+.trd-panel .q{background:var(--bg0);color:var(--tx0);border:1px solid var(--bg6);border-radius:5px;font:inherit;width:120px;padding:calc(3px*var(--d,1)) calc(6px*var(--d,1))}
 .trd-panel .tool{padding:calc(3px*var(--d,1)) calc(8px*var(--d,1));font-size:calc(12px*var(--fs,1))}
 .trd-panel .body{flex:1;overflow:auto;min-height:0}
 .trd-panel table{width:100%;border-collapse:collapse;font-size:calc(12px*var(--fs,1));font-variant-numeric:tabular-nums}

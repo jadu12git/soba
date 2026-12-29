@@ -52,7 +52,7 @@ const CSS = `
 .mw-dlg .btns { display:flex; justify-content:flex-end; gap:calc(8px*var(--d,1)); margin-top:12px; }
 .mw-dlg .btns button { border:1px solid var(--bg6); background:var(--bg4); color:var(--tx0); border-radius:8px; padding:calc(6px*var(--d,1)) calc(14px*var(--d,1)); font:inherit; cursor:pointer; }
 .mw-dlg .btns button.ok { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
-.mw-dlg .btns button.ok.danger { background:var(--down); border-color:var(--down); color:var(--ink); }
+.mw-dlg .btns button.ok.danger { background:var(--down); border-color:var(--down); color:#fff; }
 .mw-dlg button:focus-visible { outline:2px solid #fff; outline-offset:1px; }
 `;
 
