@@ -106,7 +106,7 @@ class Cards:
     ) -> dict[str, Any]:
         r = self._row(user, cid)
         kind, data = r["kind"], json.loads(r["data"])
-        if kind not in ("plan", "memory", "strategy", "chart_notes"):
+        if kind not in ("plan", "memory", "strategy", "chart_notes", "community"):
             raise tx.JournalError(409, "nothing_to_decide", "There is nothing to accept here")
         if not accept:
             return self._close(user, cid, "dismissed", {})
@@ -138,6 +138,12 @@ class Cards:
                 if not isinstance(ids, list) or not ids or not set(ids) <= known:
                     raise tx.invalid("Choose at least one of the proposed notes")
                 result = {"applied": ids}
+            elif kind == "community":
+                if self.svc.community is None:
+                    raise tx.JournalError(503, "unavailable", "The community isn't available now")
+                draft = {k: data[k] for k in ("type", "title", "body")}
+                saved = self.svc.community.posts.save_draft(user, draft, ai=True)
+                result = {"draft_id": saved["id"]}
             return self._close(user, cid, "accepted", result)
 
     def answer(self, user: str, cid: str, value: str) -> dict[str, Any]:

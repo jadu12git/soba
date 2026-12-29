@@ -3,6 +3,7 @@
 // chart". Sections: Overview, Trades, Calendar, Daily journal, Trading plans, Playbook,
 // Mistakes & lessons, Progress.
 
+import { shareButton } from "../community/share.js";
 import { EMOTIONS, cap, esc, fmtDuration, fmtR, fmtSignedMoney, isoWeek, monthGrid, outcomeHtml, renderMarkdown, shiftMonth, statusHtml, today } from "./model.js";
 import { renderTradeDetail } from "./trade-detail.js";
 import { createAutosave, SAVE_TEXT } from "./autosave.js";
@@ -319,7 +320,7 @@ export function createWorkspace(ctx) {
       <div class="jr-ws-cols">
         <div class="jr-card"><h3>My setups <span class="grow"></span><button type="button" class="jr-ibtn newsetup">New setup</button></h3>
           ${s.mine.map((t) => `<div class="jr-check"><div style="flex:1"><button type="button" class="jr-ibtn" data-setup="${esc(t.id)}" style="border:none;padding:0;background:none;color:#fff;font-weight:600">${esc(t.name)}</button>${t.archived ? ' <span class="jr-pill">archived</span>' : ""}<div class="ev">${esc(t.description ?? "")}</div></div>
-            <button type="button" class="jr-ibtn edsetup" data-id="${esc(t.id)}">Edit</button><button type="button" class="jr-ibtn dup" data-kind="setup" data-src="${esc(t.id)}">Duplicate</button><button type="button" class="jr-ibtn arch" data-kind="setup" data-id="${esc(t.id)}" data-a="${t.archived ? 0 : 1}">${t.archived ? "Restore" : "Archive"}</button></div>`).join("") || '<p class="jr-muted jr-small">No setups yet. Copy a starter or create your own.</p>'}</div>
+            <button type="button" class="jr-ibtn edsetup" data-id="${esc(t.id)}">Edit</button>${t.archived ? "" : shareButton("strategy", t.id)}<button type="button" class="jr-ibtn dup" data-kind="setup" data-src="${esc(t.id)}">Duplicate</button><button type="button" class="jr-ibtn arch" data-kind="setup" data-id="${esc(t.id)}" data-a="${t.archived ? 0 : 1}">${t.archived ? "Restore" : "Archive"}</button></div>`).join("") || '<p class="jr-muted jr-small">No setups yet. Copy a starter or create your own.</p>'}</div>
         <div class="jr-card"><h3>Starter setups</h3><p class="jr-small jr-muted">${esc(s.note)}</p>
           ${s.starters.map((t) => `<details class="jr-check"><summary style="flex:1"><b>${esc(t.name)}</b> <span class="jr-muted jr-small">${esc(t.description)}</span></summary>
             <div class="jr-small">${["entry_criteria", "confirmation", "invalidation", "risk_rules", "exit_criteria", "common_mistakes"].map((k) => (t[k]?.length ? `<p><b>${esc(cap(k.replace("_", " ")))}:</b> ${esc(t[k].join("; "))}</p>` : "")).join("")}</div>

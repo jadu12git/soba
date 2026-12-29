@@ -78,6 +78,7 @@ import { addAcademy } from "/static/academy/index.js";
 import { addChallenges } from "/static/challenges/index.js";
 import { addCompetitions } from "/static/competitions/index.js";
 import { addCoach } from "/static/coach/index.js";
+import { addCommunity } from "/static/community/index.js";
 
 const LC = LightweightCharts;
 const state = { markets:{}, market:null, symbol:null, tf:"1m", ws:null, subId:0, candleSub:null, flowSub:null, flowKey:"", seq:{}, instruments:{}, quoteRelease:null, quoteSeq:null };
@@ -111,6 +112,7 @@ view = createChartSeries(chart, LC, { type: typePicker.value, options: typePicke
 // they never open their own subscription and can't change the simulated market.
 // Extra subscriptions that indicators ask for (see subscribeCandles / subscribeOrderflow below).
 // Declared before addIndicators, which can ask for them straight away for saved indicators.
+let community = null;             // Social & Community, the last icon
 let coach = null;                 // created last (its icon sits at the end of the right sidebar)
 const extraCandles = new Map();   // tf -> { id, h: { snapshot, candle } }
 const extraFlows = new Map();     // tf -> { id, h: { snapshot, footprint } }
@@ -263,14 +265,27 @@ coach = addCoach({
   sidebar: marketWatch.sidebar,
   trading, chart, indicators, drawings, state, journal, analytics, academy, challenges, competitions,
   wrap: document.querySelector(".chart-wrap"),
+  community: () => community,
   view: () => view,
+  openSymbol: (symbol, tf) => { selectSymbol(symbol); if (tf && tf !== state.tf) state.tfPicker.select(tf); },
+  say: (text, level) => trading.say(text, level),
+});
+// Social & Community (static/community/): the people under the speech bubble. Learners talk about
+// charts, trades and lessons. It shares only what you pick, shows shared charts frozen, never
+// re-creates this chart and never trades. Its live messages (ids only) share the WebSocket below.
+community = addCommunity({
+  sidebar: marketWatch.sidebar,
+  trading, chart, LC, indicators, drawings, typePicker, state, journal, academy, challenges, competitions, coach, send,
+  wrap: document.querySelector(".chart-wrap"),
+  view: () => view,
+  openMarket: (id) => openMarket(id),
   openSymbol: (symbol, tf) => { selectSymbol(symbol); if (tf && tf !== state.tf) state.tfPicker.select(tf); },
   say: (text, level) => trading.say(text, level),
 });
 $("symbol-btn").onclick = () => marketWatch.openSearch("open");
 
 // Handy in the browser's developer console (and used by the browser tests): soba.trading.state etc.
-window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, coach, state };
+window.soba = { chart, get view() { return view; }, trading, drawings, indicators, marketWatch, journal, analytics, academy, challenges, competitions, coach, community, state };
 
 async function getJSON(path) {
   let r;
@@ -367,6 +382,7 @@ function watchChartQuote() {
 
 function onMessage(ev) {
   const m = JSON.parse(ev.data);
+  if (community.onMessage(m)) return;      // "something changed" notes of the community, ids only
   if (competitions.onMessage(m)) return;   // standings and notifications, with their own checks
   if (trading.onMessage(m)) return;   // account updates have their own sequence checks
   if (marketWatch.onMessage(m)) return;   // Market Watch's shared price feed checks its own sequence
@@ -413,7 +429,7 @@ function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/v1/stream`);
   state.ws = ws;
   // A new connection has no subscriptions yet, so forget the old ids instead of unsubscribing them.
-  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; marketWatch.onWsOpen(); subscribe(); trading.onWsOpen(); competitions.onWsOpen(); };
+  ws.onopen = () => { $("status").textContent = "Live"; state.seq = {}; state.candleSub = state.flowSub = null; for (const e of extraCandles.values()) e.id = null; for (const e of extraFlows.values()) e.id = null; marketWatch.onWsOpen(); subscribe(); trading.onWsOpen(); competitions.onWsOpen(); community.onWsOpen(); };
   ws.onmessage = onMessage;
   ws.onclose = () => { $("status").textContent = "Disconnected, retrying…"; marketWatch.onWsClose(); setTimeout(connect, 1500); };
 }

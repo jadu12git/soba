@@ -352,6 +352,8 @@ export function addDrawings(chart, opts) {
 
   return {
     store, history, prefs, controller, layer,
+    /** The candles on screen, for a second read-only layer (a practice room's annotations). */
+    bars,
     /** Full candle history after (re)subscribing. */
     setSnapshot(list, forming) {
       candles = []; times = []; volumes = [];

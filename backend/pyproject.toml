@@ -13,6 +13,7 @@ dependencies = [
   "uvicorn[standard]>=0.30",
   "numpy>=2.0,<3",
   "pydantic>=2.7,<3",
+  "pillow>=12,<14",  # checks and re-draws the pictures people upload to the community
   "anthropic>=1.17,<2",  # the AI coach's first provider; used only when SOBA_AI_PROVIDER is set
 ]
 
@@ -37,6 +38,7 @@ soba = [
   "academy/content/lessons/*.json",
   "challenges/content/*.json",
   "competitions/content/*.json",
+  "community/content/*.json",
   "coach/content/*.json",
   "coach/content/prompts/*.md",
 ]

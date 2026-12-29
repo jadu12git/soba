@@ -32,9 +32,13 @@ SCOPES: dict[str, tuple[str, str]] = {
     "learning": ("Academy progress", "Finished lessons, answers and skill estimates."),
     "challenges": ("Challenges", "Your attempts and their reports."),
     "competitions": ("Competitions", "Your own finished results."),
+    "community": (
+        "Community",
+        "Public posts and their comments. Never groups, followers-only posts or messages.",
+    ),
     "memory": ("Coaching memory", "The list of things you let the coach remember."),
 }
-NOTICE_VERSION = 1  # raise it when what is sent, or to whom, changes: everybody is asked again
+NOTICE_VERSION = 2  # raise it when what is sent, or to whom, changes: everybody is asked again
 
 EXPERIENCE = ("new", "some", "regular")
 DEPTH = ("beginner", "intermediate", "advanced")

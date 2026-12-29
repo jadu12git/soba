@@ -232,7 +232,9 @@ ratings, seasons, what was tested) is in [`docs/competitions/METHOD.md`](docs/co
 and [`docs/competitions/REPORT.md`](docs/competitions/REPORT.md). The AI coach (what it may
 read, how its answers are checked, how to test it) is in [`docs/coach/METHOD.md`](docs/coach/METHOD.md),
 [`docs/coach/EVALUATION.md`](docs/coach/EVALUATION.md) and
-[`docs/coach/REPORT.md`](docs/coach/REPORT.md).
+[`docs/coach/REPORT.md`](docs/coach/REPORT.md). Social & Community (who can see what, how posts are
+ordered, moderation) is in [`docs/community/METHOD.md`](docs/community/METHOD.md) and
+[`docs/community/REPORT.md`](docs/community/REPORT.md).
 
 A good reading order for learning: `core/prices.py` > `market/candles.py` >
 `market/clock.py` > `market/engine.py` > `market/runtime.py` >
@@ -263,6 +265,9 @@ passes CI.
 | `SOBA_CORS_ORIGINS` | none | Comma-separated origins allowed to call the REST API |
 | `SOBA_BROKER_DB` | `data/soba-broker.db` | SQLite file with accounts, orders and the ledger (relative to `backend/`) |
 | `SOBA_ADMIN_USERS` | none | Comma-separated user ids that may review integrity questions and appeals in competitions |
+| `SOBA_COMMUNITY_DB` | `data/soba-community.db` | SQLite file of the community, separate from trading |
+| `SOBA_COMMUNITY_MODERATORS` | none | Comma-separated user ids that may read reports and decide. Needed before others use the community |
+| `SOBA_COMMUNITY_RATE_FACTOR` | 1 | Multiplies the community's speed limits (for tests) |
 | `SOBA_AI_PROVIDER` | none | `anthropic` turns the AI coach on, see below |
 
 ### Turning the AI coach on (optional)

@@ -3,6 +3,7 @@
 // blocks; there is no lesson-specific code, so new lessons are content only.
 
 import { askButton } from "../coach/ask.js";
+import { shareButton } from "../community/share.js";
 import { createEduChart } from "./chart.js";
 import { diagram } from "./diagrams.js";
 import { renderQuestion, renderExercise, renderReflection, renderCalculator, toastEvents, wireGlossary } from "./items.js";
@@ -29,7 +30,7 @@ export async function openLesson(el, lessonId, ctx) {
         <span class="grow" style="flex:1"></span>
         <span class="st">${statusHtml(les.progress.status)}</span>
         <button type="button" class="jr-ibtn bm" aria-pressed="${les.bookmarked}">${les.bookmarked ? "★ Saved" : "☆ Save"}</button>
-        ${askButton("lesson", les.id)}<button type="button" class="jr-ibtn nt">Notes (${les.notes.length})</button>
+        ${askButton("lesson", les.id)}${shareButton("lesson", les.id)}<button type="button" class="jr-ibtn nt">Notes (${les.notes.length})</button>
       </div>
       <h1 id="ac-lt" style="margin:4px 0 2px;font-size:22px">${esc(les.title)}</h1>
       <p class="jr-muted" style="margin:0">${esc(les.description)}</p>

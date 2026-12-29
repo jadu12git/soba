@@ -29,6 +29,7 @@ from soba.coach import (  # noqa: F401  (importing them registers the tools)
     routing,
     tools,
     tools_chart,
+    tools_community,
     tools_contests,
     tools_learn,
     tools_records,
@@ -46,6 +47,7 @@ from soba.coach.reviews import Reviews
 from soba.coach.settings import CoachSettings
 from soba.coach.usage import DAY, Meter
 from soba.coach.utilities import utilities
+from soba.community.service import Community
 from soba.competitions.service import Competitions
 from soba.journal import text as tx
 from soba.journal.service import Journal
@@ -91,6 +93,7 @@ class Coach:
         self.store = broker.store
         self.broker = broker
         self.registry = registry
+        self.community: Community | None = None  # set by main when it could be opened
         self.journal = journal
         self.analytics = analytics
         self.academy = academy

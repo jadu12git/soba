@@ -50,6 +50,11 @@ const BODY = {
       ${card.status === "open" ? '<div class="ch-btns"><button type="button" class="jr-btn" data-act="accept">Save to my playbook</button><button type="button" class="jr-ibtn" data-act="dismiss">Discard</button></div>'
         : card.status === "accepted" ? '<div class="ch-btns"><button type="button" class="jr-ibtn" data-act="playbook">Open the playbook</button></div>' : ""}`;
   },
+  community(d, card) {
+    return `<p><b>${esc(d.title)}</b></p><p>${para(d.body)}</p>${d.left_out?.length ? `<p class="co-hint">Left out on purpose: ${esc(d.left_out.join(", "))}</p>` : ""}
+      ${card.status === "open" ? '<p class="co-hint">Nothing is published. “Save the draft” puts it into your community drafts, where you change it and decide. Readers see that AI helped.</p><div class="ch-btns"><button type="button" class="jr-btn" data-act="accept">Save the draft</button><button type="button" class="jr-ibtn" data-act="dismiss">Discard</button></div>'
+        : card.status === "accepted" ? '<div class="ch-btns"><button type="button" class="jr-ibtn" data-act="draft">Open in the community editor</button></div>' : ""}`;
+  },
   exercise(d, card) {
     const r = card.result;
     return `<p>${para(d.question)}</p>
@@ -100,6 +105,7 @@ export function wireCards(root, cards, ctx) {
       reapply: () => busy(async () => { notes.check(card); notes.apply(card, card.result.applied); session.emit("conversation"); }),
       edit: () => (card.kind === "plan" ? ctx.planDialog(card.data, (changes) => api.decide(card.id, true, changes).then(done)) : ctx.memoryDialog(card.data, (changes) => api.decide(card.id, true, changes).then(done))),
       plans: () => ctx.openWorkspace("plan"),
+      draft: () => ctx.openRef({ kind: "draft", id: card.result.draft_id }),
       playbook: () => ctx.openRef({ kind: "strategy", id: card.result.setup_id }),
     };
     el.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => ACT[b.dataset.act]()));
