@@ -159,6 +159,32 @@ class RiskIn(_In):
     cooldown_minutes: Annotated[int, Field(ge=1, le=10_080)] | None = None
     require_stop_loss: bool = False
     enforce: bool = False
+    max_open_risk_pct: DecimalStr | None = None
+    daily_loss_basis: Literal["realized", "equity"] = "realized"
+    max_drawdown: DecimalStr | None = None
+    drawdown_type: Literal["static", "trailing"] = "static"
+    max_trades_per_day: Annotated[int, Field(ge=1, le=1000)] | None = None
+    cooldown_loss: DecimalStr | None = None
+    require_plan: bool = False
+    require_review: bool = False
+    # Per rule: off (kept but inactive), warn, or enforce. See /v1/accounts/{id}/risk.
+    modes: Annotated[
+        dict[Annotated[str, Field(max_length=30)], Literal["off", "warn", "enforce"]],
+        Field(max_length=20),
+    ] = Field(default_factory=dict)
+    # The risk_version the change is based on. A rule changed elsewhere since: 409, not replaced.
+    if_version: Annotated[str, Field(max_length=40)] | None = None
+
+    def to_settings(self) -> RiskSettings:
+        return RiskSettings.from_json(self.model_dump(exclude={"if_version"}))
+
+
+class RenameIn(_In):
+    name: Annotated[str, Field(max_length=60)]
+
+
+class ArchiveIn(_In):
+    archived: bool
 
 
 # ------------------------------------------------------------------ plumbing
@@ -172,8 +198,11 @@ def _user(request: Request, authorization: str | None, limited: bool = False) ->
     token = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
-    user = ident.user_for(token)
+    user = ident.user_for(token, request.headers.get("user-agent", ""))
     if user is None:
+        reason = ident.ended_reason(token)
+        if reason is not None:
+            raise Problem(401, "session_ended", ENDED.get(reason, "This device was signed out"))
         raise Problem(401, "unauthorized", "Sign in first (POST /v1/auth/guest gives a token)")
     if limited:
         limiter: RateLimiter = request.app.state.rate_limiter
@@ -189,6 +218,10 @@ def _run(fn: Any, *args: Any, **kw: Any) -> Any:
         raise Problem(e.status, e.code, e.message) from None
 
 
+ENDED = {
+    "signed_out": "This device was signed out from another device",
+    "deleted": "This SOBA profile was deleted",
+}
 Auth = Annotated[str | None, Header()]
 
 
@@ -196,7 +229,7 @@ Auth = Annotated[str | None, Header()]
 @router.post("/auth/guest", status_code=201)
 async def create_guest(request: Request) -> dict[str, object]:
     """Create an anonymous practice identity. Keep the token: it is shown only once."""
-    user_id, token = request.app.state.identity.create_guest()
+    user_id, token = request.app.state.identity.create_guest(request.headers.get("user-agent", ""))
     return {"user_id": user_id, "token": token, "simulated": True}
 
 
@@ -263,17 +296,52 @@ async def put_risk(
     request: Request, account_id: str, body: RiskIn, authorization: Auth = None
 ) -> dict[str, object]:
     user = _user(request, authorization, limited=True)
-    settings = RiskSettings(
-        max_risk_pct=_dec(body.max_risk_pct),
-        max_daily_loss=_dec(body.max_daily_loss),
-        max_positions=body.max_positions,
-        max_leverage=body.max_leverage,
-        max_exposure_per_instrument=_dec(body.max_exposure_per_instrument),
-        cooldown_minutes=body.cooldown_minutes,
-        require_stop_loss=body.require_stop_loss,
-        enforce=body.enforce,
+    out: dict[str, object] = _run(
+        _broker(request).update_risk_settings, user, account_id, body.to_settings(),
+        body.if_version,
+    )  # fmt: skip
+    return out
+
+
+@router.get("/accounts/{account_id}/risk")
+async def risk_status(
+    request: Request, account_id: str, authorization: Auth = None
+) -> dict[str, object]:
+    """Every personal rule: what it means, its number now, and what it restricts now."""
+    out: dict[str, object] = _run(
+        _broker(request).risk_status, _user(request, authorization), account_id
     )
-    out: dict[str, object] = _run(_broker(request).update_risk_settings, user, account_id, settings)
+    return out
+
+
+@router.post("/accounts/{account_id}/risk/preview")
+async def risk_preview(
+    request: Request, account_id: str, body: RiskIn, authorization: Auth = None
+) -> dict[str, object]:
+    """The same for rules that are not saved yet."""
+    user = _user(request, authorization)
+    out: dict[str, object] = _run(
+        _broker(request).risk_status, user, account_id, body.to_settings()
+    )
+    return out
+
+
+@router.put("/accounts/{account_id}/name")
+async def rename_account(
+    request: Request, account_id: str, body: RenameIn, authorization: Auth = None
+) -> dict[str, object]:
+    user = _user(request, authorization, limited=True)
+    out: dict[str, object] = _run(_broker(request).rename_account, user, account_id, body.name)
+    return out
+
+
+@router.put("/accounts/{account_id}/archived")
+async def archive_account(
+    request: Request, account_id: str, body: ArchiveIn, authorization: Auth = None
+) -> dict[str, object]:
+    """Put a practice account away or bring it back. Its records stay readable."""
+    user = _user(request, authorization, limited=True)
+    out: dict[str, object] = _run(_broker(request).archive_account, user, account_id, body.archived)
     return out
 
 

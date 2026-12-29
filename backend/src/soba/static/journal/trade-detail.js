@@ -14,7 +14,7 @@ import { renderReviewForm } from "./review-form.js";
 import { mountHistoryChart } from "./history-chart.js";
 import { openDialog, showImage } from "./ui.js";
 
-const EXIT = { manual: "You closed it", stop_loss: "Stop loss", take_profit: "Take profit", liquidation: "Liquidation (margin)", reversal: "Reversed", market_reset: "Market reset",
+const EXIT = { manual: "You closed it", stop_loss: "Stop loss", take_profit: "Take profit", liquidation: "Liquidation (margin)", reversal: "Reversed", market_reset: "Market reset", market_ended: "Practice market ended",
   challenge_breach: "Closed by a loss limit", challenge_rule: "Closed by a rule", challenge_end: "Challenge or competition ended" };
 const MARK = { met: "✓", not_met: "✗", unavailable: "–" };
 const kv = (rows) => `<dl class="jr-kv">${rows.filter(Boolean).map(([k, v, title]) => `<dt${title ? ` title="${esc(title)}"` : ""}>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;

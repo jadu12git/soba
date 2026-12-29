@@ -18,6 +18,7 @@ from soba.market.summary import DEFAULT_PERIOD, PERIODS, conditions, summarize
 from soba.streaming.protocol import candle_json, footprint_json, quote_json
 
 router = APIRouter(prefix="/v1")
+PRIVATE = ("challenge", "competition", "practice")
 
 
 def _registry(request: Request) -> MarketRegistry:
@@ -46,9 +47,9 @@ def health() -> dict[str, object]:
 
 @router.get("/markets")
 def list_markets(request: Request) -> dict[str, object]:
-    """Markets anyone can open. A challenge's or competition's market is only named to the people
-    who trade in it."""
-    shared = [rt for rt in _registry(request) if rt.config.kind not in ("challenge", "competition")]
+    """Markets anyone can open. A market of a challenge, a competition or one person's
+    practice is only named to the people who trade in it."""
+    shared = [rt for rt in _registry(request) if rt.config.kind not in PRIVATE]
     return {"markets": [rt.public_info() for rt in shared], "simulated": True}
 
 

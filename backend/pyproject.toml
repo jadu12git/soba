@@ -40,6 +40,7 @@ soba = [
   "competitions/content/*.json",
   "community/content/*.json",
   "coach/content/*.json",
+  "settings/registry.json",
   "coach/content/prompts/*.md",
 ]
 

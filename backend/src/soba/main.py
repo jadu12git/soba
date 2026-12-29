@@ -30,6 +30,7 @@ from soba.api import community as community_api
 from soba.api import competitions as competitions_api
 from soba.api import journal as journal_api
 from soba.api import markets, problems
+from soba.api import settings as settings_api
 from soba.api import watchlists as watchlists_api
 from soba.broker.auth import Identity, RateLimiter
 from soba.broker.market_adapter import RuntimeMarket
@@ -48,6 +49,10 @@ from soba.market.clock import SimClock, wall_ms
 from soba.market.instruments import DEFAULT_INSTRUMENTS, InstrumentSpec
 from soba.market.registry import MarketRegistry
 from soba.market.runtime import MarketConfig, MarketRuntime
+from soba.practice.service import PracticeMarkets
+from soba.settings.owners import owners as setting_owners
+from soba.settings.personal import Personal
+from soba.settings.service import SettingsService
 from soba.streaming.gateway import StreamConnection
 from soba.streaming.hub import Hub
 from soba.watchlists.service import Watchlists
@@ -129,9 +134,14 @@ def create_app(
         admins=frozenset(settings.admin_users),
         executor=ThreadPoolExecutor(2, thread_name_prefix="competition-market"),
     )  # fmt: skip
+    # Personal practice markets: private, with a speed their owner controls.
+    practice = PracticeMarkets(
+        broker, registry, hub, settings.master_secret, next(iter(registry)).config.instruments, wall
+    )
     # The journal listens to the broker (after each commit) and writes only journal tables.
     journal = Journal(store, broker, registry, wall)
     broker.add_listener(journal.on_broker_events)
+    broker.discipline = journal.discipline
     journal.sync_all()
     # Performance analytics records equity observations after each brokerage operation and, while
     # positions are open, on live ticks (throttled). It only reads brokerage and journal records.
@@ -141,6 +151,7 @@ def create_app(
         rt.add_tick_listener(analytics.recorder.on_ticks)
     challenges.tick_listeners.append(analytics.recorder.on_ticks)
     competitions.tick_listeners.append(analytics.recorder.on_ticks)
+    practice.tick_listeners.append(analytics.recorder.on_ticks)
     analytics.recorder.compact()
     # The Academy reads its versioned content once at start (an invalid curriculum stops the
     # server, like a failed migration). Labs trade on a separate lab broker and database.
@@ -181,6 +192,23 @@ def create_app(
     except Exception:
         log.exception("the community is off: its database could not be opened")
     coach.community = community
+    identity = Identity(store, wall)
+    watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
+    # Settings come last and nothing depends on them: without them, trading and every protection
+    # work as always and the page shows its defaults.
+    settings_service: SettingsService | None = None
+    personal: Personal | None = None
+    try:
+        settings_service = SettingsService(
+            store, setting_owners(watchlists, journal, analytics, academy, challenges,
+                                  competitions, coach, community), hub, wall,
+        )  # fmt: skip
+        personal = Personal(
+            broker, identity, settings_service, practice, challenges, competitions, coach,
+            community, labs, wall,
+        )  # fmt: skip
+    except Exception:
+        log.exception("settings are off: they could not be loaded")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -189,6 +217,9 @@ def create_app(
                 rt.start(settings.engine_interval_ms / 1000.0)
         runner = asyncio.create_task(challenges.run_forever(), name="challenges")
         contests = asyncio.create_task(competitions.run_forever(), name="competitions")
+        personal_markets = asyncio.create_task(practice.run_forever(), name="practice")
+        if settings_service is not None:
+            settings_service.loop = asyncio.get_running_loop()
         cleaner = asyncio.create_task(coach.run_forever(), name="coach")
         social = None
         if community is not None:
@@ -201,7 +232,9 @@ def create_app(
         runner.cancel()
         contests.cancel()
         cleaner.cancel()
-        await asyncio.gather(runner, contests, cleaner, return_exceptions=True)
+        personal_markets.cancel()
+        await asyncio.gather(runner, contests, cleaner, personal_markets, return_exceptions=True)
+        await practice.shutdown()
         await coach.shutdown()
         await competitions.shutdown()
         await challenges.shutdown()
@@ -219,7 +252,7 @@ def create_app(
     app.state.registry = registry
     app.state.hub = hub
     app.state.broker = broker
-    app.state.watchlists = Watchlists(store, {s for rt in registry for s in rt.specs}, wall)
+    app.state.watchlists = watchlists
     app.state.journal = journal
     app.state.analytics = analytics
     app.state.academy = academy
@@ -229,7 +262,13 @@ def create_app(
     app.state.coach = coach
     app.state.community = community
     app.state.challenge_builds = asyncio.Semaphore(2)  # markets built at once; the rest wait
-    app.state.identity = Identity(store, wall)
+    app.state.practice = practice
+    app.state.practice_locks = {}
+    app.state.settings_service = settings_service
+    app.state.personal = personal
+    app.state.identity = identity
+    app.state.link_limiter = RateLimiter(rate=1 / 6, burst=10, wall=wall)
+    app.state.export_limiter = RateLimiter(rate=1 / 120, burst=3, wall=wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
     problems.install(app)
     if settings.cors_origins:
@@ -249,6 +288,7 @@ def create_app(
     app.include_router(competitions_api.router)
     app.include_router(coach_api.router)
     app.include_router(community_api.router)
+    app.include_router(settings_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:

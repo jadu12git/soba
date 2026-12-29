@@ -148,6 +148,7 @@ class ExitReason(StrEnum):
     LIQUIDATION = "liquidation"
     ACCOUNT_RESET = "account_reset"
     MARKET_RESET = "market_reset"
+    MARKET_ENDED = "market_ended"  # its owner ended a personal practice market
     # (competitions use the challenges' rule engine, so also these three)
     CHALLENGE_BREACH = "challenge_breach"  # closed because an account-level challenge rule broke
     CHALLENGE_RULE = "challenge_rule"  # closed by a challenge restriction (holding time, session)

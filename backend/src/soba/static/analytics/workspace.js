@@ -21,7 +21,7 @@ import { fillChallengeScopes, openDialog, options, readFields } from "../journal
 import { EMOTIONS, monthGrid, shiftMonth } from "../journal/model.js";
 
 const ASSET_CLASSES = ["fx", "index", "crypto", "commodity"];
-const EXITS = ["manual", "partial_close", "opposite_order", "stop_loss", "take_profit", "trailing_stop", "liquidation", "account_reset", "market_reset",
+const EXITS = ["manual", "partial_close", "opposite_order", "stop_loss", "take_profit", "trailing_stop", "liquidation", "account_reset", "market_reset", "market_ended",
   "challenge_breach", "challenge_rule", "challenge_end"];
 const DURS = ["under 1 min", "1-5 min", "5-15 min", "15-60 min", "1-4 h", "over 4 h"];
 const CONDITIONS = ["volatility:lower", "volatility:moderate", "volatility:elevated", "trend:upward", "trend:downward", "trend:range", "trend:mixed", "spread:tighter", "spread:typical", "spread:wider"];

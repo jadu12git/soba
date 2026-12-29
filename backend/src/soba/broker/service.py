@@ -2222,7 +2222,8 @@ class Broker:
             return
         wider = new < old if pos.long else new > old
         equity: Decimal = self.metrics(st)["equity"]
-        if wider and equity > 0 and r.max_risk_pct is not None and rules.strict(r, "risk_per_trade"):  # fmt: skip
+        strict = r.max_risk_pct is not None and rules.strict(r, "risk_per_trade")
+        if wider and equity > 0 and strict and r.max_risk_pct is not None:
             pct = -(self._pnl_at(inst, pos, new) or money.ZERO) / equity * 100
             if pct > r.max_risk_pct:
                 raise Rejection(

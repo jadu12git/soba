@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS one_time_codes (
   purpose TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+-- Why a token stopped working, so its device can say so instead of starting over as a new person.
+CREATE TABLE IF NOT EXISTS ended_tokens (
+  token_hash TEXT PRIMARY KEY,
+  reason TEXT NOT NULL,               -- signed_out | deleted
+  ended_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS feedback (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),

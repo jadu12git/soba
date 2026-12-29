@@ -39,6 +39,7 @@ SYSTEM_EXITS = frozenset(
         "liquidation",
         "account_reset",
         "market_reset",
+        "market_ended",
         "challenge_breach",
         "challenge_rule",
         "challenge_end",
@@ -178,7 +179,14 @@ def protection_history(rec: TradeRecords, inst: BrokerInstrument) -> list[dict[s
             last[role] = d.get("price")
         elif ev["type"] == "order" and d.get("to") == "cancelled":
             reason = d.get("reason") or ""
-            if reason in ("position_closed", "oco_sibling_filled", "account_reset", "market_reset"):
+            if reason in (
+                "position_closed",
+                "oco_sibling_filled",
+                "account_reset",
+                "market_reset",
+                "market_ended",
+                "archived",
+            ):
                 continue
             if reason.startswith("challenge"):  # the system's doing, not the learner's
                 continue
