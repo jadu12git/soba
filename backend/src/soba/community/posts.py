@@ -93,6 +93,9 @@ class Posts:
         w = self.svc.access.viewer(user)
         self.svc.integrity.check_type(w.limits, b.get("type", ""))
         p = self._clean(w, b)
+        if b.get("draft_id"):  # a draft the coach prepared keeps its label, whatever the page sends
+            sql = "SELECT ai FROM drafts WHERE id = ? AND user_id = ?"
+            p["ai"] = p["ai"] or bool(self.db.one(sql, b["draft_id"], user))
         self.svc.integrity.check_lesson(w.limits, p["lesson_id"])
         audience, gid = b.get("audience") or "public", b.get("group_id") or None
         if (audience == "group") != (gid is not None):

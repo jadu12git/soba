@@ -180,6 +180,7 @@ def create_app(
         )  # fmt: skip
     except Exception:
         log.exception("the community is off: its database could not be opened")
+    coach.community = community
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

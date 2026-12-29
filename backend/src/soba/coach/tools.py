@@ -52,6 +52,7 @@ class Out:
     refs: list[dict[str, str]] = field(default_factory=list)
     as_of: int | None = None  # simulated ms
     card: dict[str, Any] | None = None  # a stored proposal, shown under the answer
+    checked: bool = True  # False: other people's words, so their numbers aren't SOBA's figures
 
 
 def ref(kind: str, id_: str, label: str) -> dict[str, str]:

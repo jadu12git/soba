@@ -220,7 +220,8 @@ class Engine:
             run.emit("step", i=i, **step)
             return ToolResult(c.id, "This tool failed. Say that the data is missing.", True)
         text = tools.render(out, s.max_tool_chars)
-        numbers.add(text)
+        if out.checked:
+            numbers.add(text)
         self.svc.audit(
             ctx.user, run.id, "tool", {"tool": c.name, "refs": [r["id"] for r in out.refs][:20]}
         )
