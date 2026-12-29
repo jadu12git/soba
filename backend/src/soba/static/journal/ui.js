@@ -1,6 +1,7 @@
 // Small DOM helpers for the journal: dialogs, option lists and chips. No browser pop-ups
 // (alert/confirm/prompt), so nothing ever freezes the chart or the live prices.
 
+import { realTime } from "../format.js";
 import { esc, cap } from "./model.js";
 import { injectJournalCss } from "./styles.js";
 
@@ -61,7 +62,7 @@ export function relTime(ms, now = Date.now()) {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return realTime(ms, "day");
 }
 
 export function showImage(src, caption) {

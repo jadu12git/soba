@@ -8,6 +8,8 @@
 // Change = last - reference price; % change = (last - reference) / reference x 100, where the
 // reference is the mid at the start of the chosen SIMULATED period (see soba/market/summary.py).
 
+import { num } from "../format.js";
+
 export const CATEGORIES = [
   { id: "", label: "All" },
   { id: "fx", label: "Forex" },
@@ -392,5 +394,5 @@ export function compareRow(inst, row, leverage = 30) {
 
 export function fmtMoney(v, cur = "USD") {
   if (!isNum(v)) return "—";
-  return `${(+v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+  return `${num(+v, 2)} ${cur}`;
 }

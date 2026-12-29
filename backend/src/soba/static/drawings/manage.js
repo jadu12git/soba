@@ -73,8 +73,8 @@ export function effectiveShortcuts(tools, overrides = {}) {
 }
 
 /** Which tool (or reserved action) already uses this combination? -> { id } / { reserved } / null */
-export function findConflict(sc, map, exceptId = null) {
-  const r = RESERVED.find((x) => same(x, sc));
+export function findConflict(sc, map, exceptId = null, reserved = RESERVED) {
+  const r = reserved.find((x) => same(x, sc));
   if (r) return { reserved: r.what };
   for (const [id, s] of map) if (id !== exceptId && same(s, sc)) return { id };
   return null;

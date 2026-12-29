@@ -9,17 +9,20 @@
 // dotted "draft" lines. Dragging one changes the ticket (nothing is sent); the SL line shows the
 // money you'd lose and the TP line the money you'd make, as estimated by the server's preview.
 
+import { C } from "../theme.js";
+import { look } from "../chart-look.js";
 import { tradingLines, draftLines, lineAt, dragRequest, fillMarkers, snapPrice, fmtPrice, keepSide } from "./model.js";
 import { createOrderPills } from "./order-pills.js";
 
+// Read again on every render, so the lines follow the theme.
 const COLORS = {
-  position: { profit: "#26a69a", loss: "#ef5350", flat: "#c9ced6" },
-  stop_loss: "#ef5350",
-  take_profit: "#26a69a",
-  pending: "#ff7a1a",   // Soba orange: your working orders
-  draft_entry: "#ff7a1a",
-  draft_sl: "#ef5350",
-  draft_tp: "#26a69a",
+  position: { get profit() { return C.up; }, get loss() { return C.down; }, get flat() { return C.chartText; } },
+  get stop_loss() { return C.down; },
+  get take_profit() { return C.up; },
+  get pending() { return C.accent; },   // your working orders
+  get draft_entry() { return C.accent; },
+  get draft_sl() { return C.down; },
+  get draft_tp() { return C.up; },
 };
 
 export function createChartLayer(chart, LC, ctx) {
@@ -73,7 +76,7 @@ export function createChartLayer(chart, LC, ctx) {
 
   function renderMarkers() {
     if (!series || typeof LC.createSeriesMarkers !== "function") return;
-    const list = ctx.prefs().showMarkers && ctx.getChartKind() === "time" ? fillMarkers(executions, ctx.symbol(), ctx.getTimeframe()) : [];
+    const list = ctx.prefs().showMarkers && ctx.getChartKind() === "time" ? fillMarkers(executions, ctx.symbol(), ctx.getTimeframe(), { buy: C.up, sell: C.down }) : [];
     if (!markersApi) markersApi = LC.createSeriesMarkers(series, list);
     else markersApi.setMarkers(list);
   }
@@ -154,7 +157,7 @@ export function createChartLayer(chart, LC, ctx) {
   const pills = createOrderPills(ctx.wrap, {
     chartEl,
     priceToY: (p) => priceToY(p),
-    axisWidth: () => { try { return chart.priceScale("right").width(); } catch { return 60; } },
+    axisWidth: () => { try { return chart.priceScale(look.side).width(); } catch { return 60; } },
     lines: () => lines,
     dragging: () => (drag ? { key: drag.line.key, price: drag.price, note: drag.note } : null),
     onGrab: (line) => startDrag(line),

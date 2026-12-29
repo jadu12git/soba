@@ -1,0 +1,56 @@
+/* SOBA's colors. Every module uses these names, never a color of its own, so a theme changes the
+   whole app at once. <html data-theme="dark|light"> picks the set; the boot script in demo.html
+   writes it before the first paint. The accent, text size and spacing are set by theme.js.
+
+   bg0 (page) ... bg8 (strong lines)    tx0 (text) ... tx4 (disabled)
+   *-fg: the color as text              *-tint: a quiet background of that color
+   up/down: buy, sell, candles          good/bad: profit, loss, passed, failed
+   ink: white on dark, black on light. #fff and #1d1f24 are used on purpose in the white menus. */
+:root, :root[data-theme="dark"], [data-tone="dark"] {
+  color-scheme: dark;
+  --bg0:#0f1115; --bg1:#12151b; --bg2:#171a21; --bg3:#1b1f27; --bg4:#232834; --bg5:#2a303c; --bg6:#2e3442; --bg7:#3a4252; --bg8:#4b5260;
+  --tx0:#e6e8eb; --tx1:#c9ced6; --tx2:#aab2bf; --tx3:#8b93a1; --tx4:#6b7383; --ink:#ffffff;
+  --accent:#ff7a1a; --on-accent:#1b1b1b; --accent-fg:var(--accent); --accent-strong:#e5620a; --accent-on-white:#c04d00;
+  --accent-text:color-mix(in srgb, var(--accent) 57%, #fff); --accent-line:color-mix(in srgb, var(--accent) 32%, var(--bg2));
+  --accent-tint:color-mix(in srgb, var(--accent) 9%, var(--bg2)); --accent-wash:color-mix(in srgb, var(--accent) 11%, #fff);
+  --up:#26a69a; --up-fg:#26a69a; --up-deep:#1a7068; --down:#ef5350; --down-fg:#ef5350; --down-deep:#b23a37;
+  --good:#4caf8f; --good-fg:#4caf8f; --good-text:#8fd3b6; --good-tint:color-mix(in srgb, var(--good) 28%, var(--bg1));
+  --bad:#ef6b67; --bad-fg:#ef6b67; --bad-text:#ff9a94; --bad-tint:color-mix(in srgb, var(--bad) 26%, var(--bg1));
+  --warn:#f5b942; --warn-fg:#ffc65c; --warn-text:#ffd58a; --warn-tint:color-mix(in srgb, var(--warn) 20%, var(--bg1));
+  --info:#5b9cf6; --info-fg:#5b9cf6; --info-text:#7fb3ff; --info-tint:#17202f; --violet:#c79bff; --pink:#d9557f;
+  --chart-bg:#0f1115; --chart-grid:#1c202a;
+}
+:root[data-theme="light"], [data-tone="light"] {
+  color-scheme: light;
+  --bg0:#f4f5f7; --bg1:#fafbfc; --bg2:#ffffff; --bg3:#f1f3f6; --bg4:#e6e9ee; --bg5:#dcdfe6; --bg6:#cdd2db; --bg7:#b4bcc8; --bg8:#8d95a3;
+  --tx0:#14171d; --tx1:#2c3340; --tx2:#454e5d; --tx3:#58616f; --tx4:#7a8290; --ink:#000000;
+  --accent-fg:#b04600; --accent-text:color-mix(in srgb, var(--accent-fg) 88%, #000); --accent-line:color-mix(in srgb, var(--accent) 45%, #fff);
+  --accent-tint:color-mix(in srgb, var(--accent) 10%, #fff);
+  --up-fg:#0b6f65; --down-fg:#c0282d; --good:#2f9b78; --good-fg:#0d6e50; --good-text:#0d6547; --good-tint:color-mix(in srgb, var(--good) 18%, #fff);
+  --bad:#dd4a45; --bad-fg:#b9282b; --bad-text:#a8201f; --bad-tint:color-mix(in srgb, var(--bad) 16%, #fff);
+  --warn:#d99a10; --warn-fg:#805400; --warn-text:#754c00; --warn-tint:color-mix(in srgb, var(--warn) 20%, #fff);
+  --info:#2f6fdb; --info-fg:#1f5cc4; --info-text:#1b52b0; --info-tint:#e8effc; --violet:#7a3fd0; --pink:#b8305e;
+  --chart-bg:#ffffff; --chart-grid:#e9ecf1;
+}
+/* Colors for profit and loss that stay apart with a color-vision deficiency. Signs, arrows and
+   words say the same everywhere, so no meaning hangs on the color alone. */
+:root[data-pnl="deuteranopia"], :root[data-pnl="deuteranopia"] [data-tone="dark"] { --up:#4c9aff; --up-fg:#6aabff; --up-deep:#1d5fb8; --good:#4c9aff; --good-fg:#6aabff; --good-text:#a5ccff; --down:#e8a33d; --down-fg:#e8a33d; --down-deep:#8a5600; --bad:#e8a33d; --bad-fg:#e8a33d; --bad-text:#f5cd8f; }
+:root[data-pnl="tritanopia"], :root[data-pnl="tritanopia"] [data-tone="dark"] { --up:#22b8cf; --up-fg:#22b8cf; --up-deep:#0b6b79; --good:#22b8cf; --good-fg:#22b8cf; --good-text:#8fdbe6; --down:#f0466b; --down-fg:#f36a88; --down-deep:#b0274a; --bad:#f0466b; --bad-fg:#f36a88; --bad-text:#ffa3b6; }
+:root[data-pnl="mono"], :root[data-pnl="mono"] [data-tone="dark"] { --up:#dfe3e9; --up-fg:#dfe3e9; --up-deep:#4b5260; --good:#dfe3e9; --good-fg:#dfe3e9; --good-text:#eef0f3; --down:#7b8598; --down-fg:#a7b0be; --down-deep:#4b5260; --bad:#7b8598; --bad-fg:#a7b0be; --bad-text:#c3cad4; }
+:root[data-theme="light"][data-pnl="deuteranopia"], :root[data-pnl="deuteranopia"] [data-tone="light"] { --up:#2673d9; --up-fg:#1b5cb3; --good:#2673d9; --good-fg:#1b5cb3; --good-text:#17509c; --down:#c97a00; --down-fg:#8a5300; --bad:#c97a00; --bad-fg:#8a5300; --bad-text:#7a4900; }
+:root[data-theme="light"][data-pnl="tritanopia"], :root[data-pnl="tritanopia"] [data-tone="light"] { --up:#0f91a5; --up-fg:#0a6675; --good:#0f91a5; --good-fg:#0a6675; --good-text:#095a67; --down:#d62e55; --down-fg:#b0204a; --bad:#d62e55; --bad-fg:#b0204a; --bad-text:#9c1b41; }
+:root[data-theme="light"][data-pnl="mono"], :root[data-pnl="mono"] [data-tone="light"] { --up:#3a4252; --up-fg:#2c3340; --good:#3a4252; --good-fg:#2c3340; --good-text:#14171d; --down:#8d95a3; --down-fg:#58616f; --bad:#8d95a3; --bad-fg:#58616f; --bad-text:#4b5260; }
+
+/* Accessibility and spacing choices. */
+:root[data-contrast="high"][data-theme="dark"] { --bg0:#000; --bg1:#050608; --bg2:#0a0c10; --bg5:#6b7383; --bg6:#7b8598; --bg7:#9aa3b2; --bg8:#aab2bf; --tx0:#fff; --tx1:#f2f4f7; --tx2:#dfe3e9; --tx3:#c9ced6; --tx4:#aab2bf; --bad-fg:#ff8a85; --down-fg:#ff8a85; --up-fg:#4fd6c8; --good-fg:#6fdcb6; }
+:root[data-contrast="high"][data-theme="light"] { --bg0:#fff; --bg1:#fff; --bg3:#f4f5f7; --bg5:#58616f; --bg6:#454e5d; --bg7:#2c3340; --bg8:#14171d; --tx0:#000; --tx1:#000; --tx2:#14171d; --tx3:#2c3340; --tx4:#454e5d; --accent-fg:#8a3600; }
+:root[data-density="compact"] { --d:.7; }
+:root[data-density="spacious"] { --d:1.35; }
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; }
+:root[data-focus="strong"] :focus-visible { outline:3px solid var(--ink) !important; outline-offset:2px !important; box-shadow:0 0 0 6px var(--accent) !important; }
+:root[data-underline="on"] a, :root[data-underline="on"] .ch-link { text-decoration:underline !important; }
+:root[data-targets="large"] :is(button, select, input:not([type=checkbox], [type=radio], [type=range]), [role=tab], [role=option], [role=menuitem]) { min-height:40px; }
+:root[data-targets="large"] :is(button) { min-width:32px; }
+:root[data-targets="large"] input:is([type=checkbox], [type=radio]) { min-width:22px; min-height:22px; }
+.no-ohlc .drw-ohlc, .no-ind-legend .ind-legend { display:none !important; }
+[data-tone] { color:var(--tx0); }

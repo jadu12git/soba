@@ -22,6 +22,9 @@
 //   * incremental updates: closed candles are converted once and cached; each live tick only
 //     recomputes the forming candle's point(s).
 
+import { C, alpha } from "./theme.js";
+import { look } from "./chart-look.js";
+import { chartTime, chartTick } from "./format.js";
 import {
   getChartType, DEFAULT_TYPE, UP, DOWN, normalizeCandle, ohlcPoint, closePoint, hollowPoint, customPoint,
   heikinAshiPoint, renkoBrickSize, createRenko, createLineBreak, bricksToPoints, decimalsOf, defaultOptions,
@@ -29,7 +32,6 @@ import {
 import { OrderFlowView } from "./order-flow-series.js";
 import { createFootprintStore, tfMs, largerTf, autoTpoSession, autoTpoPeriod, SESSION_CHOICES, PERIOD_CHOICES } from "./order-flow.js";
 
-const ORANGE = "#ff7a1a";
 const MAX_CANDLES = 6000;   // keep at most this many closed candles in memory, then trim to KEEP_CANDLES
 const KEEP_CANDLES = 5000;
 
@@ -95,39 +97,53 @@ function drawHlcArea(ctx, bars, X, y, hr) {
   bars.forEach((b, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, X(b), y(b.originalData.high)));
   for (let i = bars.length - 1; i >= 0; i--) ctx.lineTo(X(bars[i]), y(bars[i].originalData.low));
   ctx.closePath();
-  ctx.fillStyle = "rgba(255,122,26,0.16)";
+  ctx.fillStyle = alpha(C.accent, 0.16);
   ctx.fill();
   const line = (key, color, width) => {
     ctx.beginPath();
     bars.forEach((b, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, X(b), y(b.originalData[key])));
     ctx.strokeStyle = color; ctx.lineWidth = width * hr; ctx.stroke();
   };
-  line("high", "rgba(38,166,154,.7)", 1);
-  line("low", "rgba(239,83,80,.7)", 1);
-  line("close", ORANGE, 2);
+  line("high", alpha(UP, 0.7), 1);
+  line("low", alpha(DOWN, 0.7), 1);
+  line("close", C.accent, 2);
 }
 
 // ---- Which series draws each chart type ----------------------------------------------------
+/** Colors and lines of the series, from the theme and your chart settings (chart-look.js). */
+function styleFor(type) {
+  const common = { priceScaleId: look.side, priceLineVisible: look.lastLine, lastValueVisible: look.lastLabel };
+  const edge = look.borders ? C.chartText : null;
+  const candle = {
+    ...common, upColor: UP, downColor: look.hollowDown ? C.chartBg : DOWN, wickUpColor: UP, wickDownColor: DOWN,
+    borderUpColor: edge ?? UP, borderDownColor: edge ?? DOWN,
+  };
+  switch (type) {
+    case "bars": return { ...common, upColor: UP, downColor: DOWN };
+    case "candles": case "heikinAshi": return { ...candle, borderVisible: look.borders || look.hollowDown, wickVisible: look.wicks };
+    case "renko": case "lineBreak": return { ...candle, borderVisible: true, wickVisible: false };
+    case "hollow": return { ...candle, borderVisible: true, wickVisible: look.wicks };
+    case "area": return { ...common, lineColor: C.accent, topColor: alpha(C.accent, 0.35), bottomColor: alpha(C.accent, 0.02) };
+    case "baseline": return { ...common, topLineColor: UP, topFillColor1: alpha(UP, 0.28), topFillColor2: alpha(UP, 0.04), bottomLineColor: DOWN, bottomFillColor1: alpha(DOWN, 0.04), bottomFillColor2: alpha(DOWN, 0.28) };
+    default: return { ...common, color: C.accent };
+  }
+}
+
 function seriesFor(chart, LC, type, opts, ctx) {
-  const candleColors = { upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, borderUpColor: UP, borderDownColor: DOWN };
+  const style = styleFor(type.id);
   switch (type.id) {
-    case "bars": return chart.addSeries(LC.BarSeries, { upColor: UP, downColor: DOWN, openVisible: true, thinBars: false });
-    case "candles": case "heikinAshi": return chart.addSeries(LC.CandlestickSeries, { ...candleColors, borderVisible: false });
-    case "renko": case "lineBreak": return chart.addSeries(LC.CandlestickSeries, { ...candleColors, borderVisible: true, wickVisible: false });
-    case "hollow": return chart.addSeries(LC.CandlestickSeries, { ...candleColors, borderVisible: true });
-    case "line": return chart.addSeries(LC.LineSeries, { color: ORANGE, lineWidth: 2 });
-    case "lineMarkers": return chart.addSeries(LC.LineSeries, { color: ORANGE, lineWidth: 2, pointMarkersVisible: true, pointMarkersRadius: 3 });
-    case "stepLine": return chart.addSeries(LC.LineSeries, { color: ORANGE, lineWidth: 2, lineType: LC.LineType.WithSteps });
-    case "area": return chart.addSeries(LC.AreaSeries, { lineColor: ORANGE, lineWidth: 2, topColor: "rgba(255,122,26,.35)", bottomColor: "rgba(255,122,26,.02)" });
-    case "baseline": return chart.addSeries(LC.BaselineSeries, {
-      baseValue: { type: "price", price: ctx.baselinePrice },
-      topLineColor: UP, topFillColor1: "rgba(38,166,154,.28)", topFillColor2: "rgba(38,166,154,.04)",
-      bottomLineColor: DOWN, bottomFillColor1: "rgba(239,83,80,.04)", bottomFillColor2: "rgba(239,83,80,.28)", lineWidth: 2 });
+    case "bars": return chart.addSeries(LC.BarSeries, { ...style, openVisible: true, thinBars: false });
+    case "candles": case "heikinAshi": case "renko": case "lineBreak": case "hollow": return chart.addSeries(LC.CandlestickSeries, style);
+    case "line": return chart.addSeries(LC.LineSeries, { ...style, lineWidth: 2 });
+    case "lineMarkers": return chart.addSeries(LC.LineSeries, { ...style, lineWidth: 2, pointMarkersVisible: true, pointMarkersRadius: 3 });
+    case "stepLine": return chart.addSeries(LC.LineSeries, { ...style, lineWidth: 2, lineType: LC.LineType.WithSteps });
+    case "area": return chart.addSeries(LC.AreaSeries, { ...style, lineWidth: 2 });
+    case "baseline": return chart.addSeries(LC.BaselineSeries, { ...style, baseValue: { type: "price", price: ctx.baselinePrice }, lineWidth: 2 });
     case "columns": case "highLow": case "hlcArea": case "volumeCandles": {
-      return chart.addCustomSeries(new SobaCustomView(type.id, LC.customSeriesDefaultOptions), { color: ORANGE });
+      return chart.addCustomSeries(new SobaCustomView(type.id, LC.customSeriesDefaultOptions), style);
     }
     case "footprint": case "tpo": case "sessionVolumeProfile":
-      return chart.addCustomSeries(new OrderFlowView(type.id, ctx.orderFlowState, LC.customSeriesDefaultOptions), { color: ORANGE });
+      return chart.addCustomSeries(new OrderFlowView(type.id, ctx.orderFlowState, LC.customSeriesDefaultOptions), style);
     default: throw new Error(`no series for chart type ${type.id}`);
   }
 }
@@ -162,7 +178,7 @@ const brickX = (i) => i + 1;
  * @param init   { type, options, precision, tickSize }
  */
 export function createChartSeries(chart, LC, init = {}) {
-  const volume = chart.addSeries(LC.HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, color: "#3a4152", lastValueVisible: false, priceLineVisible: false });
+  const volume = chart.addSeries(LC.HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, color: C.bg7 ?? C.bg6, lastValueVisible: false, priceLineVisible: false });
   chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
   // Raw market data, exactly as the server sent it (numbers instead of strings).
@@ -264,7 +280,7 @@ export function createChartSeries(chart, LC, init = {}) {
   }
 
   const showVolume = () => type.kind === "time" && type.id !== "footprint" && type.id !== "tpo";
-  function vbar(c) { return { time: c.time, value: c.volume, color: c.close >= c.open ? "#1f4d49" : "#5a2a2a" }; }
+  function vbar(c) { return { time: c.time, value: c.volume, color: alpha(c.close >= c.open ? UP : DOWN, 0.36) }; }
   function drawVolume() {
     // Volume bars sit on the real time axis, so they only make sense for time-based types.
     // The footprint already shows each candle's volume row by row, and TPO is about time, not
@@ -295,14 +311,9 @@ export function createChartSeries(chart, LC, init = {}) {
   function applyAxisLabels() {
     // Time types: the normal time axis. Price types: show when each brick formed.
     const real = (t) => (type.kind === "price" ? brickTimes[t - 1] : t);
-    const fmt = (sec, withTime) => {
-      if (sec === undefined) return "";
-      const iso = new Date(sec * 1000).toISOString();
-      return withTime ? iso.slice(0, 10) + " " + iso.slice(11, 16) : iso.slice(11, 16);
-    };
     chart.applyOptions({
-      localization: { timeFormatter: (t) => fmt(real(t), true) + " UTC" },
-      timeScale: { tickMarkFormatter: (t) => (type.kind === "price" ? fmt(real(t), false) : null) },
+      localization: { timeFormatter: (t) => (real(t) === undefined ? "" : chartTime(real(t) * 1000, "full")) },
+      timeScale: { tickMarkFormatter: (t, kind) => (type.kind === "price" ? (real(t) === undefined ? "" : chartTime(real(t) * 1000, "clock")) : chartTick(t * 1000, kind)) },
     });
   }
 
@@ -387,6 +398,9 @@ export function createChartSeries(chart, LC, init = {}) {
   mountSeries(null);
 
   return {
+    /** The clock, date or time zone of the settings changed: write the axis again. */
+    refreshTimes: () => applyAxisLabels(),
+
     /** The series drawing prices now (changes when the chart type changes). */
     get series() { return series; },
     get type() { return type.id; },
@@ -400,6 +414,16 @@ export function createChartSeries(chart, LC, init = {}) {
       type = next;
       options = { ...defaultOptions(type), ...(opts ?? {}) };
       mountSeries(prevKind);
+    },
+
+    /** The theme or a chart setting changed: new colors on the same candles. The market data, the
+     *  zoom and the position stay, and nothing is asked from the server. */
+    restyle() {
+      const ts = chart.timeScale(), range = ts.getVisibleLogicalRange();
+      series.applyOptions(styleFor(type.id));
+      if (type.id === "hollow") { rebuild(); drawAll(); }   // hollow candles carry their color
+      drawVolume();
+      if (range) ts.setVisibleLogicalRange(range);
     },
 
     /** Full history after (re)subscribing: candles = closed candles, formingCandle may be null. */

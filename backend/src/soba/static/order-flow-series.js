@@ -11,12 +11,10 @@
 //
 // All painting happens in "bitmap" pixels (real screen pixels), so it stays sharp on Retina.
 
+import { C } from "./theme.js";
 import { UP, DOWN } from "./chart-types.js";
 import { footprintStats, imbalance, groupBySession, sessionVolumeProfile, tpoProfile, tpoLetter, compactVolume } from "./order-flow.js";
 
-const ORANGE = "#ff7a1a";
-const TEXT = "#e6e8eb";
-const MUTED = "#8b93a1";
 const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
 const FONT = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
 
@@ -135,11 +133,11 @@ function drawFootprints(env) {
         ctx.fillRect(cellsLeft + half, top, half, h);
         const imb = imbalance(r, ratio, 2);
         ctx.textAlign = "right";
-        ctx.fillStyle = imb === "sell" ? "#ff8a80" : TEXT;
+        ctx.fillStyle = imb === "sell" ? C.badText : C.tx0;
         ctx.font = `${imb === "sell" ? "700 " : ""}${Math.round(fontPx * vr)}px ${FONT}`;
         ctx.fillText(compactVolume(r.sell), cellsLeft + half - 4 * hr, top + h / 2);
         ctx.textAlign = "left";
-        ctx.fillStyle = imb === "buy" ? "#69f0ae" : TEXT;
+        ctx.fillStyle = imb === "buy" ? C.goodText : C.tx0;
         ctx.font = `${imb === "buy" ? "700 " : ""}${Math.round(fontPx * vr)}px ${FONT}`;
         ctx.fillText(compactVolume(r.buy), cellsLeft + half + 3 * hr, top + h / 2);
       } else {
@@ -150,7 +148,7 @@ function drawFootprints(env) {
         ctx.fillRect(cellsLeft + sellW, top, Math.max(0, buyW), h);
       }
       if (r.price === s.poc) {
-        ctx.strokeStyle = ORANGE; ctx.lineWidth = Math.max(1, Math.round(hr));
+        ctx.strokeStyle = C.accent; ctx.lineWidth = Math.max(1, Math.round(hr));
         ctx.strokeRect(cellsLeft + 0.5, top + 0.5, cellsW - 1, Math.max(1, bottom - top) - 1);
       }
     }
@@ -211,12 +209,12 @@ function drawSessions(env, mode, sessions) {
     // POC (solid) and value area high / low (dashed) across the session.
     const line = (price, dash, label) => {
       const yy = Math.round(y(price)) + 0.5;
-      ctx.strokeStyle = ORANGE; ctx.lineWidth = Math.max(1, Math.round(hr * (dash ? 1 : 1.5)));
+      ctx.strokeStyle = C.accent; ctx.lineWidth = Math.max(1, Math.round(hr * (dash ? 1 : 1.5)));
       ctx.setLineDash(dash ? [4 * hr, 3 * hr] : []);
       ctx.beginPath(); ctx.moveTo(sx0, yy); ctx.lineTo(sx1, yy); ctx.stroke();
       ctx.setLineDash([]);
       if (width > 70 * hr) {
-        ctx.font = `600 ${Math.round(9 * vr)}px ${FONT}`; ctx.fillStyle = ORANGE;
+        ctx.font = `600 ${Math.round(9 * vr)}px ${FONT}`; ctx.fillStyle = C.accent;
         ctx.textAlign = "right"; ctx.textBaseline = "bottom";
         ctx.fillText(label, sx1 - 3 * hr, yy - 2 * vr);
       }
@@ -225,7 +223,7 @@ function drawSessions(env, mode, sessions) {
     line(prof.vah, true, "VAH");
     line(prof.val, true, "VAL");
     // Session divider.
-    ctx.fillStyle = "rgba(255,122,26,.18)";
+    ctx.fillStyle = rgba(C.accent, 0.18);
     ctx.fillRect(sx0, 0, Math.max(1, Math.round(hr)), H);
   }
 }
@@ -255,10 +253,10 @@ function drawTpo(ctx, prof, rowSize, sx0, width, y, hr, vr) {
     const top = Math.round(y(r.price + rowSize)), bottom = Math.round(y(r.price));
     const h = Math.max(1, bottom - top);
     const inVa = i >= prof.lo && i <= prof.hi;
-    if (i === prof.pocIndex) { ctx.fillStyle = "rgba(255,122,26,.22)"; ctx.fillRect(sx0, top, r.letters.length * cw, h); }
+    if (i === prof.pocIndex) { ctx.fillStyle = rgba(C.accent, 0.22); ctx.fillRect(sx0, top, r.letters.length * cw, h); }
     r.letters.forEach((period, k) => {
       const x = sx0 + Math.round(hr) + k * cw;
-      ctx.fillStyle = inVa ? ORANGE : MUTED;
+      ctx.fillStyle = inVa ? C.accent : C.tx3;
       if (letters) ctx.fillText(tpoLetter(period), x + cw / 2, top + h / 2);
       else ctx.fillRect(x, top + (h > 3 ? 1 : 0), Math.max(1, cw - hr), Math.max(1, h - (h > 3 ? 2 : 0)));
     });

@@ -385,7 +385,11 @@ class SettingsService:
                 out["values"][k] = s.check(v)
             for name, limit in (("chart_type", 30), ("panel", 30), ("symbol", 12)):
                 if (v := data.get(name)) is not None:
-                    if not isinstance(v, str) or len(v) > limit or not v.replace("-", "").isalnum():
+                    ok = isinstance(v, str) and len(v) <= limit
+                    # An empty panel means: no panel open.
+                    if not ok or not (
+                        v.replace("-", "").isalnum() or (v == "" and name == "panel")
+                    ):
                         raise SettingError(f"has an unknown {name.replace('_', ' ')}")
                     out[name] = v
             if (v := data.get("timeframe")) is not None:

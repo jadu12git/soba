@@ -3,6 +3,7 @@
 // the author's settings, and the drawings are painted by the normal drawing code without its tools.
 // You can zoom, move, read values and hide layers. Nothing here can be changed or traded.
 
+import { C, followTheme } from "../theme.js";
 import { createChartSeries } from "../chart-series.js";
 import { getChartType } from "../chart-types.js";
 import { createCoords } from "../drawings/coords.js";
@@ -31,12 +32,13 @@ export function mountFrozenChart(el, { LC, data, wheel = true }) {
       ${inds.length || draws.length ? `<details><summary>What is on it</summary><ul style="margin:4px 0;padding-left:18px">${names.map((n) => `<li>${esc(n.label)}${Object.keys(n.params).length ? `: ${esc(Object.entries(n.params).map(([k, v]) => `${k} ${v}`).join(", "))}` : ""}</li>`).join("")}${draws.length ? `<li>${plural(draws.length, "drawing")}: ${esc([...new Set(draws.map((x) => getTool(x.type)?.name ?? x.type))].join(", "))}</li>` : ""}</ul></details>` : ""}</div>
     ${notes.length ? `<ol class="cm-cap" style="margin:0;padding:0 11px 9px 30px">${notes.map((n) => `<li>${esc(n.text)} <span>(${esc(fmtSim(n.t))})</span></li>`).join("")}</ol>` : ""}`;
   const box = el.querySelector(".cm-chart"), host = box.querySelector(".host"), ohlc = el.querySelector(".cm-ohlc");
+  let view = null;
   const chart = LC.createChart(host, {
-    layout: { background: { color: "#0f1115" }, textColor: "#c9ced6" }, grid: { vertLines: { color: "#1c202a" }, horzLines: { color: "#1c202a" } },
     timeScale: { timeVisible: true, secondsVisible: false }, crosshair: { mode: LC.CrosshairMode.Normal }, autoSize: true,
     handleScroll: { mouseWheel: wheel, vertTouchDrag: false }, handleScale: { mouseWheel: wheel },
   });
-  const view = createChartSeries(chart, LC, { type, options: type === d.chart_type ? d.chart_options : {}, precision, tickSize: +d.tick_size, tf: d.tf });
+  followTheme(chart, () => view?.restyle());
+  view = createChartSeries(chart, LC, { type, options: type === d.chart_type ? d.chart_options : {}, precision, tickSize: +d.tick_size, tf: d.tf });
   const tfSec = TF_SECONDS[d.tf] ?? 60, closed = d.last_open ? all.slice(0, -1) : all, forming = d.last_open ? all.at(-1) : null;
   view.setSnapshot(closed, forming);
   view.setPrecision?.(precision, +d.tick_size);
@@ -66,15 +68,15 @@ export function mountFrozenChart(el, { LC, data, wheel = true }) {
   }
   let marks = null;
   const setMarks = (on) => {
-    const list = on ? notes.map((n, i) => ({ time: (times.findLast((t) => t * 1000 <= n.t) ?? times[0]), position: "aboveBar", shape: "circle", color: "#ff7a1a", text: String(i + 1) })).sort((a, b) => a.time - b.time) : [];
+    const list = on ? notes.map((n, i) => ({ time: (times.findLast((t) => t * 1000 <= n.t) ?? times[0]), position: "aboveBar", shape: "circle", color: C.accent, text: String(i + 1) })).sort((a, b) => a.time - b.time) : [];
     try { marks ? marks.setMarkers(list) : (marks = LC.createSeriesMarkers(view.series, list)); } catch { /* this chart type has no markers; the list below has them */ }
   };
   if (notes.length) setMarks(true);
   if (d.markers?.length) { // a shared trade: where it was opened and closed
-    const list = d.markers.map((m) => ({ time: times.findLast((t) => t * 1000 <= m.sim_t) ?? times[0], position: m.side === "buy" ? "belowBar" : "aboveBar", shape: m.side === "buy" ? "arrowUp" : "arrowDown", color: m.side === "buy" ? "#26a69a" : "#ef5350", text: `${m.kind === "entry" ? "Entry" : m.kind === "exit" ? "Exit" : m.kind}${m.price ? ` ${m.price}` : ""}` })).sort((a, b) => a.time - b.time);
+    const list = d.markers.map((m) => ({ time: times.findLast((t) => t * 1000 <= m.sim_t) ?? times[0], position: m.side === "buy" ? "belowBar" : "aboveBar", shape: m.side === "buy" ? "arrowUp" : "arrowDown", color: m.side === "buy" ? C.up : C.down, text: `${m.kind === "entry" ? "Entry" : m.kind === "exit" ? "Exit" : m.kind}${m.price ? ` ${m.price}` : ""}` })).sort((a, b) => a.time - b.time);
     try { LC.createSeriesMarkers(view.series, list); } catch { /* the figures are in the list next to it */ }
   }
-  for (const [price, title, color] of [[d.stop, "Stop at entry", "#ef6b67"], [d.target, "Target at entry", "#4caf8f"]]) if (price) view.series.createPriceLine({ price: +price, title, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
+  for (const [price, title, color] of [[d.stop, "Stop at entry", C.bad], [d.target, "Target at entry", C.good]]) if (price) view.series.createPriceLine({ price: +price, title, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
 
   const byTime = new Map(bars.map((b) => [b.time, b]));
   const say = (b) => { ohlc.textContent = `${fmtSim(b.time * 1000)}  O ${b.open.toFixed(precision)}  H ${b.high.toFixed(precision)}  L ${b.low.toFixed(precision)}  C ${b.close.toFixed(precision)}`; };

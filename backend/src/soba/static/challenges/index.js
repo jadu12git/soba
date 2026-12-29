@@ -16,6 +16,7 @@
 // open; nothing in this folder can change a limit, a balance or a result. Live values arrive in
 // the `challenge` block of the existing account channel, on the page's one WebSocket.
 
+import { registerShortcut } from "../shortcuts.js";
 import { createChallengesApi } from "./api.js";
 import { createAccounts } from "./accounts.js";
 import { createBar } from "./bar.js";
@@ -87,13 +88,7 @@ export function addChallenges(opts) {
     onShow() { panel?.onShow(); },
     onHide() { panel?.onHide(); },
   });
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyC") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    e.preventDefault();
-    opts.sidebar.toggle("challenges");
-  });
+  registerShortcut({ id: "panel.challenges", label: "Trading Challenges", group: "Panels", keys: "Alt+KeyC", run: () => opts.sidebar.toggle("challenges") });
   // While the connection is down the numbers on screen are old: say so within a few seconds.
   let was = true, restoring = null;
   setInterval(() => {
@@ -115,6 +110,7 @@ export function addChallenges(opts) {
     api, accounts, openWorkspace,
     get panel() { return panel; },
     get workspace() { return workspace; },
+    async reloadPrefs() { prefs = await api.prefs(); redraw(); },
     /** After the page has loaded: preferences, and back to the challenge that was on screen. */
     async start() {
       if (!trading.client.token) return;   // a first visit has no challenges

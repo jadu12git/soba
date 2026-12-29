@@ -2,6 +2,7 @@
 // is never saved and never part of your drawings. "Add to my chart" turns the ones you ticked into
 // normal drawings named "Coach: ...", in one step of the drawing tools' own undo.
 
+import { C, alpha } from "../theme.js";
 import { NOTE_COLOR, esc, noteShape, notesMismatch, notesToDrawings, plural } from "./model.js";
 import { withAlpha, labelBox } from "../drawings/registry.js";
 import { newId } from "../drawings/store.js";
@@ -35,7 +36,7 @@ export function createChartNotes({ wrap, drawings, getSeries, page, storage = gl
         ctx.fillStyle = withAlpha(NOTE_COLOR, 0.1); ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
       } else { ctx.beginPath(); ctx.arc(a.x, a.y, 6, 0, Math.PI * 2); ctx.stroke(); }
       ctx.setLineDash([]);
-      labelBox(ctx, [`AI: ${n.label}`], a.x + 8, Math.min(a.y, b.y) - 22, { color: "#dbe7ff", bg: "rgba(23,32,47,.94)", border: NOTE_COLOR, size: 11, pad: 5, clampWidth: size.width });
+      labelBox(ctx, [`AI: ${n.label}`], a.x + 8, Math.min(a.y, b.y) - 22, { color: C.tx0, bg: alpha(C.bg2, 0.94), border: NOTE_COLOR, size: 11, pad: 5, clampWidth: size.width });
       ctx.restore();
     }
   }

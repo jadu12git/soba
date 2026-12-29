@@ -52,6 +52,7 @@ from soba.market.runtime import MarketConfig, MarketRuntime
 from soba.practice.service import PracticeMarkets
 from soba.settings.owners import owners as setting_owners
 from soba.settings.personal import Personal
+from soba.settings.registry import PATH as REGISTRY_JSON
 from soba.settings.service import SettingsService
 from soba.streaming.gateway import StreamConnection
 from soba.streaming.hub import Hub
@@ -315,6 +316,9 @@ def create_app(
     app.mount(f"/static/v/{version}", StaticFiles(directory=STATIC), name="static-versioned")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     demo_html = (STATIC / "demo.html").read_text().replace('"/static/', f'"/static/v/{version}/')
+    # The definitions of the settings come with the page: it can show them without waiting, and
+    # there is one list for the server and the browser.
+    demo_html = demo_html.replace("/*registry*/", REGISTRY_JSON.read_text().replace("</", "<\\/"))
 
     # The page itself must also never come from the cache, or it would point at old versions.
     @app.middleware("http")

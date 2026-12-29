@@ -14,6 +14,7 @@
 // The server grades everything, awards XP once per milestone and estimates mastery from graded
 // evidence only. Opening the Academy never pauses the market or touches positions.
 
+import { registerShortcut } from "../shortcuts.js";
 import { createAcademyApi } from "./api.js";
 import { createAcademyPanel, CAP_ICON } from "./panel.js";
 import { createAcademyWorkspace } from "./workspace.js";
@@ -47,13 +48,7 @@ export function addAcademy(opts) {
     onHide() { panel?.onHide(); },
   });
 
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyA") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    e.preventDefault();
-    opts.sidebar.toggle("academy");
-  });
+  registerShortcut({ id: "panel.academy", label: "Trading Academy", group: "Panels", keys: "Alt+KeyA", run: () => opts.sidebar.toggle("academy") });
 
   /** Open what a part of the app links to (e.g. "analytics:expectancy"). */
   async function learn(key) {
@@ -81,6 +76,7 @@ export function addAcademy(opts) {
     get panel() { return panel; },
     get workspace() { return workspace; },
     openWorkspace,
+    reloadPrefs() { contexts = null; panel?.onShow(); },
     learn,
     /** Label for a contextual "Learn" link, or null (none, or turned off in the settings). */
     async learnLabel(key) { return ((contexts ?? (await loadContexts()))[key]) ?? null; },

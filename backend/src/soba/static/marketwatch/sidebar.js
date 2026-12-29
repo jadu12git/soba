@@ -14,6 +14,8 @@
 // Preferences (open or closed, which module, width) are saved in localStorage
 // ("soba.sidebar.v1"): they describe this screen, so they stay on this device.
 
+import { onShortcuts, shortcutOf, shortcutText, known } from "../shortcuts.js";
+
 const KEY = "soba.sidebar.v1";
 export const MIN_W = 240, MAX_W = 560, DEFAULT_W = 330, RAIL_W = 44;
 const MOBILE = "(max-width: 700px)";
@@ -35,20 +37,22 @@ export function loadSidebarPrefs(storage = globalThis.localStorage) {
 
 const CSS = `
 .rsb { display:flex; flex:none; height:100%; position:relative; z-index:7; }
-.rsb-panel { width:0; overflow:hidden; background:#171a21; border-left:1px solid #222733; position:relative;
+.rsb-panel { width:0; overflow:hidden; background:var(--bg2); border-left:1px solid var(--bg4); position:relative;
   transition:width .18s ease; display:flex; flex-direction:column; min-height:0; }
 .rsb.open .rsb-panel { width:var(--rsb-w); }
 .rsb.resizing .rsb-panel { transition:none; }
 .rsb-inner { width:var(--rsb-w); height:100%; display:flex; flex-direction:column; min-height:0; }
 .rsb-grip { position:absolute; left:0; top:0; bottom:0; width:7px; cursor:col-resize; z-index:3; touch-action:none; }
-.rsb-grip:hover, .rsb-grip:focus-visible, .rsb.resizing .rsb-grip { background:rgba(255,122,26,.35); outline:none; }
-.rsb-rail { width:${RAIL_W}px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0;
-  background:#171a21; border-left:1px solid #222733; }
-.rsb-btn { width:36px; height:36px; display:grid; place-items:center; border:none; border-radius:6px; background:transparent; color:#c9ced6; cursor:pointer; padding:0; }
+.rsb-grip:hover, .rsb-grip:focus-visible, .rsb.resizing .rsb-grip { background:color-mix(in srgb, var(--accent) 35%, transparent); outline:none; }
+.rsb-rail { width:${RAIL_W}px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px; padding:calc(6px*var(--d,1)) 0;
+  background:var(--bg2); border-left:1px solid var(--bg4); }
+.rsb-mods { display:flex; flex-direction:column; align-items:center; gap:2px; flex:1 1 auto; min-height:0; overflow-y:auto; scrollbar-width:none; width:100%; }
+.rsb-foot { flex:none; display:flex; flex-direction:column; align-items:center; width:100%; padding-top:calc(5px*var(--d,1)); border-top:1px solid var(--bg6); }
+.rsb-btn { flex:none; width:36px; height:36px; display:grid; place-items:center; border:none; border-radius:6px; background:transparent; color:var(--tx1); cursor:pointer; padding:0; }
 .rsb-btn svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.rsb-btn:hover { background:rgba(255,255,255,.07); color:#fff; }
-.rsb-btn:focus-visible { outline:2px solid #ff7a1a; outline-offset:-2px; }
-.rsb-btn[aria-pressed="true"] { color:#ff7a1a; background:rgba(255,122,26,.12); }
+.rsb-btn:hover { background:color-mix(in srgb, var(--ink) 7%, transparent); color:var(--ink); }
+.rsb-btn:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.rsb-btn[aria-pressed="true"] { color:var(--accent-fg); background:color-mix(in srgb, var(--accent) 12%, transparent); }
 .rsb-mod { display:flex; flex-direction:column; flex:1; min-height:0; }
 .rsb-mod[hidden] { display:none; }
 .rsb-backdrop { display:none; }
@@ -68,12 +72,13 @@ export function createSidebar(host, { storage = globalThis.localStorage, onResiz
     const s = document.createElement("style"); s.id = "rsb-css"; s.textContent = CSS; document.head.appendChild(s);
   }
   const prefs = loadSidebarPrefs(storage);
-  const save = () => { try { storage?.setItem(KEY, JSON.stringify(prefs)); } catch { /* private mode */ } };
+  const subs = new Set();
+  const save = () => { try { storage?.setItem(KEY, JSON.stringify(prefs)); } catch { /* private mode */ } for (const fn of subs) fn(); };
   const modules = new Map();   // id -> { label, icon, shortcut, el, mount, mounted, onShow, onHide }
 
   host.classList.add("rsb");
   host.innerHTML = `<div class="rsb-backdrop"></div><div class="rsb-panel" id="rsb-panel"><div class="rsb-grip" role="separator" aria-orientation="vertical" aria-label="Resize panel" tabindex="0"></div><div class="rsb-inner"></div></div>` +
-    `<nav class="rsb-rail" aria-label="Right sidebar"></nav>`;
+    `<nav class="rsb-rail" aria-label="Right sidebar"><div class="rsb-mods"></div><div class="rsb-foot"></div></nav>`;
   const panel = host.querySelector(".rsb-panel"), inner = host.querySelector(".rsb-inner");
   const rail = host.querySelector(".rsb-rail"), grip = host.querySelector(".rsb-grip");
   host.querySelector(".rsb-backdrop").onclick = () => close();
@@ -174,10 +179,12 @@ export function createSidebar(host, { storage = globalThis.localStorage, onResiz
       button.setAttribute("aria-pressed", "false");
       button.setAttribute("aria-controls", "rsb-panel");
       button.setAttribute("aria-label", mod.label);
-      button.title = mod.shortcut ? `${mod.label} (${mod.shortcut})` : mod.label;
       button.innerHTML = mod.icon;
       button.onclick = () => toggle(mod.id);
-      rail.appendChild(button);
+      // The settings gear stays at the very bottom, below a line, however many icons there are.
+      rail.querySelector(mod.foot ? ".rsb-foot" : ".rsb-mods").appendChild(button);
+      const tip = () => { const k = shortcutText(`panel.${mod.id}`) || (shortcutOf(`panel.${mod.id}`) === "" && known(`panel.${mod.id}`) ? "" : mod.shortcut); button.title = k ? `${mod.label} (${k})` : mod.label; };
+      tip(); onShortcuts(tip);
       const el = document.createElement("section");
       el.className = "rsb-mod";
       el.hidden = true;
@@ -191,6 +198,9 @@ export function createSidebar(host, { storage = globalThis.localStorage, onResiz
     get isOpen() { return host.classList.contains("open"); },
     get module() { return host.classList.contains("open") ? prefs.module : null; },
     get width() { return prefs.width; },
+    get modules() { return [...modules].map(([id, m]) => ({ id, label: m.label })); },
+    /** fn() after a panel opened, closed or got another width. */
+    onChange(fn) { subs.add(fn); },
     setWidth(w) { prefs.width = w; applyWidth(); save(); onResize?.(); },
   };
 }

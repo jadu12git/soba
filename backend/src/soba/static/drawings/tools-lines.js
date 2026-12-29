@@ -1,6 +1,7 @@
 // Line tools: trend line, ray, extended line, arrow line, horizontal line and ray, vertical line,
 // cross line and parallel channel. See registry.js for what each field means.
 
+import { C } from "../theme.js";
 import { registerTool, stroke, line, arrowHead, labelBox, hitLine, withAlpha } from "./registry.js";
 import { extendSegment, measure, formatDuration, signed, parallelChannel } from "./geometry.js";
 
@@ -71,7 +72,7 @@ function axisTime(d, api) { return { time: [{ t: d.anchors[0].t, color: d.style.
 function textOnLine(ctx, d, x, y) {
   const txt = d.settings.text;
   if (!txt) return;
-  labelBox(ctx, [txt], x, y - 22, { color: d.style.color, bg: "rgba(15,17,21,.75)", size: 12 });
+  labelBox(ctx, [txt], x, y - 22, { color: d.style.color, bg: withAlpha(C.chartBg, 0.75), size: 12 });
 }
 
 registerTool({

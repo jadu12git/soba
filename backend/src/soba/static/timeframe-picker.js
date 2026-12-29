@@ -47,51 +47,51 @@ const STORAGE_KEY = "soba.timeframePicker.v1";                   // where the br
 // Soba's colors are orange and white. The bar sits on the dark page header; the dropdown is a
 // white card with orange highlights.
 const CSS = `
-  .tfp { --tfp-orange:#ff7a1a; --tfp-orange-dark:#e5620a; --tfp-orange-soft:#fff1e6;
+  .tfp { --tfp-orange:var(--accent); --tfp-orange-dark:var(--accent-on-white); --tfp-orange-soft:var(--accent-wash);
     position:relative; display:flex; align-items:center; gap:2px; }
   .tfp-bar { display:flex; gap:2px; }
   .tfp button { font:inherit; cursor:pointer; }
-  .tfp-quick { background:transparent; border:1px solid transparent; color:#e6e8eb; border-radius:6px;
-    padding:5px 9px; min-width:36px; }
-  .tfp-quick:hover { background:rgba(255,255,255,.08); }
-  .tfp-quick.recent { color:#a9b0bc; font-style:italic; }        /* recently used, not a favorite */
-  .tfp-quick[aria-pressed="true"] { background:var(--tfp-orange); color:#1b1b1b; font-style:normal; }
+  .tfp-quick { background:transparent; border:1px solid transparent; color:var(--tx0); border-radius:6px;
+    padding:calc(5px*var(--d,1)) calc(9px*var(--d,1)); min-width:36px; }
+  .tfp-quick:hover { background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .tfp-quick.recent { color:var(--tx2); font-style:italic; }        /* recently used, not a favorite */
+  .tfp-quick[aria-pressed="true"] { background:var(--tfp-orange); color:var(--on-accent); font-style:normal; }
   .tfp-toggle { display:grid; place-items:center; width:28px; height:30px; border-radius:6px;
-    background:transparent; border:1px solid transparent; color:#e6e8eb; padding:0; }
-  .tfp-toggle:hover, .tfp-toggle[aria-expanded="true"] { background:rgba(255,255,255,.08); }
+    background:transparent; border:1px solid transparent; color:var(--tx0); padding:0; }
+  .tfp-toggle:hover, .tfp-toggle[aria-expanded="true"] { background:color-mix(in srgb, var(--ink) 8%, transparent); }
   .tfp-toggle svg { width:14px; height:14px; transition:transform .15s; }
   .tfp-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
   .tfp button:focus-visible { outline:2px solid var(--tfp-orange); outline-offset:1px; }
 
   /* The dropdown: a white card under the bar. */
   .tfp-panel { position:absolute; top:calc(100% + 8px); left:0; z-index:20; width:300px;
-    background:#fff; color:#1d1f24; border-radius:12px; padding:14px;
+    background:#fff; color:#1d1f24; border-radius:12px; padding:calc(14px*var(--d,1));
     box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid var(--tfp-orange); }
   .tfp-panel[hidden] { display:none; }
   .tfp-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
-  .tfp-head h2 { margin:0; font-size:14px; font-weight:600; }
+  .tfp-head h2 { margin:0; font-size:calc(14px*var(--fs,1)); font-weight:600; }
   .tfp-edit { display:grid; place-items:center; width:30px; height:30px; border-radius:8px; padding:0;
-    background:transparent; border:1px solid transparent; color:#5b6270; }
+    background:transparent; border:1px solid transparent; color:var(--tx4); }
   .tfp-edit:hover { background:var(--tfp-orange-soft); color:var(--tfp-orange-dark); }
-  .tfp-edit[aria-pressed="true"] { background:var(--tfp-orange); color:#1b1b1b; }
+  .tfp-edit[aria-pressed="true"] { background:var(--tfp-orange); color:var(--on-accent); }
   .tfp-edit svg { width:16px; height:16px; }
-  .tfp-search { width:100%; box-sizing:border-box; padding:8px 10px; border-radius:8px; font:inherit;
+  .tfp-search { width:100%; box-sizing:border-box; padding:calc(8px*var(--d,1)) calc(10px*var(--d,1)); border-radius:8px; font:inherit;
     border:1px solid #d9dce2; background:#fafafa; color:#1d1f24; outline:none; }
   .tfp-search:focus { border-color:var(--tfp-orange); background:#fff; box-shadow:0 0 0 3px var(--tfp-orange-soft); }
-  .tfp-hint { margin:8px 0 0; font-size:12px; color:#6b7280; min-height:0; }
+  .tfp-hint { margin:8px 0 0; font-size:calc(12px*var(--fs,1)); color:var(--tx4); min-height:0; }
   .tfp-hint:empty { display:none; }
-  .tfp-group h3 { margin:14px 0 6px; font-size:11px; font-weight:600; letter-spacing:.06em;
+  .tfp-group h3 { margin:14px 0 6px; font-size:calc(11px*var(--fs,1)); font-weight:600; letter-spacing:.06em;
     text-transform:uppercase; color:#8a8f99; }
-  .tfp-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
-  .tfp-item { position:relative; padding:8px 0; border-radius:8px; border:1px solid #e4e6eb;
-    background:#f5f6f8; color:#1d1f24; }
+  .tfp-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:calc(6px*var(--d,1)); }
+  .tfp-item { position:relative; padding:calc(8px*var(--d,1)) 0; border-radius:8px; border:1px solid var(--tx0);
+    background:var(--tx0); color:#1d1f24; }
   .tfp-item:hover { border-color:var(--tfp-orange); background:var(--tfp-orange-soft); }
-  .tfp-item.current { background:var(--tfp-orange); border-color:var(--tfp-orange); color:#1b1b1b; font-weight:600; }
+  .tfp-item.current { background:var(--tfp-orange); border-color:var(--tfp-orange); color:var(--on-accent); font-weight:600; }
   .tfp-item.match { box-shadow:0 0 0 2px var(--tfp-orange); }      /* what Enter will open */
   /* The star sits on the tile's top-right corner. Filled orange = favorite. Hollow stars only show
      on hover, keyboard focus, or in edit mode, so the list stays calm. */
   .tfp-star { position:absolute; top:-7px; right:-7px; width:20px; height:20px; padding:0; display:grid;
-    place-items:center; border-radius:50%; border:none; background:#fff; color:#b9bec8;
+    place-items:center; border-radius:50%; border:none; background:#fff; color:var(--tx2);
     box-shadow:0 1px 3px rgba(0,0,0,.25); opacity:0; transition:opacity .12s; }
   .tfp-star svg { width:12px; height:12px; }
   .tfp-star[aria-pressed="true"] { color:var(--tfp-orange); opacity:1; }
@@ -101,7 +101,7 @@ const CSS = `
   .tfp-cell[hidden] { display:none; }
   .tfp-group[hidden] { display:none; }
   .tfp.editing .tfp-item { border-style:dashed; }
-  .tfp-foot { margin:12px 0 0; font-size:11px; color:#8a8f99; }
+  .tfp-foot { margin:12px 0 0; font-size:calc(11px*var(--fs,1)); color:#8a8f99; }
 `;
 
 const ICON_CHEVRON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;

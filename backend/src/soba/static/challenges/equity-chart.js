@@ -10,7 +10,7 @@ import { niceTicks, scale, nearest, panWindow, zoomWindow } from "../analytics/m
 import { describeEquity, esc, linePath, simDate, spread, stepPath, usd } from "./model.js";
 
 const NS = "http://www.w3.org/2000/svg";
-const COLOR = { equity: "#e8690f", balance: "#4a90e2", floor: "#d9557f", quiet: "#8b93a1" };
+const COLOR = { equity: "#e8690f", balance: "#4a90e2", floor: "var(--pink)", quiet: "var(--tx3)" };
 const DASH = ["7 4", "2 3", "10 3 2 3", "4 2"];
 let uid = 0;
 

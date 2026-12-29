@@ -124,7 +124,7 @@ export function renderTradeDetail(el, ctx) {
     };
     el.querySelector(".revs").onclick = async () => {
       const revs = await api.revisions(e.id);
-      openDialog("Earlier versions of this review", revs.length ? revs.map((r) => `<div class="jr-card" style="margin-bottom:6px"><div class="jr-small jr-muted">${fmtPractice(r.created_at)} · ${esc(r.status ?? "")}</div><pre style="white-space:pre-wrap;margin:4px 0 0;font:inherit;font-size:12px">${esc(Object.entries(r.review ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"))}</pre></div>`).join("") : '<p class="jr-muted">No earlier versions.</p>', { cancelLabel: "Close", wide: true });
+      openDialog("Earlier versions of this review", revs.length ? revs.map((r) => `<div class="jr-card" style="margin-bottom:6px"><div class="jr-small jr-muted">${fmtPractice(r.created_at)} · ${esc(r.status ?? "")}</div><pre style="white-space:pre-wrap;margin:4px 0 0;font:inherit;font-size:calc(12px*var(--fs,1))">${esc(Object.entries(r.review ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"))}</pre></div>`).join("") : '<p class="jr-muted">No earlier versions.</p>', { cancelLabel: "Close", wide: true });
     };
     el.querySelector(".upl").onchange = async (ev) => {
       const file = ev.target.files?.[0];

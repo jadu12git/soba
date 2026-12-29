@@ -13,6 +13,7 @@
 // It reads prices; it never creates them, and it never trades. Picking an instrument calls
 // opts.onSelect(symbol): the page switches the chart, and the order ticket follows.
 
+import { registerShortcut } from "../shortcuts.js";
 import { createFeed } from "./feed.js";
 import { createMarketApi } from "./api.js";
 import { createSidebar } from "./sidebar.js";
@@ -108,15 +109,8 @@ export function addMarketWatch(opts) {
     onShow() { panel?.focus?.(); },
   });
 
-  // Keyboard: Alt+W opens or closes Market Watch, Alt+S searches instruments. (Option on a Mac;
-  // KeyboardEvent.code is used because Option+letter types a special character there.)
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    if (e.code === "KeyW") { e.preventDefault(); sidebar.toggle("watch"); }
-    else if (e.code === "KeyS") { e.preventDefault(); openSearch("open"); }
-  });
+  registerShortcut({ id: "panel.watch", label: "Market Watch", group: "Panels", keys: "Alt+KeyW", run: () => sidebar.toggle("watch") });
+  registerShortcut({ id: "app.search", label: "Search instruments", group: "Chart", keys: "Alt+KeyS", search: "symbol market find", run: () => openSearch("open") });
 
   opts.onLearningChange?.(() => panel?.refreshLearning());
 
@@ -124,6 +118,8 @@ export function addMarketWatch(opts) {
     feed, sidebar, search,
     get panel() { return panel; },
     openSearch,
+    /** The settings changed the watchlist preferences on the server. */
+    reloadPrefs: () => panel?.reload(),
     openCompare: compare,
     /** The page switched instrument (from anywhere): highlight it and remember it as recent. */
     selected(symbol) {

@@ -4,12 +4,14 @@
 // margin. This file only formats what the server sent, keeps the page's copy of the account in
 // step with the server's events, and works out where things go on the chart.
 
+import { chartTime, num } from "../format.js";
+
 /** "1234.5" -> "$1,234.50" (always two decimals; the server already rounded). */
 export function fmtMoney(v, currency = "USD") {
   if (v === null || v === undefined || v === "") return "–";
   const x = Number(v);
   if (!Number.isFinite(x)) return "–";
-  const s = Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const s = num(Math.abs(x), 2);
   return (x < 0 ? "-" : "") + (currency === "USD" ? `$${s}` : `${s} ${currency}`);
 }
 
@@ -42,7 +44,7 @@ export function snapPrice(price, tick, precision) {
 /** Sim ms -> "2026-12-16 09:41:05 UTC". */
 export function fmtSimTime(ms) {
   if (!Number.isFinite(ms)) return "–";
-  return new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  return chartTime(ms, "exact");
 }
 
 export function fmtDuration(ms) {
@@ -311,21 +313,21 @@ export function eventMessage(ev) {
   const d = ev.data ?? {};
   switch (ev.type) {
     case "order":
-      if (d.to === "rejected") return { level: "warn", text: `Order rejected: ${d.reason ?? d.reject_code}` };
+      if (d.to === "rejected") return { level: "warn", always: true, text: `Order rejected: ${d.reason ?? d.reject_code}` };
       if (d.to === "triggered") return { level: "info", text: `${d.symbol} ${d.side} stop triggered at ${d.trigger_price}` };
       if (d.to === "cancelled" && d.reason && !["user", "oco_sibling_filled", "position_closed", "protection_removed"].includes(d.reason)) return { level: "info", text: `${d.symbol} order cancelled: ${d.reason.replaceAll("_", " ")}` };
       if (d.to === "expired") return { level: "info", text: `${d.symbol} order expired` };
       return null;
     case "execution": {
       const what = d.reason === "entry" ? "Filled" : d.reason === "stop_loss" ? "Stop loss filled" : d.reason === "take_profit" ? "Take profit filled" : d.reason === "trailing_stop" ? "Trailing stop filled" : d.reason === "liquidation" ? "Liquidated" : "Closed";
-      return { level: d.reason === "liquidation" ? "warn" : "info", text: `${what}: ${d.side} ${d.quantity} ${d.symbol} @ ${d.price}` };
+      return { level: d.reason === "liquidation" ? "warn" : "info", ...(d.reason === "liquidation" ? { always: true } : {}), text: `${what}: ${d.side} ${d.quantity} ${d.symbol} @ ${d.price}` };
     }
     case "trade.closed":
       return { level: "info", text: `${d.symbol} trade closed: ${fmtSigned(d.net_pnl)} net` };
     case "margin.warning":
-      return { level: "warn", text: d.message ?? "Margin call" };
+      return { level: "warn", always: true, text: d.message ?? "Margin call" };
     case "liquidation":
-      return { level: "warn", text: `Positions closed by the margin policy. Equity now ${fmtMoney(d.equity_after)}.` };
+      return { level: "warn", always: true, text: `Positions closed by the margin policy. Equity now ${fmtMoney(d.equity_after)}.` };
     default:
       return null;
   }

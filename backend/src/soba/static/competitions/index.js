@@ -15,6 +15,7 @@
 // The server owns everything that decides: clocks, prices, rules, scores, places, ratings. It
 // goes on while no page is open. Nothing in this folder can change a result.
 
+import { registerShortcut } from "../shortcuts.js";
 import { createCompetitionsApi } from "./api.js";
 import { createStore } from "./store.js";
 import { createAccounts } from "./accounts.js";
@@ -131,7 +132,7 @@ export function addCompetitions(opts) {
       if (store.overview.duel.waiting !== !!queue?.waiting || store.overview.duel.match !== (queue?.match ?? null)) duel.set(store.overview.duel);
       refocus();
     } else if (what === "notification") {
-      if (store.overview?.me.prefs.toasts && once(`n:${data.id}`)) say(`${data.data.title}. ${data.data.text}`);
+      if (store.overview?.me.prefs.toasts && once(`n:${data.id}`)) say(`${data.data.title}. ${data.data.text}`, "info", { event: "message" });
       soon();
     } else if (what === "match_found") { duel.set({ waiting: false, match: data.competition_id }); soon(0); }
     else if (what !== "standings") soon();
@@ -149,13 +150,7 @@ export function addCompetitions(opts) {
     onShow() { panel?.onShow(); },
     onHide() { panel?.onHide(); },
   });
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyL") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    e.preventDefault();
-    opts.sidebar.toggle("competitions");
-  });
+  registerShortcut({ id: "panel.competitions", label: "Competition", group: "Panels", keys: "Alt+KeyL", run: () => opts.sidebar.toggle("competitions") });
   let was = true;
   setInterval(() => {                     // the time left, and whether the connection is up
     const now = opts.connected();
@@ -164,6 +159,7 @@ export function addCompetitions(opts) {
   }, 1000);
 
   return {
+    async refresh() { if (trading.client.token) await store.refresh(); },
     api, store, accounts, openWorkspace, duel,
     get panel() { return panel; },
     get workspace() { return workspace; },

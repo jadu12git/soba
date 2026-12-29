@@ -57,7 +57,7 @@ export function renderReviewForm(el, ctx) {
       ${field("Lesson (one sentence)", area("lesson", v.lesson, "What will you repeat or change next time?"))}`;
     const setups = ctx.setups ?? [];
     const detailed = mode !== "detailed" ? "" : `
-      <hr style="border:none;border-top:1px solid #2a303c;width:100%">
+      <hr style="border:none;border-top:1px solid var(--bg5);width:100%">
       ${setups.length ? field("Playbook setup", `<select name="setup_id"><option value="">None</option>${setups.map((s) => `<option value="${esc(s.id)}"${s.id === v.setup_id ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>`) : ""}
       ${field("Strategy", `<input name="strategy" maxlength="100" value="${esc(v.strategy ?? "")}">`)}
       ${field("Why did you enter?", area("entry_reason", v.entry_reason, prompts[0] ?? ""))}

@@ -1,7 +1,7 @@
 // Static teaching diagrams (SVG). Each has a text description in the lesson content for screen
 // readers; colours are paired with labels so nothing depends on colour alone.
 
-const G = "#26a69a", R = "#ef5350", O = "#ff7a1a", T = "#c9ced6", M = "#8b93a1";
+const G = "var(--up)", R = "var(--down)", O = "var(--accent)", T = "var(--tx1)", M = "var(--tx3)";
 const txt = (x, y, s, o = {}) => `<text x="${x}" y="${y}" fill="${o.c ?? T}" font-size="${o.s ?? 12}" text-anchor="${o.a ?? "start"}">${s}</text>`;
 const ln = (x1, y1, x2, y2, c = M, w = 1.5, d = "") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}"${d ? ` stroke-dasharray="${d}"` : ""}/>`;
 const svg = (w, h, body) => `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">${body}</svg>`;
@@ -43,11 +43,11 @@ export const DIAGRAMS = {
     [[110, 135], [210, 100], [310, 75]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="${G}"/>`).join("") +
     txt(20, 192, "Higher highs (red dots) and higher lows (green dots): an uptrend", { c: M, s: 11 })),
   support_resistance: () => svg(460, 200,
-    `<rect x="20" y="40" width="420" height="22" fill="rgba(239,83,80,.15)"/>` + txt(26, 34, "Resistance zone (sellers appeared)", { c: R }) +
-    `<rect x="20" y="140" width="420" height="22" fill="rgba(38,166,154,.15)"/>` + txt(26, 182, "Support zone (buyers appeared)", { c: G }) +
+    `<rect x="20" y="40" width="420" height="22" fill="color-mix(in srgb, var(--down) 15%, transparent)"/>` + txt(26, 34, "Resistance zone (sellers appeared)", { c: R }) +
+    `<rect x="20" y="140" width="420" height="22" fill="color-mix(in srgb, var(--up) 15%, transparent)"/>` + txt(26, 182, "Support zone (buyers appeared)", { c: G }) +
     `<polyline points="20,150 80,52 140,148 200,48 260,152 320,55 380,145 430,90" fill="none" stroke="${T}" stroke-width="2"/>`),
   reward_risk: () => svg(460, 200,
-    `<rect x="60" y="30" width="200" height="80" fill="rgba(38,166,154,.18)"/>` + `<rect x="60" y="110" width="200" height="40" fill="rgba(239,83,80,.18)"/>` +
+    `<rect x="60" y="30" width="200" height="80" fill="color-mix(in srgb, var(--up) 18%, transparent)"/>` + `<rect x="60" y="110" width="200" height="40" fill="color-mix(in srgb, var(--down) 18%, transparent)"/>` +
     ln(60, 110, 300, 110, T, 2) + txt(306, 114, "Entry") + txt(306, 34, "Target (+2.0 = reward)", { c: G }) + txt(306, 154, "Stop (-1.0 = risk)", { c: R }) +
     txt(60, 185, "Reward-to-risk = 2.0 / 1.0 = 2 : 1", { c: O })),
   drawdown: () => svg(460, 200,

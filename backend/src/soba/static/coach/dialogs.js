@@ -21,7 +21,7 @@ export function askNotice(ctx, o) {
   return new Promise((resolve) => {
     let ok = false;
     openDialog("Before you ask the coach", `${noticeHtml(o)}
-      <h3 style="margin:12px 0 2px;font-size:13.5px">What may the coach look up by itself?</h3><p class="jr-small jr-muted" style="margin:0">All off is fine: then it sees only what you attach. Change it any time in Coach Settings.</p>
+      <h3 style="margin:12px 0 2px;font-size:calc(13.5px*var(--fs,1))">What may the coach look up by itself?</h3><p class="jr-small jr-muted" style="margin:0">All off is fine: then it sees only what you attach. Change it any time in Coach Settings.</p>
       ${o.scopes.map((s) => toggleHtml(s.id, o.consents[s.id], s.title, s.about)).join("")}`, {
       okLabel: "I understand, continue", cancelLabel: "Not now", wide: true, onClose: () => resolve(ok),
       onOk: async (r) => {

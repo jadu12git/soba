@@ -12,6 +12,7 @@
 // context you chose; SOBA's server decides what the model may read, checks what comes back, and
 // writes only what you confirm. Nothing in this folder can place or change an order.
 
+import { registerShortcut } from "../shortcuts.js";
 import { isoWeek } from "../journal/model.js";
 import { TF_SECONDS } from "../drawings/index.js";
 import { createCoachApi } from "./api.js";
@@ -153,13 +154,7 @@ export function addCoach(opts) {
     onShow() { panel?.chat.visible(!workspace?.isOpen); begin(); },
     onHide() { panel?.chat.visible(false); },
   });
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyI") return;
-    const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && !t.closest(".co")) return;
-    e.preventDefault();
-    if (!covered()) sidebar.toggle("coach");
-  });
+  registerShortcut({ id: "panel.coach", label: "AI Coach", group: "Panels", keys: "Alt+KeyI", typingIn: ".co", run: () => { if (!covered()) sidebar.toggle("coach"); } });
 
   // "Ask AI" buttons anywhere in the app (ask.js).
   document.addEventListener("click", (e) => {
@@ -187,6 +182,7 @@ export function addCoach(opts) {
     if (sel) items.push(["Ask AI about the selected drawing", () => askDrawing(sel.id)]);
     items.push(["Add this chart to my question", () => { openChat(); ctx.attachChart(); }]);
     items.push(["Share this chart with the community", () => opts.community()?.share("chart")]);
+    items.push(["Chart settings", () => opts.openSettings?.("chart")]);
     menu = document.createElement("div");
     menu.className = "co-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Chart");
     for (const [text, fn] of items) {
@@ -207,6 +203,8 @@ export function addCoach(opts) {
   });
 
   return {
+    /** The settings changed preferences or permissions on the server. */
+    async refresh() { if (opened) await session.refresh(); },
     api, session, notes, openWorkspace, ask, askDrawing,
     get panel() { return panel; }, get workspace() { return workspace; },
     /** Another account or event is on screen: the help allowed there may differ. */

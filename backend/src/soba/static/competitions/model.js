@@ -270,9 +270,9 @@ export function ratingPoints(history) {
 }
 /** Shape per division, so a badge is recognizable without its colour. */
 export const DIVISION = {
-  Bronze: ["◆", "#c98d5e"], Silver: ["◆", "#b9c1cd"], Gold: ["★", "#e6b84c"], Platinum: ["⬟", "#8fd0cf"], Diamond: ["⬢", "#93b8f5"], Master: ["✦", "#c8a4ee"], Grandmaster: ["✹", "#ff9d57"],
+  Bronze: ["◆", "#c98d5e"], Silver: ["◆", "var(--tx2)"], Gold: ["★", "#e6b84c"], Platinum: ["⬟", "var(--good-text)"], Diamond: ["⬢", "#93b8f5"], Master: ["✦", "#c8a4ee"], Grandmaster: ["✹", "var(--accent-text)"],
 };
-export const divisionMark = (label) => DIVISION[String(label ?? "").split(" ")[0]] ?? ["◇", "#aab2bf"];
+export const divisionMark = (label) => DIVISION[String(label ?? "").split(" ")[0]] ?? ["◇", "var(--tx2)"];
 
 /** Competition accounts to offer as a scope in the journal and the analytics. */
 export function scopeOptions(accounts) {

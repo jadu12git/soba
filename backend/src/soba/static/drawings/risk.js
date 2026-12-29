@@ -17,6 +17,8 @@
 //   risking 1% of 10,000 = 100 ... is less than 114, so the size rounds down to 0 contracts:
 //   the planner says so instead of quietly showing a trade you can't size.
 
+import { num } from "../format.js";
+
 /** Turn the server's "trading" strings into numbers (defaults for anything missing). */
 export function tradingSpec(raw = {}) {
   const n = (v, d) => (v === undefined || v === null || !Number.isFinite(+v) ? d : +v);
@@ -115,12 +117,12 @@ export function planPosition({ side, entry, stop, target, spec, tick, spread = 0
 /** 1234.5 -> "$1,234.50" (USD) or "1,234.50 XYZ". */
 export function fmtMoney(x, currency = "USD") {
   if (x === null || x === undefined || !Number.isFinite(x)) return "?";
-  const s = Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const s = num(Math.abs(x), 2);
   return (x < 0 ? "-" : "") + (currency === "USD" ? `$${s}` : `${s} ${currency}`);
 }
 
 /** Quantity with as many decimals as the step needs: 0.125 coin, 3 contracts, 12,000 units. */
 export function fmtQty(q, step) {
   const d = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
-  return q.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  return num(q, d);
 }

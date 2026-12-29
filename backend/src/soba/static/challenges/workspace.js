@@ -93,7 +93,7 @@ export function createWorkspace(ctx) {
 
   function openAttemptHtml(a) {
     const act = primaryAction(a);
-    return `<div class="jr-card"><div class="ch-row"><b class="grow" style="font-size:15px">${esc(a.name)}</b>${statusHtml(a.status)}</div>
+    return `<div class="jr-card"><div class="ch-row"><b class="grow" style="font-size:calc(15px*var(--fs,1))">${esc(a.name)}</b>${statusHtml(a.status)}</div>
       <p class="jr-muted">Attempt ${a.number}${a.phases > 1 ? `, phase ${a.phase} of ${a.phases}` : ""}. Started from ${esc(usd(a.initial))} of virtual money.</p>
       <div class="ch-btns" style="margin-top:8px">${act ? `<button type="button" class="jr-btn" data-act="${esc(act.act)}" data-id="${esc(a.id)}">${esc(act.label)}</button>` : ""}<button type="button" class="jr-ibtn" data-attempt="${esc(a.id)}">Rules and progress</button></div></div>`;
   }

@@ -7,6 +7,7 @@
 // Handles: the entry (moves entry and start), the stop and target lines (price only) and the
 // right edge (end time only). Every number is recomputed from these on each repaint.
 
+import { C } from "../theme.js";
 import { registerTool, labelBox, withAlpha } from "./registry.js";
 import { planPosition, fmtMoney, fmtQty } from "./risk.js";
 import { signed } from "./geometry.js";
@@ -81,7 +82,7 @@ function position(side) {
       ctx.setLineDash([]); ctx.lineWidth = 1;
       ctx.strokeStyle = GREEN; ctx.beginPath(); ctx.moveTo(x1, yT); ctx.lineTo(x2, yT); ctx.stroke();
       ctx.strokeStyle = RED; ctx.beginPath(); ctx.moveTo(x1, yS); ctx.lineTo(x2, yS); ctx.stroke();
-      ctx.strokeStyle = "#e6e8eb"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x1, yE); ctx.lineTo(x2, yE); ctx.stroke();
+      ctx.strokeStyle = C.tx0; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x1, yE); ctx.lineTo(x2, yE); ctx.stroke();
 
       const plan = planFor(d, api), cur = api.trading.currency, P = api.fmtPrice, s = d.settings;
       const mid = (x1 + x2) / 2;

@@ -1,6 +1,7 @@
 // The pieces every page uses: a person's line, a post card, a verified record, buttons that act on
 // a post, and pictures that need the token. All text of people goes through richText() or esc().
 
+import { chartTime } from "../format.js";
 import { openDialog } from "../journal/ui.js";
 import { lazyChart } from "./chart.js";
 import { avatar } from "./styles.js";
@@ -21,7 +22,7 @@ export function attachmentHtml(a, { mine = false, big = false } = {}) {
   const d = a.data, off = mine ? btn("detach", "Remove", { id: a.id, cls: "ch-link" }) : "";
   if (a.kind === "image") return `<figure class="cm-att" style="margin:0" data-att="${esc(a.id)}"><div class="cm-pic-box" data-pic="${esc(a.media)}" data-alt="${esc(d.alt)}"></div><figcaption class="bd"><p class="cm-cap">${esc(d.alt)}. ${esc(d.source ?? "A picture from the author. SOBA has not checked it.")} ${off}</p></figcaption></figure>`;
   const badge = a.verified ? `<span class="cm-ver" title="${esc(d.verified_note ?? "")}">✓ Checked by SOBA</span>` : `<span class="cm-unv">Written by the author</span>`;
-  if (a.kind === "chart") return `<div class="cm-att" data-att="${esc(a.id)}"><div class="hd"><b>${esc(d.symbol)}, ${esc(d.tf)}</b><span class="jr-pill sim">Simulated market</span>${badge}${off}</div><div data-chart="${esc(a.id)}" data-big="${big ? 1 : ""}" style="min-height:${big ? 400 : 310}px"></div><p class="cm-cap" style="padding:8px 11px;border-top:1px solid #222733">Frozen at ${esc(simDate(d.observed))}. Later prices are not on this chart.</p></div>`;
+  if (a.kind === "chart") return `<div class="cm-att" data-att="${esc(a.id)}"><div class="hd"><b>${esc(d.symbol)}, ${esc(d.tf)}</b><span class="jr-pill sim">Simulated market</span>${badge}${off}</div><div data-chart="${esc(a.id)}" data-big="${big ? 1 : ""}" style="min-height:${big ? 400 : 310}px"></div><p class="cm-cap" style="padding:8px 11px;border-top:1px solid var(--bg4)">Frozen at ${esc(simDate(d.observed))}. Later prices are not on this chart.</p></div>`;
   const facts = d.facts ?? d.parts ?? [];
   return `<div class="cm-att" data-att="${esc(a.id)}"><div class="hd"><b>${esc(d.title ?? KIND_NAMES[a.kind])}</b>${d.simulated && a.kind !== "strategy" ? '<span class="jr-pill sim">Simulated</span>' : ""}${badge}${off}</div><div class="bd">
     ${d.kind_note ? `<p class="cm-cap">${esc(d.kind_note)}</p>` : ""}${d.scope ? `<p class="cm-cap"><b>Covers:</b> ${esc(d.scope)}${d.period?.label ? `, ${esc(d.period.label)}` : ""}.</p>` : ""}
@@ -32,7 +33,7 @@ export function attachmentHtml(a, { mine = false, big = false } = {}) {
     ${d.forked_from ? `<p class="cm-cap">Based on a strategy by ${d.forked_from.author ? `<button type="button" class="cm-men" data-person="${esc(d.forked_from.author.handle)}">${esc(d.forked_from.author.name)}</button>` : "another trader"}.</p>` : ""}
     <details class="cm-cap"><summary class="ch-link" style="list-style-position:inside">Source and what is not shown</summary><p class="cm-cap" style="margin-top:6px">${esc(d.source ?? "")}. ${esc(d.verified_note ?? "")} ${esc(d.simulated_note ?? "")}</p>${(d.not_shared ?? []).length ? `<p class="cm-cap">The author didn't share: ${esc(d.not_shared.join(", ").toLowerCase())}.</p>` : ""}</details></div></div>`;
 }
-const simDate = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} simulated time`;
+const simDate = (ms) => `${chartTime(ms, "stamp")} simulated time`;
 
 // ---- a post --------------------------------------------------------------------------------------------
 const AUD = { public: "", followers: "For followers", private: "Only you", group: "" };
@@ -61,7 +62,7 @@ export function postHtml(p, ctx, { full: whole = false } = {}) {
 }
 function pollHtml(p) {
   const { options, total, voted } = p.poll, open = options[0].votes !== null;
-  return `<div class="cm-types" role="group" aria-label="Poll" style="flex-direction:column">${options.map((o, i) => `<button type="button" data-cm="vote" data-id="${i}" aria-pressed="${voted === i}" ${p.author.me ? "disabled" : ""} style="text-align:left;position:relative;${open && total ? `background:linear-gradient(90deg, rgba(255,122,26,.2) ${Math.round((o.votes / total) * 100)}%, #161a21 0)` : ""}">${voted === i ? "✓ " : ""}${esc(o.text)}${open ? `<span style="float:right">${o.votes}</span>` : ""}</button>`).join("")}</div><p class="cm-cap">${plural(total, "answer")}. ${open ? "" : "You see the others' answers after your own."}</p>`;
+  return `<div class="cm-types" role="group" aria-label="Poll" style="flex-direction:column">${options.map((o, i) => `<button type="button" data-cm="vote" data-id="${i}" aria-pressed="${voted === i}" ${p.author.me ? "disabled" : ""} style="text-align:left;position:relative;${open && total ? `background:linear-gradient(90deg, color-mix(in srgb, var(--accent) 20%, transparent) ${Math.round((o.votes / total) * 100)}%, var(--bg2) 0)` : ""}">${voted === i ? "✓ " : ""}${esc(o.text)}${open ? `<span style="float:right">${o.votes}</span>` : ""}</button>`).join("")}</div><p class="cm-cap">${plural(total, "answer")}. ${open ? "" : "You see the others' answers after your own."}</p>`;
 }
 const updatesHtml = (p, c, whole) => `<div class="jr-tl" style="list-style:none">${(whole ? p.updates : p.updates.slice(-1)).map((u) => `<div style="position:relative"><b>${esc(c.update_kinds[u.kind] ?? u.kind)}</b> <span class="cm-why">${timeHtml(u.at)}</span><div class="cm-txt">${richText(u.body)}</div>${whole && u.chart ? attachmentHtml(u.chart, { big: true }) : ""}</div>`).join("")}</div><p class="cm-cap">The original above was not changed by ${p.updates.length === 1 ? "this update" : "these updates"}.</p>`;
 

@@ -15,7 +15,7 @@ export function boardTable(b, { small = false } = {}) {
 }
 
 export function ladderHtml(divisions, at) {
-  return `<ol class="ch-btns" style="list-style:none;padding:0;margin:0" aria-label="Divisions">${divisions.map((d) => `<li class="ch-tag" style="padding:4px 10px;${d.name === at ? "outline:1px solid #ff7a1a;color:#fff" : ""}"${d.name === at ? ' aria-current="true"' : ""}>${divisionHtml(d.name)}&nbsp;<span class="jr-muted">${d.from === null ? `below ${d.below}` : `from ${d.from}`}</span>${d.name === at ? '<span class="sr"> (your division)</span>' : ""}</li>`).join("")}</ol>`;
+  return `<ol class="ch-btns" style="list-style:none;padding:0;margin:0" aria-label="Divisions">${divisions.map((d) => `<li class="ch-tag" style="padding:4px 10px;${d.name === at ? "outline:1px solid var(--accent);color:var(--ink)" : ""}"${d.name === at ? ' aria-current="true"' : ""}>${divisionHtml(d.name)}&nbsp;<span class="jr-muted">${d.from === null ? `below ${d.below}` : `from ${d.from}`}</span>${d.name === at ? '<span class="sr"> (your division)</span>' : ""}</li>`).join("")}</ol>`;
 }
 
 export function mainPages(env) {
@@ -34,7 +34,7 @@ export function mainPages(env) {
       const upcoming = cat.items.filter((c) => c.mode === "live" && !c.mine).slice(0, 4);
       const best = o.recent.length ? me.recent.filter((x) => x.place).sort((a, b) => a.place - b.place)[0] : null;
       main.innerHTML = `<h2>Overview</h2>
-        ${o.active.length ? `<div class="jr-ws-cols">${o.active.map((c) => `<div class="jr-card"><div class="ch-row"><b class="grow" style="font-size:15px">${esc(c.name)}</b><span class="ch-tag">Running</span></div><p class="jr-muted">${esc(c.level)}</p><div class="ch-btns" style="margin-top:8px"><button type="button" class="jr-btn" data-enter="${esc(c.id)}">Open competition account</button><button type="button" class="jr-ibtn" data-comp="${esc(c.id)}">Standings and rules</button></div></div>`).join("")}</div>` : ""}
+        ${o.active.length ? `<div class="jr-ws-cols">${o.active.map((c) => `<div class="jr-card"><div class="ch-row"><b class="grow" style="font-size:calc(15px*var(--fs,1))">${esc(c.name)}</b><span class="ch-tag">Running</span></div><p class="jr-muted">${esc(c.level)}</p><div class="ch-btns" style="margin-top:8px"><button type="button" class="jr-btn" data-enter="${esc(c.id)}">Open competition account</button><button type="button" class="jr-ibtn" data-comp="${esc(c.id)}">Standings and rules</button></div></div>`).join("")}</div>` : ""}
         <h3 class="sec">All time</h3>
         <div class="cp-stats">${stat("Head-to-head rating", r.rating ?? "–", r.rating === null ? "no ranked match yet" : `deviation ${r.rd}${r.provisional ? ", provisional" : ""}`)}${stat("Division", divisionHtml(d.label), esc(d.note || d.next?.note || (d.next ? `${d.next.points} points to ${d.next.label}` : "")))}${stat("Highest rating", r.best ?? "–", me.highest_division ? `division ${divisionHtml(me.highest_division)}` : "")}
           ${stat("Matches", r.matches, `${r.wins} won, ${r.draws} drawn, ${r.losses} lost`)}${stat("Ranked results", me.competitions, best ? `best recent place ${ordinal(best.place)} of ${best.of}` : `${plural(me.podiums, "top 3 place")}`)}</div>
@@ -73,7 +73,7 @@ export function mainPages(env) {
         last = b;
         nav.querySelectorAll("[data-b]").forEach((x) => (x.dataset.b === picked ? x.setAttribute("aria-current", "true") : x.removeAttribute("aria-current")));
         sel.value = picked;
-        hd.innerHTML = `<h3 class="sec" style="margin:0">${esc(b.name)}</h3><p class="jr-small" style="color:#b5bcc8;margin-top:4px">${esc(b.method)}</p><p class="jr-small jr-muted">Updated ${esc(realDate(b.updated_at))}. Equal results share a rank, and the next rank is skipped.${b.me ? ` Your rank is <b>${b.me.rank}</b>.` : " You aren't on it yet."}</p>`;
+        hd.innerHTML = `<h3 class="sec" style="margin:0">${esc(b.name)}</h3><p class="jr-small" style="color:var(--tx2);margin-top:4px">${esc(b.method)}</p><p class="jr-small jr-muted">Updated ${esc(realDate(b.updated_at))}. Equal results share a rank, and the next rank is skipped.${b.me ? ` Your rank is <b>${b.me.rank}</b>.` : " You aren't on it yet."}</p>`;
         const dv = form.querySelector(".dv");
         dv.hidden = !b.divisions.length;
         if (b.divisions.length && !dv.querySelector("option")) dv.querySelector("select").innerHTML = `<option value="">All</option>${b.divisions.map((x) => `<option>${esc(x)}</option>`).join("")}`;
@@ -100,7 +100,7 @@ export function mainPages(env) {
       const r = await api.seasons();
       const tops = Object.fromEntries(await Promise.all(r.seasons.map(async (s) => [s.id, await api.board(`season:${s.id}`, { limit: 3 })])));
       if (!live()) return;
-      const card = (s) => { const b = tops[s.id], cur = s.id === r.current; return `<div class="jr-card"><div class="ch-row"><b class="grow" style="font-size:15px">${esc(s.name)}</b><span class="ch-tag">${cur ? "Current season" : s.archived_at ? "Archived" : esc(s.status)}</span></div>
+      const card = (s) => { const b = tops[s.id], cur = s.id === r.current; return `<div class="jr-card"><div class="ch-row"><b class="grow" style="font-size:calc(15px*var(--fs,1))">${esc(s.name)}</b><span class="ch-tag">${cur ? "Current season" : s.archived_at ? "Archived" : esc(s.status)}</span></div>
           <p class="jr-muted">${esc(realDate(s.starts_at))} to ${esc(realDate(s.ends_at))}. ${plural(b.total, "trader")} with a counted result.</p>
           ${s.standing ? `<p style="margin-top:6px">You: <b>${ordinal(s.standing.rank)}</b> of ${s.standing.of} with ${score(s.standing.value)} points.</p>` : '<p style="margin-top:6px">You have no counted result.</p>'}
           ${b.rows.length ? `<h3 style="margin-top:10px">${cur ? "Leading now" : "Champions"}</h3>${boardTable(b, { small: true })}` : ""}

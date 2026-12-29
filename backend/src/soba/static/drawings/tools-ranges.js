@@ -1,5 +1,6 @@
 // Price range, date range and date-and-price range: measurements you keep on the chart.
 
+import { num } from "../format.js";
 import { registerTool, labelBox, withAlpha, arrowHead } from "./registry.js";
 import { nearRect } from "./geometry.js";
 import { rulerText } from "./tools-modes.js";
@@ -18,7 +19,7 @@ function rangeLines(kind, d, api) {
   if (kind === "price") return [`${signed(m.change, api.precision)} (${signed(m.percent, 2)}%)`, `${signed(m.ticks, 0)} ticks`];
   if (kind === "date") {
     const out = [`${m.bars ?? "?"} bars, ${formatDuration(m.seconds)} simulated`, `${api.fmtTime(Math.min(a.t, b.t))} to ${api.fmtTime(Math.max(a.t, b.t))}`];
-    if (m.volume !== null) out.push(`Volume ${Math.round(m.volume).toLocaleString("en-US")} (simulated)`);
+    if (m.volume !== null) out.push(`Volume ${num(Math.round(m.volume))} (simulated)`);
     return out;
   }
   return rulerText(a, b, api);

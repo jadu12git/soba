@@ -26,6 +26,7 @@
 //
 // No DOM here except the canvas context handed to draw(), so geometry stays testable.
 
+import { C, onChart } from "../theme.js";
 import { distToSegment, extendSegment } from "./geometry.js";
 
 export const ORANGE = "#ff7a1a";
@@ -70,7 +71,7 @@ export const DASHES = { solid: [], dashed: [6, 4], dotted: [1.5, 3] };
 
 /** Set stroke color, width and dash pattern from a drawing's style. */
 export function stroke(ctx, style, widthBoost = 0) {
-  ctx.strokeStyle = style.color;
+  ctx.strokeStyle = onChart(style.color);
   ctx.lineWidth = (style.width ?? 2) + widthBoost;
   ctx.setLineDash(DASHES[style.dash] ?? []);
   ctx.lineCap = "round";
@@ -108,7 +109,7 @@ export function arrowHead(ctx, from, tip, size) {
  * A small rounded label box with one or more lines of text. Returns its box { x, y, w, h } so
  * tools can hit-test it. align: "left" | "center" | "right" relative to x.
  */
-export function labelBox(ctx, lines, x, y, { color = "#e6e8eb", bg = "rgba(23,26,33,.92)", border = null, size = 11, align = "left", weight = 500, pad = 5, clampWidth = 0 } = {}) {
+export function labelBox(ctx, lines, x, y, { color = C.tx0, bg = withAlpha(C.bg2, 0.92), border = null, size = 11, align = "left", weight = 500, pad = 5, clampWidth = 0 } = {}) {
   ctx.save();
   ctx.setLineDash([]);
   ctx.font = `${weight} ${size}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;

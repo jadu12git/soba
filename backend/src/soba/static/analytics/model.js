@@ -2,6 +2,9 @@
 // scales, downsampling, comparison wording and dashboard layouts. Nothing here computes a
 // financial metric: every number comes from the server's analytics layer (/v1/analytics).
 
+import { chartTime, realTime } from "../format.js";
+import { C, alpha } from "../theme.js";
+
 export { esc, fmtMoney, fmtSignedMoney, fmtR, fmtDuration, cap } from "../journal/model.js";
 import { esc, fmtMoney, fmtSignedMoney } from "../journal/model.js";
 
@@ -62,8 +65,8 @@ export function fmtNum(v, digits = 2) {
   if (v === null || v === undefined || v === "") return "—";
   return (+v).toFixed(digits);
 }
-export const fmtSim = (ms) => (ms == null ? "—" : new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC");
-export const fmtPractice = (ms) => (ms == null ? "—" : new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+export const fmtSim = (ms) => (ms == null ? "—" : chartTime(ms));
+export const fmtPractice = (ms) => (ms == null ? "—" : realTime(ms));
 export const fmtTime = (ms, basis) => (basis === "sim" ? fmtSim(ms) + " (sim)" : fmtPractice(ms));
 
 /** "+$12.00" with a word for screen readers and a symbol, never colour alone. */
@@ -206,9 +209,9 @@ export function sampleBadge(sample) {
 
 /** Color for a heat-map cell value v in [-m, m] (green up, red down), with lightness steps. */
 export function heatColor(v, m) {
-  if (!m || v === 0 || v === null || v === undefined) return "#1b1f27";
+  if (!m || v === 0 || v === null || v === undefined) return "var(--bg3)";
   const a = Math.min(1, Math.abs(v) / m);
-  return v > 0 ? `rgba(76,175,143,${(0.15 + a * 0.65).toFixed(2)})` : `rgba(239,107,103,${(0.15 + a * 0.65).toFixed(2)})`;
+  return alpha(v > 0 ? C.good : C.bad, (0.15 + a * 0.65).toFixed(2));
 }
 
 /** Axis label for a time tick: finer as you zoom in (simulated times are shown in UTC). */

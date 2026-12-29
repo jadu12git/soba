@@ -11,6 +11,7 @@
 //
 // This file only DRAWS. It never changes a drawing: all changes go through controller.js.
 
+import { C } from "../theme.js";
 import { getTool } from "./registry.js";
 
 // Bigger handles on touch screens, where a fingertip is far less precise than a mouse.
@@ -76,7 +77,7 @@ export function createDrawingLayer({ coords, getModel, getApi }) {
       ctx.save();
       tool.draw(ctx, d, g, fullApi(box, { preview: d === m.preview && tool.kind !== "transient" }));
       ctx.restore();
-      for (const p of g.pts) if (p) dot(ctx, p, "#ff7a1a");
+      for (const p of g.pts) if (p) dot(ctx, p, C.accent);
     }
     // Handles on selected drawings.
     if (!m.hidden) {
@@ -91,7 +92,7 @@ export function createDrawingLayer({ coords, getModel, getApi }) {
       }
     }
     if (m.snap) snapMark(ctx, m.snap);
-    if (m.dot) dot(ctx, m.dot, "#ff7a1a", 3);
+    if (m.dot) dot(ctx, m.dot, C.accent, 3);
   }
 
   function handle(ctx, p, locked) {
@@ -99,17 +100,17 @@ export function createDrawingLayer({ coords, getModel, getApi }) {
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(p.x, p.y, HANDLE_R, 0, Math.PI * 2);
-    ctx.fillStyle = "#0f1115";
+    ctx.fillStyle = C.chartBg;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = locked ? "#8b93a1" : "#ff7a1a";
+    ctx.strokeStyle = locked ? C.tx3 : C.accent;
     ctx.stroke();
     ctx.restore();
   }
   // Text and symbols have no handles: a dashed box shows they're selected.
   function outline(ctx, b) {
     ctx.save();
-    ctx.setLineDash([4, 3]); ctx.strokeStyle = "#ff7a1a"; ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = C.accent; ctx.lineWidth = 1;
     ctx.strokeRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
     ctx.restore();
   }
@@ -121,8 +122,8 @@ export function createDrawingLayer({ coords, getModel, getApi }) {
     ctx.save();
     ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI * 2);
-    ctx.strokeStyle = "#ff7a1a"; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.font = "600 10px system-ui, sans-serif"; ctx.fillStyle = "#ff7a1a"; ctx.textBaseline = "bottom";
+    ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.font = "600 10px system-ui, sans-serif"; ctx.fillStyle = C.accent; ctx.textBaseline = "bottom";
     ctx.fillText(s.label, s.x + 9, s.y - 6);
     ctx.restore();
   }
@@ -141,8 +142,8 @@ export function createDrawingLayer({ coords, getModel, getApi }) {
       if (m.selected.has(d.id) || d === m.preview) {
         // Selected drawings show every anchor's price and time, like TradingView.
         for (const a of d.anchors) {
-          if (!price.some((l) => l.p === a.p) && tool.priceLabels !== false) price.push({ p: a.p, text: api.fmtPrice(a.p), color: "#ff7a1a" });
-          if (!time.some((l) => l.t === a.t) && tool.timeLabels !== false) time.push({ t: a.t, text: api.fmtTime(a.t), color: "#ff7a1a" });
+          if (!price.some((l) => l.p === a.p) && tool.priceLabels !== false) price.push({ p: a.p, text: api.fmtPrice(a.p), color: C.accent });
+          if (!time.some((l) => l.t === a.t) && tool.timeLabels !== false) time.push({ t: a.t, text: api.fmtTime(a.t), color: C.accent });
         }
       }
       for (const l of price) priceViews.push(axisView(() => coords.priceToY(l.p), l.text, l.color));

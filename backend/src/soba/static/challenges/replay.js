@@ -3,7 +3,7 @@
 // it can't place an order. Nothing after the chosen moment is drawn, and the data ends where the
 // phase ended: later prices were never generated for it.
 
-import { UP, DOWN } from "../chart-types.js";
+import { C, followTheme } from "../theme.js";
 import { esc, groupFills, replayAt, simDate, usd } from "./model.js";
 
 const TFS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600]];
@@ -20,11 +20,12 @@ export function createReplay(host, LC, api, data) {
       <input type="range" min="0" max="1000" value="1000" aria-label="Moment in the phase"><span class="when num"></span></div>
     <p class="now" role="status" style="margin-top:6px"></p>`;
   const $ = (s) => host.querySelector(s);
+  let series = null;
   const chart = LC.createChart($(".ch-chart"), {
-    autoSize: true, layout: { background: { color: "#12151b" }, textColor: "#c9ced6", attributionLogo: false },
-    grid: { vertLines: { color: "#1b1f27" }, horzLines: { color: "#1b1f27" } }, timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#2a303c" }, rightPriceScale: { borderColor: "#2a303c" },
+    autoSize: true, layout: { attributionLogo: false }, timeScale: { timeVisible: true, secondsVisible: false },
   });
-  const series = chart.addSeries(LC.CandlestickSeries, { upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN });
+  followTheme(chart, () => series?.applyOptions({ upColor: C.up, downColor: C.down, wickUpColor: C.up, wickDownColor: C.down }));
+  series = chart.addSeries(LC.CandlestickSeries, { upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.up, wickDownColor: C.down });
   const markers = LC.createSeriesMarkers ? LC.createSeriesMarkers(series, []) : null;
   const sec = () => TFS.find(([k]) => k === tf)[1];
 
@@ -44,7 +45,7 @@ export function createReplay(host, LC, api, data) {
     const slot = (ms) => Math.floor(ms / 1000 / sec()) * sec();
     const known = new Set(s.candles.map((c) => c.time));
     const m = groupFills(s.fills, sec() * 1000).map((f) => ({ time: f.slot / 1000, position: f.side === "buy" ? "belowBar" : "aboveBar", shape: f.side === "buy" ? "arrowUp" : "arrowDown", color: f.side === "buy" ? "#4a90e2" : "#e8690f", text: `${f.entry ? "In" : "Out"} ${f.side} ${f.quantity}` }));
-    for (const b of equity.breaches) if (b.t <= t) m.push({ time: slot(b.t), position: "aboveBar", shape: "square", color: "#d9557f", text: `✕ ${b.title}` });
+    for (const b of equity.breaches) if (b.t <= t) m.push({ time: slot(b.t), position: "aboveBar", shape: "square", color: C.pink, text: `✕ ${b.title}` });
     const last = s.candles.at(-1)?.time;
     markers?.setMarkers(m.map((x) => (known.has(x.time) ? x : { ...x, time: last })).filter((x) => x.time !== undefined).sort((a, b) => a.time - b.time));
     if (fit) chart.timeScale().setVisibleLogicalRange({ from: Math.max(-2, s.candles.length - 110), to: s.candles.length + 4 });

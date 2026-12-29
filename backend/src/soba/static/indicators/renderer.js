@@ -9,6 +9,8 @@
 // This file only draws. The numbers come from engine.js, the list of indicators and their
 // settings from state.js.
 
+import { onChart } from "../theme.js";
+import { look } from "../chart-look.js";
 import { getIndicator } from "./registry.js";
 import { scaleGroup } from "./state.js";
 import { TIMEFRAME_SECONDS, effectiveTimeframe, createMtfRun } from "./mtf.js";
@@ -20,31 +22,31 @@ const LEVEL_COLOR = "rgba(139,147,161,.55)";
 
 const CSS = `
   .ind-legend { position:absolute; left:8px; z-index:4; display:flex; flex-direction:column; gap:2px;
-    max-width:calc(100% - 90px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; pointer-events:none; font:12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  .ind-row { display:flex; align-items:center; gap:6px; min-height:22px; padding:1px 4px; border-radius:6px; pointer-events:auto;
-    color:#c9ced6; white-space:nowrap; width:max-content; max-width:100%; }
-  .ind-row:hover, .ind-row:focus-within { background:rgba(23,26,33,.85); }
+    max-width:calc(100% - 90px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; pointer-events:none; font:calc(12px*var(--fs,1))/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  .ind-row { display:flex; align-items:center; gap:calc(6px*var(--d,1)); min-height:22px; padding:1px calc(4px*var(--d,1)); border-radius:6px; pointer-events:auto;
+    color:var(--tx1); white-space:nowrap; width:max-content; max-width:100%; }
+  .ind-row:hover, .ind-row:focus-within { background:color-mix(in srgb, var(--bg2) 85%, transparent); }
   .ind-row.is-hidden .ind-name, .ind-row.is-hidden .ind-vals { opacity:.45; }
-  .ind-name { color:#e6e8eb; overflow:hidden; text-overflow:ellipsis; }
+  .ind-name { color:var(--tx0); overflow:hidden; text-overflow:ellipsis; }
   .ind-name b { font-weight:600; }
-  .ind-vals { display:flex; gap:6px; font-variant-numeric:tabular-nums; }
+  .ind-vals { display:flex; gap:calc(6px*var(--d,1)); font-variant-numeric:tabular-nums; }
   .ind-vals .prov { font-style:italic; opacity:.8; }
-  .ind-note { color:#8b93a1; font-size:11px; }
+  .ind-note { color:var(--tx3); font-size:calc(11px*var(--fs,1)); }
   .ind-btns { display:flex; gap:1px; opacity:0; transition:opacity .12s; }
   .ind-row:hover .ind-btns, .ind-row:focus-within .ind-btns, .ind-pane-btns { opacity:1; }
   .ind-btn { width:22px; height:22px; display:grid; place-items:center; border:none; border-radius:5px; padding:0;
-    background:transparent; color:#aeb5c0; cursor:pointer; }
-  .ind-btn:hover { background:rgba(255,122,26,.18); color:#ff7a1a; }
-  .ind-btn:focus-visible { outline:2px solid #ff7a1a; outline-offset:-1px; opacity:1; }
+    background:transparent; color:var(--tx2); cursor:pointer; }
+  .ind-btn:hover { background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent-fg); }
+  .ind-btn:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; opacity:1; }
   .ind-btn svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   .ind-pane-btns { position:absolute; right:70px; z-index:4; display:flex; gap:1px; padding:1px; border-radius:6px;
-    background:rgba(23,26,33,.7); }
-  .ind-menu { color-scheme:light; position:fixed; z-index:40; min-width:190px; background:#fff; color:#1d1f24; border-radius:10px; padding:5px;
-    box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid #ff7a1a; font:13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  .ind-menu button { display:block; width:100%; text-align:left; padding:7px 10px; border:none; border-radius:7px; background:transparent;
+    background:color-mix(in srgb, var(--bg2) 70%, transparent); }
+  .ind-menu { color-scheme:light; position:fixed; z-index:40; min-width:190px; background:#fff; color:#1d1f24; border-radius:10px; padding:calc(5px*var(--d,1));
+    box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid var(--accent); font:calc(13px*var(--fs,1)) system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  .ind-menu button { display:block; width:100%; text-align:left; padding:calc(7px*var(--d,1)) calc(10px*var(--d,1)); border:none; border-radius:7px; background:transparent;
     color:inherit; font:inherit; cursor:pointer; }
-  .ind-menu button:hover, .ind-menu button:focus-visible { background:#fff1e6; outline:none; }
-  .ind-menu h4 { margin:4px 10px; font-size:11px; color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
+  .ind-menu button:hover, .ind-menu button:focus-visible { background:var(--accent-wash); outline:none; }
+  .ind-menu h4 { margin:4px 10px; font-size:calc(11px*var(--fs,1)); color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
 `;
 
 const ICONS = {
@@ -94,15 +96,16 @@ export function createIndicatorRenderer(chart, LC, opts) {
   // ---- series ----------------------------------------------------------------------------------
   function seriesOptions(def, out, st, on, params) {
     const vis = on && st.visible && (!out.when || out.when(params));
-    const common = { priceLineVisible: false, lastValueVisible: vis, visible: vis, title: "" };
+    const common = { priceScaleId: look.side, priceLineVisible: false, lastValueVisible: vis && look.indicatorLabels, visible: vis, title: "" };
     if (def.plot === "overlay") common.priceFormat = { type: "price", precision, minMove: 10 ** -precision };
     else common.priceFormat = { type: "price", precision: 2, minMove: 0.01 };
     if (def.range) common.autoscaleInfoProvider = () => ({ priceRange: { minValue: def.range.min, maxValue: def.range.max } });
-    if (out.type === "histogram") return { ...common, color: st.color };
+    const color = onChart(st.color);
+    if (out.type === "histogram") return { ...common, color };
     if (out.type === "dots") {
-      return { ...common, color: st.color, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: st.lineWidth, crosshairMarkerVisible: false };
+      return { ...common, color, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: st.lineWidth, crosshairMarkerVisible: false };
     }
-    return { ...common, color: st.color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, crosshairMarkerVisible: on, lineType: out.step ? 1 : 0 };
+    return { ...common, color, lineWidth: st.lineWidth, lineStyle: st.lineStyle, crosshairMarkerVisible: on, lineType: out.step ? 1 : 0 };
   }
   // Outputs drawn as series (the "object" ones are drawn by the ObjectLayer instead).
   const seriesOutputs = (def) => def.outputs.filter((o) => o.type !== "object");
@@ -148,12 +151,12 @@ export function createIndicatorRenderer(chart, LC, opts) {
   function mountObjects(m) {
     if (m.def.needs.includes("volumeAtPrice") && opts.flows) { m.flowTf = opts.getTimeframe(); m.flow = opts.flows.acquire(m.flowTf); }
     m.carrier = chart.addSeries(LC.LineSeries, {
-      color: "rgba(0,0,0,0)", lineVisible: false, pointMarkersVisible: false, lastValueVisible: false, priceLineVisible: false,
+      priceScaleId: look.side, color: "rgba(0,0,0,0)", lineVisible: false, pointMarkersVisible: false, lastValueVisible: false, priceLineVisible: false,
       crosshairMarkerVisible: false, autoscaleInfoProvider: () => null, title: "",
     }, 0);
     m.layer = new ObjectLayer(chart, {
       objects: () => objectsOf(m),
-      style: (key) => m.inst.style[key] ?? { visible: false },
+      style: (key) => { const s = m.inst.style[key]; return s ? { ...s, color: onChart(s.color) } : { visible: false }; },
       shown: () => shown(m.inst),
       precision: () => precision,
     });
@@ -211,7 +214,7 @@ export function createIndicatorRenderer(chart, LC, opts) {
     let up = x >= 0;
     if (out.colorBy === "change") { const p = valueAt(m, i - 1)?.[out.key]; up = p === null || p === undefined || x >= p; }
     else if (out.colorBy === "candle") { const b = barAt(i); up = !b || b.close >= b.open; }
-    return { time, value: x, color: up ? st.color : st.negColor };
+    return { time, value: x, color: onChart(up ? st.color : st.negColor) };
   }
 
   const shiftOf = (m, out) => (out.shift ? out.shift(m.inst.params) : 0);
@@ -423,7 +426,7 @@ export function createIndicatorRenderer(chart, LC, opts) {
             const i = base - shiftOf(m, o);
             const provisional = i === candles.length && !!f && (!m.mtf || m.run.formingProvisional);
             const pt = i >= 0 ? point(m, o, i, 0) : {};
-            const color = pt.color ?? m.inst.style[o.key].color;
+            const color = pt.color ?? onChart(m.inst.style[o.key].color);
             const text = pt.value === undefined ? "n/a" : pt.value.toFixed(digits);
             return `<span style="color:${color}" class="${provisional ? "prov" : ""}" title="${esc(o.title)}${provisional ? " (forming candle, can still change)" : ""}">${text}</span>`;
           }).join("");
@@ -520,6 +523,8 @@ export function createIndicatorRenderer(chart, LC, opts) {
   return {
     /** Chart type or timeframe changed: show/hide what applies. Never deletes settings. */
     refresh() { layout(); },
+    /** The theme or a chart setting changed: the same series with other colors. */
+    restyle() { for (const m of mounted.values()) applyVisibility(m); updateValues(); requestAnimationFrame(positionLegends); },
     /** A higher-timeframe feed changed: redraw the instances that use it (batched). */
     higherChanged() { if ([...mounted.values()].some((m) => m.mtf)) schedule("tail"); },
     /** New order flow arrived: repaint the indicators that draw it (volume profile). */

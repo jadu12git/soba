@@ -12,70 +12,70 @@ import { SOURCES } from "./math.js";
 
 const CSS = `
   .indlib-backdrop { position:fixed; inset:0; z-index:50; background:rgba(8,10,14,.55); display:grid; place-items:center;
-    opacity:0; transition:opacity .14s ease; padding:16px; }
+    opacity:0; transition:opacity .14s ease; padding:calc(16px*var(--d,1)); }
   .indlib-backdrop.open { opacity:1; }
   .indlib { color-scheme:light; width:min(860px, 100%); height:min(620px, calc(100vh - 32px)); display:flex; flex-direction:column;
-    background:#fff; color:#1d1f24; border-radius:14px; border-top:4px solid #ff7a1a; overflow:hidden;
+    background:#fff; color:#1d1f24; border-radius:14px; border-top:4px solid var(--accent); overflow:hidden;
     box-shadow:0 24px 60px rgba(0,0,0,.5); transform:translateY(8px) scale(.985); transition:transform .14s ease;
-    font:13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    font:calc(13px*var(--fs,1))/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   .indlib-backdrop.open .indlib { transform:none; }
-  .indlib header { display:flex; align-items:center; gap:10px; padding:14px 16px 10px; background:#fff; border:none; }
-  .indlib h2 { margin:0; font-size:16px; font-weight:650; flex:1; }
-  .indlib .sim { font-size:11px; font-weight:600; color:#e5620a; background:#fff1e6; border-radius:5px; padding:2px 6px; }
-  .indlib .x { width:30px; height:30px; border:none; background:transparent; border-radius:8px; cursor:pointer; color:#5b6270; font-size:20px; line-height:1; }
-  .indlib .x:hover { background:#fff1e6; color:#e5620a; }
+  .indlib header { display:flex; align-items:center; gap:calc(10px*var(--d,1)); padding:calc(14px*var(--d,1)) calc(16px*var(--d,1)) calc(10px*var(--d,1)); background:#fff; border:none; }
+  .indlib h2 { margin:0; font-size:calc(16px*var(--fs,1)); font-weight:650; flex:1; }
+  .indlib .sim { font-size:calc(11px*var(--fs,1)); font-weight:600; color:var(--accent-on-white); background:var(--accent-wash); border-radius:5px; padding:2px calc(6px*var(--d,1)); }
+  .indlib .x { width:30px; height:30px; border:none; background:transparent; border-radius:8px; cursor:pointer; color:var(--tx4); font-size:calc(20px*var(--fs,1)); line-height:1; }
+  .indlib .x:hover { background:var(--accent-wash); color:var(--accent-on-white); }
   .indlib-search { margin:0 16px 10px; position:relative; }
-  .indlib-search input { width:100%; padding:9px 12px 9px 34px; border-radius:9px; border:1px solid #d9dce2; background:#fafafa;
-    font:inherit; font-size:14px; color:#1d1f24; }
-  .indlib-search input:focus { outline:none; border-color:#ff7a1a; box-shadow:0 0 0 3px #fff1e6; background:#fff; }
+  .indlib-search input { width:100%; padding:calc(9px*var(--d,1)) calc(12px*var(--d,1)) calc(9px*var(--d,1)) calc(34px*var(--d,1)); border-radius:9px; border:1px solid #d9dce2; background:#fafafa;
+    font:inherit; font-size:calc(14px*var(--fs,1)); color:#1d1f24; }
+  .indlib-search input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-wash); background:#fff; }
   .indlib-search svg { position:absolute; left:11px; top:50%; transform:translateY(-50%); width:16px; height:16px; color:#8a8f99; }
   .indlib-body { flex:1; display:flex; min-height:0; border-top:1px solid #eceef2; }
-  .indlib nav { width:200px; flex:none; overflow-y:auto; padding:8px; border-right:1px solid #eceef2; background:#fbfbfc; }
-  .indlib nav button { display:flex; justify-content:space-between; width:100%; padding:7px 10px; border:none; border-radius:8px;
+  .indlib nav { width:200px; flex:none; overflow-y:auto; padding:calc(8px*var(--d,1)); border-right:1px solid #eceef2; background:var(--tx0); }
+  .indlib nav button { display:flex; justify-content:space-between; width:100%; padding:calc(7px*var(--d,1)) calc(10px*var(--d,1)); border:none; border-radius:8px;
     background:transparent; color:#1d1f24; font:inherit; text-align:left; cursor:pointer; }
-  .indlib nav button:hover, .indlib nav button:focus-visible { background:#fff1e6; outline:none; }
-  .indlib nav button[aria-current="true"] { background:#ff7a1a; color:#fff; font-weight:600; }
-  .indlib nav button .n { color:#8a8f99; font-size:11px; }
+  .indlib nav button:hover, .indlib nav button:focus-visible { background:var(--accent-wash); outline:none; }
+  .indlib nav button[aria-current="true"] { background:var(--accent); color:#fff; font-weight:600; }
+  .indlib nav button .n { color:#8a8f99; font-size:calc(11px*var(--fs,1)); }
   .indlib nav button[aria-current="true"] .n { color:#fff; }
   .indlib nav hr { border:none; border-top:1px solid #eceef2; margin:6px 4px; }
-  .indlib-results { flex:1; overflow-y:auto; padding:8px; overscroll-behavior:contain; }
-  .indlib-results h3 { margin:6px 8px; font-size:11px; color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
-  .indlib-item { display:flex; align-items:flex-start; gap:8px; padding:8px; border-radius:9px; cursor:pointer; }
-  .indlib-item:hover, .indlib-item.active { background:#fff1e6; }
-  .indlib-item.active { box-shadow:inset 3px 0 0 #ff7a1a; }
+  .indlib-results { flex:1; overflow-y:auto; padding:calc(8px*var(--d,1)); overscroll-behavior:contain; }
+  .indlib-results h3 { margin:6px 8px; font-size:calc(11px*var(--fs,1)); color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
+  .indlib-item { display:flex; align-items:flex-start; gap:calc(8px*var(--d,1)); padding:calc(8px*var(--d,1)); border-radius:9px; cursor:pointer; }
+  .indlib-item:hover, .indlib-item.active { background:var(--accent-wash); }
+  .indlib-item.active { box-shadow:inset 3px 0 0 var(--accent); }
   .indlib-item[aria-disabled="true"] { cursor:not-allowed; opacity:.6; }
   .indlib-item .main { flex:1; min-width:0; }
-  .indlib-item .title { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-weight:600; }
-  .indlib-item .abbr { font-size:11px; font-weight:600; color:#e5620a; border:1px solid #ffd2b0; border-radius:4px; padding:0 5px; }
-  .indlib-item .tag { white-space:nowrap; font-size:10px; font-weight:600; color:#5b6270; background:#eceef2; border-radius:4px; padding:1px 5px; text-transform:uppercase; }
-  .indlib-item .desc { color:#5b6270; margin-top:2px; }
-  .indlib-item .why { color:#b44a00; margin-top:3px; font-size:12px; }
-  .indlib-item .count { font-size:11px; color:#fff; background:#ff7a1a; border-radius:9px; padding:0 6px; }
+  .indlib-item .title { display:flex; flex-wrap:wrap; align-items:center; gap:calc(4px*var(--d,1)) calc(8px*var(--d,1)); font-weight:600; }
+  .indlib-item .abbr { font-size:calc(11px*var(--fs,1)); font-weight:600; color:var(--accent-on-white); border:1px solid color-mix(in srgb, var(--accent) 35%, #fff); border-radius:4px; padding:0 calc(5px*var(--d,1)); }
+  .indlib-item .tag { white-space:nowrap; font-size:calc(10px*var(--fs,1)); font-weight:600; color:var(--tx4); background:#eceef2; border-radius:4px; padding:1px calc(5px*var(--d,1)); text-transform:uppercase; }
+  .indlib-item .desc { color:var(--tx4); margin-top:2px; }
+  .indlib-item .why { color:var(--accent-on-white); margin-top:3px; font-size:calc(12px*var(--fs,1)); }
+  .indlib-item .count { font-size:calc(11px*var(--fs,1)); color:#fff; background:var(--accent); border-radius:9px; padding:0 calc(6px*var(--d,1)); }
   .indlib-ib { width:28px; height:28px; flex:none; border:none; border-radius:7px; background:transparent; color:#8a8f99; cursor:pointer;
     display:grid; place-items:center; }
-  .indlib-ib:hover, .indlib-ib:focus-visible { background:#ffe3cc; color:#e5620a; outline:none; }
-  .indlib-ib[aria-pressed="true"] { color:#ff7a1a; }
+  .indlib-ib:hover, .indlib-ib:focus-visible { background:var(--accent-wash); color:var(--accent-on-white); outline:none; }
+  .indlib-ib[aria-pressed="true"] { color:var(--accent-fg); }
   .indlib-ib svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
   .indlib-ib[aria-pressed="true"] svg { fill:currentColor; }
-  .indlib-doc { margin:2px 8px 10px 44px; padding:10px 12px; background:#fafafa; border-left:3px solid #ff7a1a; border-radius:6px; color:#3a3f49; }
-  .indlib-doc dl { display:grid; grid-template-columns:max-content 1fr; gap:3px 12px; margin:8px 0 0; font-size:12px; }
+  .indlib-doc { margin:2px 8px 10px 44px; padding:calc(10px*var(--d,1)) calc(12px*var(--d,1)); background:#fafafa; border-left:3px solid var(--accent); border-radius:6px; color:var(--bg7); }
+  .indlib-doc dl { display:grid; grid-template-columns:max-content 1fr; gap:calc(3px*var(--d,1)) calc(12px*var(--d,1)); margin:8px 0 0; font-size:calc(12px*var(--fs,1)); }
   .indlib-doc dt { color:#8a8f99; }
   .indlib-doc dd { margin:0; }
-  .indlib-empty { padding:40px 20px; text-align:center; color:#8a8f99; }
-  .indlib-empty b { display:block; color:#3a3f49; margin-bottom:4px; font-size:14px; }
-  .indlib footer { background:#fff; display:flex; align-items:center; gap:10px; padding:8px 16px; border-top:1px solid #eceef2; color:#5b6270; font-size:12px; min-height:38px; }
+  .indlib-empty { padding:calc(40px*var(--d,1)) calc(20px*var(--d,1)); text-align:center; color:#8a8f99; }
+  .indlib-empty b { display:block; color:var(--bg7); margin-bottom:4px; font-size:calc(14px*var(--fs,1)); }
+  .indlib footer { background:#fff; display:flex; align-items:center; gap:calc(10px*var(--d,1)); padding:calc(8px*var(--d,1)) calc(16px*var(--d,1)); border-top:1px solid #eceef2; color:var(--tx4); font-size:calc(12px*var(--fs,1)); min-height:38px; }
   .indlib footer .status { flex:1; }
-  .indlib-tpl { display:flex; gap:6px; margin:8px; }
-  .indlib-tpl input { flex:1; padding:6px 9px; border-radius:7px; border:1px solid #d9dce2; font:inherit; }
-  .indlib-tpl input:focus { outline:none; border-color:#ff7a1a; box-shadow:0 0 0 3px #fff1e6; }
-  .indlib-btn { padding:6px 12px; border-radius:7px; border:1px solid #ff7a1a; background:#ff7a1a; color:#fff; font:inherit; font-weight:600; cursor:pointer; }
-  .indlib-btn.ghost { background:#fff; color:#e5620a; }
+  .indlib-tpl { display:flex; gap:calc(6px*var(--d,1)); margin:8px; }
+  .indlib-tpl input { flex:1; padding:calc(6px*var(--d,1)) calc(9px*var(--d,1)); border-radius:7px; border:1px solid #d9dce2; font:inherit; }
+  .indlib-tpl input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-wash); }
+  .indlib-btn { padding:calc(6px*var(--d,1)) calc(12px*var(--d,1)); border-radius:7px; border:1px solid var(--accent); background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  .indlib-btn.ghost { background:#fff; color:var(--accent-on-white); }
   .indlib-btn:focus-visible { outline:2px solid #1d1f24; outline-offset:1px; }
   @media (max-width: 640px) {
     .indlib { height:calc(100vh - 32px); }
     .indlib-body { flex-direction:column; }
-    .indlib nav { width:auto; display:flex; gap:4px; overflow-x:auto; border-right:none; border-bottom:1px solid #eceef2; padding:6px; flex:none; }
-    .indlib nav button { width:auto; white-space:nowrap; gap:6px; }
+    .indlib nav { width:auto; display:flex; gap:calc(4px*var(--d,1)); overflow-x:auto; border-right:none; border-bottom:1px solid #eceef2; padding:calc(6px*var(--d,1)); flex:none; }
+    .indlib nav button { width:auto; white-space:nowrap; gap:calc(6px*var(--d,1)); }
     .indlib nav hr { display:none; }
     .indlib-doc { margin-left:8px; }
   }
@@ -235,7 +235,10 @@ export function createLibraryPanel(state, opts = {}) {
     const rm = t.closest("[data-remove]");
     if (rm) { state.remove(rm.dataset.remove); status = "Removed"; render(); return; }
     const apply = t.closest("[data-apply]");
-    if (apply) { state.applyTemplate(apply.dataset.apply); status = `Applied template “${apply.dataset.apply}”`; render(); return; }
+    if (apply) {
+      const add = state.applyMode?.() === "add", r = state.applyLayout(state.templates[apply.dataset.apply], { add });
+      status = `${add ? "Added" : "Applied"} template “${apply.dataset.apply}”${r.skipped ? ` (${r.skipped} already on the chart or no room)` : ""}`; render(); return;
+    }
     const del = t.closest("[data-deltpl]");
     if (del) { state.deleteTemplate(del.dataset.deltpl); render(); return; }
     const item = t.closest(".indlib-item[data-id]");

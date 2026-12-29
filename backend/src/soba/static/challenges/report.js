@@ -21,13 +21,13 @@ export async function createReportPage(ctx, view, at) {
   const official = view.detail.official;
 
   main.innerHTML = `<div class="ch-row"><h2 class="grow">${esc(accountTitle(view).replace("Challenge Account — ", ""))}</h2><span class="jr-muted">Attempt ${a.number}, version ${a.version}</span></div>
-    <div class="jr-card"><div class="ch-row" style="font-size:18px">${statusHtml(o.status)}</div><p style="margin-top:6px">${esc(o.text)}</p>${o.reason && !f ? `<p>${esc(o.reason)}</p>` : ""}
+    <div class="jr-card"><div class="ch-row" style="font-size:calc(18px*var(--fs,1))">${statusHtml(o.status)}</div><p style="margin-top:6px">${esc(o.text)}</p>${o.reason && !f ? `<p>${esc(o.reason)}</p>` : ""}
       <p class="jr-muted jr-small">${plural(o.phases_completed, "phase")} of ${o.phases_total} completed. ${esc(realDate(view.started_at ?? view.created_at))}, took ${esc(duration(view.ended_at - (view.started_at ?? view.created_at)))}. ${esc(rep.integrity.note)}</p>
       <div class="ch-btns" style="margin-top:8px"><button type="button" class="jr-btn" data-detail="${esc(view.challenge_id)}">Try again with a new market</button>${askButton("challenge", view.id)}${shareButton("challenge", view.id)}<button type="button" class="jr-ibtn jrn">Trades in the journal</button><button type="button" class="jr-ibtn ana">Open analytics</button>${ctx.accounts.current()?.id === view.id ? '<button type="button" class="jr-ibtn prac">Back to the practice account</button>' : ""}</div></div>
     ${f ? failureHtml(f) : ""}
     <div class="jr-ws-cols">
       <div class="jr-card"><h3>Objectives</h3>${o.objectives_met.length || o.objectives_unmet.length ? `<ul class="ch-obj">${o.objectives_met.map((x) => objLine(x, true)).join("")}${o.objectives_unmet.map((x) => objLine(x, false)).join("")}</ul>` : "<p>None recorded.</p>"}</div>
-      <div class="jr-card"><h3>Learning assessment</h3>${act.score === null ? "<p><b>Not enough evidence for a score.</b></p>" : `<p class="ch-score">${act.score}<span class="jr-muted" style="font-size:14px;font-weight:400"> of 100</span></p>`}<p class="jr-small jr-muted">${esc(act.note)}</p>
+      <div class="jr-card"><h3>Learning assessment</h3>${act.score === null ? "<p><b>Not enough evidence for a score.</b></p>" : `<p class="ch-score">${act.score}<span class="jr-muted" style="font-size:calc(14px*var(--fs,1));font-weight:400"> of 100</span></p>`}<p class="jr-small jr-muted">${esc(act.note)}</p>
         <div class="ch-scroll"><table class="jr-table" style="margin-top:6px"><thead><tr><th scope="col">What was assessed</th><th scope="col">Weight</th><th scope="col">Points</th></tr></thead><tbody>${act.criteria.map((c) => `<tr><td>${esc(c.title)}<br><span class="jr-small jr-muted">${esc(c.text)}</span></td><td>${c.weight}%</td><td>${c.score === null ? "No evidence" : c.score}</td></tr>`).join("")}</tbody></table></div></div>
       <div class="jr-card"><h3>What you showed</h3>${rep.demonstrated.length ? `<ul>${rep.demonstrated.map((x) => `<li>${esc(x.title)}<br><span class="jr-small jr-muted">${esc(x.text ?? "")}</span></li>`).join("")}</ul>` : '<p class="jr-muted">Not enough evidence to say.</p>'}<h3 style="margin-top:10px">To work on</h3>${rep.improve.length ? `<ul>${rep.improve.map((x) => `<li>${esc(x.title)}<br><span class="jr-small jr-muted">${esc(x.text ?? "")}</span></li>`).join("")}</ul>` : '<p class="jr-muted">Nothing specific was recorded.</p>'}</div>
       <div class="jr-card"><h3>Next steps</h3>${recsHtml(rep.recommendations)}<p class="jr-small jr-muted" style="margin-top:6px">${esc(rep.sample_note)}</p></div></div>
@@ -53,7 +53,7 @@ export async function createReportPage(ctx, view, at) {
   main.querySelector("[data-academy]")?.addEventListener("click", () => ctx.openAcademy("overview"));
 
   function failureHtml(x) {
-    return `<section class="jr-card" aria-label="Why it ended" style="border-color:rgba(255,154,148,.6)"><h3 style="color:#ffc1bd">Why it ended</h3><p style="font-size:15px"><b>${esc(x.headline)}</b></p>
+    return `<section class="jr-card" aria-label="Why it ended" style="border-color:color-mix(in srgb, var(--bad-text) 60%, transparent)"><h3 style="color:var(--bad-text)">Why it ended</h3><p style="font-size:calc(15px*var(--fs,1))"><b>${esc(x.headline)}</b></p>
       <div class="jr-ws-cols" style="margin-top:8px"><dl class="ch-kv">${x.facts.map((k) => `<dt>${esc(k.label)}</dt><dd>${esc(k.value)}</dd>`).join("")}</dl>
         <div>${x.notes.map((t) => `<p>${esc(t)}</p>`).join("")}<p class="jr-muted">${esc(x.how ?? "")}</p><p class="jr-small jr-muted">Recorded at ${esc(simDate(x.sim_t))}, phase ${x.phase}, record ${x.breach_id}.</p>
         ${x.lessons?.length ? `<p>Learn more: ${x.lessons.map((l) => `<button type="button" class="ch-link" data-lesson="${esc(l)}">${esc(names[l] ?? l)}</button>`).join(", ")}</p>` : ""}</div></div>

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
@@ -33,6 +34,7 @@ from soba.broker.requests import (
 )
 from soba.broker.service import Broker
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1")
 
 DecimalStr = Annotated[str, Field(max_length=32, pattern=r"^\d+(\.\d+)?$")]
@@ -193,6 +195,17 @@ def _broker(request: Request) -> Broker:
     return b
 
 
+def _audit(request: Request, user: str, kind: str, data: dict[str, Any]) -> None:
+    """The person's security history (settings). Trouble there never undoes what was done here."""
+    svc = request.app.state.settings_service
+    if svc is None:
+        return
+    try:
+        svc.audit(user, kind, data)
+    except Exception:
+        log.exception("the security history could not be written")
+
+
 def _user(request: Request, authorization: str | None, limited: bool = False) -> str:
     ident: Identity = request.app.state.identity
     token = None
@@ -288,6 +301,7 @@ async def reset_account(
         _dec(body.initial_balance),
         body.leverage,
     )
+    _audit(request, user, "account.reset", {"account": account_id})
     return snap
 
 
@@ -300,6 +314,7 @@ async def put_risk(
         _broker(request).update_risk_settings, user, account_id, body.to_settings(),
         body.if_version,
     )  # fmt: skip
+    _audit(request, user, "risk.changed", {"account": account_id, "modes": out["risk_modes"]})
     return out
 
 
@@ -342,6 +357,7 @@ async def archive_account(
     """Put a practice account away or bring it back. Its records stay readable."""
     user = _user(request, authorization, limited=True)
     out: dict[str, object] = _run(_broker(request).archive_account, user, account_id, body.archived)
+    _audit(request, user, "account.archived", {"account": account_id, "on": body.archived})
     return out
 
 

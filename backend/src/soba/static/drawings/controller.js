@@ -113,6 +113,8 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     };
   }
 
+  // Color and width for new drawings from the settings; a style you saved for one tool wins.
+  const newStyle = () => { const s = prefs.newStyle?.() ?? {}; return { ...(s.color ? { color: s.color } : {}), ...(s.width ? { width: s.width } : {}) }; };
   function makeDrawing(type, anchors, settings = {}, extra = {}) {
     const t = getTool(type), sc = scope();
     const saved = P().styles?.[type] ?? {};
@@ -120,7 +122,7 @@ export function createController({ chart, layer, coords, store, history, prefs, 
     return {
       id: newId(), schema: SCHEMA, type, user: "local", workspace: sc.workspace, market: sc.market, instance: sc.instance, symbol: sc.symbol,
       anchors: anchors.map((a) => ({ t: a.t, p: a.p })),
-      style: { ...t.style, ...saved, ...(settings.__style ?? {}) },
+      style: { ...t.style, ...(t.caps?.noLine ? {} : newStyle()), ...saved, ...(settings.__style ?? {}) },
       settings: { ...t.settings, ...Object.fromEntries(Object.entries(settings).filter(([k]) => k !== "__style")) },
       name: "", visible: true, locked: false, z: store.maxZ(sc) + 1, group: null, tfs: null, created: now, modified: now,
       ...extra,

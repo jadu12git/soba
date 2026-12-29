@@ -131,7 +131,7 @@ test("sample-size badges warn on small samples", () => {
 });
 
 test("heat-map colours: neutral at zero, green up, red down, stronger with size", () => {
-  assert.equal(heatColor(0, 10), "#1b1f27");
+  assert.equal(heatColor(0, 10), "var(--bg3)");
   assert.match(heatColor(5, 10), /^rgba\(76,175,143/);
   assert.match(heatColor(-5, 10), /^rgba\(239,107,103/);
   const a = +heatColor(2, 10).split(",")[3].slice(0, -1), b = +heatColor(10, 10).split(",")[3].slice(0, -1);

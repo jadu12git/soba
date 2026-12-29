@@ -17,10 +17,10 @@
 // Same look as the chart type and timeframe pickers: a quiet button on the dark header, and a white
 // card with an orange top edge.
 const CSS = `
-  .mkp { --mkp-orange:#ff7a1a; --mkp-orange-soft:#fff1e6; position:relative; display:flex; }
-  .mkp-toggle { display:flex; align-items:center; gap:5px; height:30px; padding:0 6px 0 8px; border-radius:6px;
-    background:transparent; border:1px solid transparent; color:#e6e8eb; cursor:pointer; font:inherit; font-size:13px; }
-  .mkp-toggle:hover, .mkp-toggle[aria-expanded="true"] { background:rgba(255,255,255,.08); }
+  .mkp { --mkp-orange:var(--accent); --mkp-orange-soft:var(--accent-wash); position:relative; display:flex; }
+  .mkp-toggle { display:flex; align-items:center; gap:calc(5px*var(--d,1)); height:30px; padding:0 calc(6px*var(--d,1)) 0 calc(8px*var(--d,1)); border-radius:6px;
+    background:transparent; border:1px solid transparent; color:var(--tx0); cursor:pointer; font:inherit; font-size:calc(13px*var(--fs,1)); }
+  .mkp-toggle:hover, .mkp-toggle[aria-expanded="true"] { background:color-mix(in srgb, var(--ink) 8%, transparent); }
   .mkp-toggle:focus-visible { outline:2px solid var(--mkp-orange); outline-offset:1px; }
   .mkp-toggle .mkp-globe { width:16px; height:16px; color:var(--mkp-orange); }
   .mkp-toggle .mkp-chev { width:12px; height:12px; transition:transform .15s; }
@@ -29,11 +29,11 @@ const CSS = `
 
   /* position:fixed so the card floats above the chart canvas instead of being clipped by it. */
   .mkp-panel { position:fixed; z-index:30; width:240px; background:#fff; color:#1d1f24; border-radius:12px;
-    padding:6px; box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid var(--mkp-orange); }
+    padding:calc(6px*var(--d,1)); box-shadow:0 12px 32px rgba(0,0,0,.45); border-top:3px solid var(--mkp-orange); }
   .mkp-panel[hidden] { display:none; }
-  .mkp-panel h3 { margin:4px 10px 6px; font-size:11px; font-weight:600; color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; }
-  .mkp-item { display:flex; align-items:center; width:100%; padding:8px 10px; border:none; border-radius:8px;
-    background:transparent; color:#1d1f24; font:inherit; font-size:13px; text-align:left; cursor:pointer; }
+  .mkp-panel h3 { margin:4px 10px 6px; font-size:calc(11px*var(--fs,1)); font-weight:600; color:#8a8f99; text-transform:uppercase; letter-spacing:.04em; }
+  .mkp-item { display:flex; align-items:center; width:100%; padding:calc(8px*var(--d,1)) calc(10px*var(--d,1)); border:none; border-radius:8px;
+    background:transparent; color:#1d1f24; font:inherit; font-size:calc(13px*var(--fs,1)); text-align:left; cursor:pointer; }
   .mkp-item:hover, .mkp-item:focus-visible { background:var(--mkp-orange-soft); outline:none; }
   .mkp-item[aria-checked="true"] { background:var(--mkp-orange); color:#fff; font-weight:600; }
 `;

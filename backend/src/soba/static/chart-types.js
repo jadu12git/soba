@@ -163,8 +163,10 @@ export function normalizeCandle(c) {
 // ---- Time types: one output point per candle ---------------------------------------------
 // Each returns a function (candle, prevCandle) => point. prevCandle is the candle before it (or
 // null for the first one); several types color by "did it close higher than the last close?".
-export const UP = "#26a69a";
-export const DOWN = "#ef5350";
+// The colors of rising and falling candles. They are "live": when the settings change them,
+// everything that imported UP and DOWN sees the new ones (chart-series.js redraws).
+export let UP = "#26a69a", DOWN = "#ef5350";
+export function setCandleColors(up, down) { UP = up; DOWN = down; }
 const upVsPrev = (c, prev) => c.close >= (prev ? prev.close : c.open);
 
 export function ohlcPoint(c) { return { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }; }

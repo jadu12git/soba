@@ -109,7 +109,7 @@ export function createAnalyticsPanel(el, ctx) {
     if (cv) {
       chart = lineChart(cv, {
         compact: true, height: 120, title: `${data.curve.label} curve`,
-        series: [{ name: data.curve.label, color: "#ff7a1a", points: data.curve.points }],
+        series: [{ name: data.curve.label, color: "var(--accent)", points: data.curve.points }],
         yFmt: (v) => fmtMoney(v).replace(/\.\d+$/, ""), xFmt: (t) => fmtPractice(t),
         xTick: (t, w) => timeTick(t, w, data.meta.basis === "sim"),
       });

@@ -24,34 +24,34 @@ import { roundToTick } from "./coords.js";
 import { TIMEFRAMES, visibleOn, sanitizeTfs, fmtUtc, parseUtc, pickStyle } from "./manage.js";
 
 const CSS = `
-  .drw-set { position:absolute; z-index:8; width:320px; max-height:calc(100% - 20px); overflow:auto; padding:10px 12px;
-    background:#1d2029; border:1px solid #2e3442; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:#e6e8eb; font-size:12.5px; }
-  .drw-set .hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; font-weight:600; font-size:13px; }
-  .drw-set .hd button { border:none; background:transparent; color:#8b93a1; font-size:18px; cursor:pointer; line-height:1; }
-  .drw-set label.f { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; color:#c9ced6; }
-  .drw-set label.c { display:flex; align-items:center; gap:8px; margin:6px 0; color:#c9ced6; cursor:pointer; }
-  .drw-set input[type=number], .drw-set select, .drw-set input[type=text] { width:150px; padding:5px 7px; border-radius:6px; border:1px solid #2e3442;
-    background:#14171d; color:#e6e8eb; font:inherit; }
-  .drw-set input:focus-visible, .drw-set select:focus-visible, .drw-set button:focus-visible { outline:2px solid #ff7a1a; outline-offset:1px; }
-  .drw-set input[type=checkbox] { accent-color:#ff7a1a; }
-  .drw-set .info { color:#8b93a1; margin:4px 0 8px; line-height:1.4; }
-  .drw-set .lv { display:grid; grid-template-columns:20px 1fr 30px 24px; gap:6px; align-items:center; margin:3px 0; }
+  .drw-set { position:absolute; z-index:8; width:320px; max-height:calc(100% - 20px); overflow:auto; padding:calc(10px*var(--d,1)) calc(12px*var(--d,1));
+    background:var(--bg3); border:1px solid var(--bg6); border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); color:var(--tx0); font-size:calc(12.5px*var(--fs,1)); }
+  .drw-set .hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; font-weight:600; font-size:calc(13px*var(--fs,1)); }
+  .drw-set .hd button { border:none; background:transparent; color:var(--tx3); font-size:calc(18px*var(--fs,1)); cursor:pointer; line-height:1; }
+  .drw-set label.f { display:flex; align-items:center; justify-content:space-between; gap:calc(10px*var(--d,1)); margin:6px 0; color:var(--tx1); }
+  .drw-set label.c { display:flex; align-items:center; gap:calc(8px*var(--d,1)); margin:6px 0; color:var(--tx1); cursor:pointer; }
+  .drw-set input[type=number], .drw-set select, .drw-set input[type=text] { width:150px; padding:calc(5px*var(--d,1)) calc(7px*var(--d,1)); border-radius:6px; border:1px solid var(--bg6);
+    background:var(--bg1); color:var(--tx0); font:inherit; }
+  .drw-set input:focus-visible, .drw-set select:focus-visible, .drw-set button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .drw-set input[type=checkbox] { accent-color:var(--accent); }
+  .drw-set .info { color:var(--tx3); margin:4px 0 8px; line-height:1.4; }
+  .drw-set .lv { display:grid; grid-template-columns:20px 1fr 30px 24px; gap:calc(6px*var(--d,1)); align-items:center; margin:3px 0; }
   .drw-set .lv input[type=number] { width:100%; }
   .drw-set .lv input[type=color] { width:28px; height:24px; padding:0; border:none; background:none; }
-  .drw-set .btn { padding:5px 9px; border-radius:6px; border:1px solid #2e3442; background:#222733; color:#e6e8eb; font:inherit; cursor:pointer; }
-  .drw-set .row { display:flex; gap:6px; align-items:center; margin:8px 0; flex-wrap:wrap; }
-  .drw-set .x { border:none; background:transparent; color:#8b93a1; cursor:pointer; font-size:15px; }
-  .drw-set h5 { margin:12px 0 4px; font-size:11px; color:#8b93a1; text-transform:uppercase; letter-spacing:.05em; }
+  .drw-set .btn { padding:calc(5px*var(--d,1)) calc(9px*var(--d,1)); border-radius:6px; border:1px solid var(--bg6); background:var(--bg4); color:var(--tx0); font:inherit; cursor:pointer; }
+  .drw-set .row { display:flex; gap:calc(6px*var(--d,1)); align-items:center; margin:8px 0; flex-wrap:wrap; }
+  .drw-set .x { border:none; background:transparent; color:var(--tx3); cursor:pointer; font-size:calc(15px*var(--fs,1)); }
+  .drw-set h5 { margin:12px 0 4px; font-size:calc(11px*var(--fs,1)); color:var(--tx3); text-transform:uppercase; letter-spacing:.05em; }
   .drw-set table { width:100%; border-collapse:collapse; }
   .drw-set td { padding:2px 0; } .drw-set td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
-  .drw-set .warn { background:rgba(245,185,66,.14); border-left:3px solid #f5b942; padding:6px 8px; margin:6px 0; border-radius:4px; line-height:1.4; }
-  .drw-set .tabs { display:flex; gap:2px; margin:8px 0 6px; border-bottom:1px solid #2e3442; }
-  .drw-set .tabs button { padding:6px 8px; border:none; border-bottom:2px solid transparent; background:transparent; color:#8b93a1; font:inherit; cursor:pointer; }
-  .drw-set .tabs button[aria-selected="true"] { color:#ff7a1a; border-bottom-color:#ff7a1a; }
+  .drw-set .warn { background:color-mix(in srgb, var(--warn) 14%, transparent); border-left:3px solid var(--warn); padding:calc(6px*var(--d,1)) calc(8px*var(--d,1)); margin:6px 0; border-radius:4px; line-height:1.4; }
+  .drw-set .tabs { display:flex; gap:2px; margin:8px 0 6px; border-bottom:1px solid var(--bg6); }
+  .drw-set .tabs button { padding:calc(6px*var(--d,1)) calc(8px*var(--d,1)); border:none; border-bottom:2px solid transparent; background:transparent; color:var(--tx3); font:inherit; cursor:pointer; }
+  .drw-set .tabs button[aria-selected="true"] { color:var(--accent-fg); border-bottom-color:var(--accent); }
   .drw-set .tfs { display:grid; grid-template-columns:repeat(4, 1fr); }
   .drw-set input[type=color] { width:40px; height:26px; padding:0; border:1px solid #2e3442; border-radius:6px; background:none; }
-  .drw-set input[aria-invalid="true"] { border-color:#ef5350; }
-  .drw-set .bad { background:rgba(239,83,80,.14); border-left-color:#ef5350; }
+  .drw-set input[aria-invalid="true"] { border-color:var(--down); }
+  .drw-set .bad { background:color-mix(in srgb, var(--down) 14%, transparent); border-left-color:var(--down); }
 `;
 
 function setPath(obj, path, value) {

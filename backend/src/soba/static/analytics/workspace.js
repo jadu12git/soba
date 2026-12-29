@@ -304,8 +304,8 @@ export function createAnalyticsWorkspace(ctx) {
     if (!el || !eq.available) return;
     const xf = (t) => (eq.basis === "sim" ? fmtSim(t) : fmtPractice(t));
     const series = [];
-    if (eq.equity?.available) series.push({ name: "Equity (incl. open P&L)", color: "#ff7a1a", points: eq.equity.points });
-    series.push({ name: "Balance (realized)", color: "#7fb3ff", points: eq.balance.points, dash: true });
+    if (eq.equity?.available) series.push({ name: "Equity (incl. open P&L)", color: "var(--accent)", points: eq.equity.points });
+    series.push({ name: "Balance (realized)", color: "var(--info-text)", points: eq.balance.points, dash: true });
     charts.push(lineChart(el, {
       series, markers: eq.markers, height: 240, title: "Equity and balance over time",
       yFmt: (v) => fmtMoney(v), xFmt: xf,
@@ -338,9 +338,9 @@ export function createAnalyticsWorkspace(ctx) {
           title: "Cumulative realized P&L", zero: true, height: 220, yFmt: (v) => fmtMoney(v), xFmt: xf,
           xTick: (t, w) => timeTick(t, w, p.meta.basis === "sim"),
           series: [
-            { name: "Net (after costs)", color: "#ff7a1a", points: cum.map((c) => ({ t: c.t, v: c.net, label: `${c.symbol} ${fmtMoney(c.trade_net)}` })) },
-            { name: "Gross (before commission/financing)", color: "#7fb3ff", dash: true, points: cum.map((c) => ({ t: c.t, v: c.gross })) },
-            { name: "Cumulative costs", color: "#c79bff", dash: true, points: cum.map((c) => ({ t: c.t, v: -c.costs })) },
+            { name: "Net (after costs)", color: "var(--accent)", points: cum.map((c) => ({ t: c.t, v: c.net, label: `${c.symbol} ${fmtMoney(c.trade_net)}` })) },
+            { name: "Gross (before commission/financing)", color: "var(--info-text)", dash: true, points: cum.map((c) => ({ t: c.t, v: c.gross })) },
+            { name: "Cumulative costs", color: "var(--violet)", dash: true, points: cum.map((c) => ({ t: c.t, v: -c.costs })) },
           ],
           onPick: (_t, lo, hi) => go({ t_from: Math.floor(lo), t_to: Math.ceil(hi) }, "Trades closed around this time"),
         }));
@@ -402,7 +402,7 @@ export function createAnalyticsWorkspace(ctx) {
         const n = d ? +d.net : 0;
         return d ? `<button type="button" data-day="${c.day}" class="${n > 0 ? "profit" : n < 0 ? "loss" : ""}" aria-label="${c.day}: ${d.trades} trades, net ${esc(fmtMoney(d.net))}, ${d.reviewed} reviewed">
           <span class="d">${+c.day.slice(8)}</span><span class="s">${signedHtml(d.net)}</span><span class="s">${d.trades} trade${d.trades > 1 ? "s" : ""}${d.reviewed ? ` · ${d.reviewed}✓` : ""}</span>${d.adherence_of ? `<span class="s">rules ${d.adherence}/${d.adherence_of}</span>` : ""}</button>`
-          : `<div class="blank" style="border:1px solid #1b1f27;border-radius:8px;padding:5px 6px;color:#555d6b;font-size:12px">${+c.day.slice(8)}</div>`;
+          : `<div class="blank" style="border:1px solid var(--bg3);border-radius:8px;padding:5px 6px;color:var(--tx4);font-size:calc(12px*var(--fs,1))">${+c.day.slice(8)}</div>`;
       }).join("")}</div>
       <div class="an-row jr-small" style="margin-top:6px">${cal.weeks.map((w) => `<span class="jr-pill">${esc(w.week)}: ${w.trades} · ${esc(fmtMoney(w.net))}</span>`).join("")}</div>
       <p class="jr-small jr-muted">${esc(cal.note ?? "")}</p>`;
@@ -423,7 +423,7 @@ export function createAnalyticsWorkspace(ctx) {
           title: `Underwater chart (${ddKind} drawdown, %)`, height: 180, zero: true,
           yFmt: (v) => `${(+v).toFixed(2)}%`, xFmt: (t) => (eq.basis === "sim" ? fmtSim(t) : fmtPractice(t)),
           xTick: (t, w) => timeTick(t, w, eq.basis === "sim"),
-          series: [{ name: "Drawdown from peak", color: "#ef6b67", area: true, points: DD.series.map((x) => ({ t: x.t, v: -x.pct })) }],
+          series: [{ name: "Drawdown from peak", color: "var(--bad)", area: true, points: DD.series.map((x) => ({ t: x.t, v: -x.pct })) }],
           markers: eq.markers.filter((m) => m.kind !== "peak"),
         }));
       }
@@ -431,11 +431,11 @@ export function createAnalyticsWorkspace(ctx) {
       if (R.cumulative_series.length) {
         charts.push(lineChart($(".rcum"), {
           title: "Cumulative R by trade number", height: 170, zero: true, yFmt: (v) => `${(+v).toFixed(2)}R`, xFmt: (i) => `Trade ${i}`, xTick: (i) => String(Math.round(i)),
-          series: [{ name: "Cumulative R", color: "#ff7a1a", points: R.cumulative_series.map((x) => ({ t: x.i, v: x.r })) }],
+          series: [{ name: "Cumulative R", color: "var(--accent)", points: R.cumulative_series.map((x) => ({ t: x.i, v: x.r })) }],
         }));
       }
       scatter($(".size"), sz.points.map((x) => ({ x: x.risk_pct, y: x.net, id: x.entry_id, label: x.symbol })), { xLabel: "Planned risk, % of equity", yLabel: "Net P&L", xFmt: (v) => `${(+v).toFixed(1)}%`, yFmt: (v) => fmtMoney(v), onPick: (p2) => ctx.openTrade(p2.id), title: "Position risk vs result" });
-      scatter($(".mfe"), ex.points.map((x) => ({ x: x.mae_r ?? x.mae, y: x.mfe_r ?? x.mfe, id: x.entry_id, label: `${x.symbol} ${fmtMoney(x.net)}`, color: +x.net > 0 ? "#4caf8f" : +x.net < 0 ? "#ef6b67" : "#c9ced6" })),
+      scatter($(".mfe"), ex.points.map((x) => ({ x: x.mae_r ?? x.mae, y: x.mfe_r ?? x.mfe, id: x.entry_id, label: `${x.symbol} ${fmtMoney(x.net)}`, color: +x.net > 0 ? "var(--good)" : +x.net < 0 ? "var(--bad)" : "var(--tx1)" })),
         { xLabel: ex.avg_mae_r != null ? "Worst point (MAE, R)" : "Worst point (MAE, $)", yLabel: ex.avg_mfe_r != null ? "Best point (MFE, R)" : "Best point (MFE, $)", xFmt: (v) => (+v).toFixed(2), yFmt: (v) => (+v).toFixed(2), onPick: (p2) => ctx.openTrade(p2.id), title: "Maximum favorable vs adverse excursion" });
       barList($(".exits"), st.exit_reasons.map((x) => ({ key: x.reason, label: cap(x.reason.replace(/_/g, " ")), value: x.count, text: `${x.count} · ${signedHtml(x.net)}`, plain: `${x.count} trades, ${fmtMoney(x.net)}` })),
         { neutral: true, title: "Exit reasons", onClick: (row) => go({ group: `exit_reason:${row.key}` }, `Exit: ${row.label}`) });
@@ -633,9 +633,9 @@ export function createAnalyticsWorkspace(ctx) {
         charts.push(lineChart($(".trend"), {
           title: "Process rates by block of 10 trades", height: 180, yFmt: (v) => `${(+v).toFixed(0)}%`, xFmt: (i) => `Trades ${L.trend.find((x) => x.to === i)?.from ?? ""}–${i}`, xTick: (i) => String(Math.round(i)),
           series: [
-            { name: "Reviewed", color: "#ff7a1a", points: L.trend.filter((x) => x.review_rate != null).map((x) => ({ t: x.to, v: x.review_rate })) },
-            { name: "Stop at entry", color: "#7fb3ff", points: L.trend.filter((x) => x.stop_rate != null).map((x) => ({ t: x.to, v: x.stop_rate })) },
-            { name: "Risk within limit (scored)", color: "#4caf8f", dash: true, points: L.trend.filter((x) => x.risk_adherence != null).map((x) => ({ t: x.to, v: x.risk_adherence })) },
+            { name: "Reviewed", color: "var(--accent)", points: L.trend.filter((x) => x.review_rate != null).map((x) => ({ t: x.to, v: x.review_rate })) },
+            { name: "Stop at entry", color: "var(--info-text)", points: L.trend.filter((x) => x.stop_rate != null).map((x) => ({ t: x.to, v: x.stop_rate })) },
+            { name: "Risk within limit (scored)", color: "var(--good)", dash: true, points: L.trend.filter((x) => x.risk_adherence != null).map((x) => ({ t: x.to, v: x.risk_adherence })) },
           ],
         }));
       }
@@ -687,9 +687,9 @@ export function createAnalyticsWorkspace(ctx) {
     const dlg = openDialog("Customize analytics", `
       <label class="f">Default period<select name="default_preset">${options(PRESETS.filter(([k]) => k !== "custom").map(([k]) => k), prefs.default_preset, { blank: null, label: (k) => PRESETS.find(([x]) => x === k)[1] })}</select></label>
       <label class="f">Dates by<select name="basis">${options(["practice", "sim"], prefs.basis, { blank: null, label: (k) => (k === "practice" ? "Practice dates (yours)" : "Simulated market time") })}</select></label>
-      <fieldset style="border:1px solid #2e3442;border-radius:8px;margin:0 0 8px"><legend class="jr-small">Cards on the overview (${prefs.layout} layout)</legend>
+      <fieldset style="border:1px solid var(--bg6);border-radius:8px;margin:0 0 8px"><legend class="jr-small">Cards on the overview (${prefs.layout} layout)</legend>
         ${cards.map(([k, c]) => `<label class="jr-small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="card_${k}"${prefs.hidden_cards.includes(k) ? "" : " checked"}> ${esc(c.label)}</label>`).join("")}</fieldset>
-      <fieldset style="border:1px solid #2e3442;border-radius:8px;margin:0"><legend class="jr-small">Section order</legend><ol class="ord" style="margin:0;padding-left:18px">${order.map(([id, l]) => `<li data-id="${id}" class="jr-small" style="display:flex;gap:6px;align-items:center;padding:2px 0"><span style="flex:1">${esc(l)}</span><button type="button" class="jr-ibtn up" aria-label="Move ${esc(l)} up">↑</button><button type="button" class="jr-ibtn dn" aria-label="Move ${esc(l)} down">↓</button></li>`).join("")}</ol></fieldset>
+      <fieldset style="border:1px solid var(--bg6);border-radius:8px;margin:0"><legend class="jr-small">Section order</legend><ol class="ord" style="margin:0;padding-left:18px">${order.map(([id, l]) => `<li data-id="${id}" class="jr-small" style="display:flex;gap:6px;align-items:center;padding:2px 0"><span style="flex:1">${esc(l)}</span><button type="button" class="jr-ibtn up" aria-label="Move ${esc(l)} up">↑</button><button type="button" class="jr-ibtn dn" aria-label="Move ${esc(l)} down">↓</button></li>`).join("")}</ol></fieldset>
       <label class="f" style="margin-top:8px;flex-direction:row;gap:6px;align-items:center"><input type="checkbox" name="emotions_enabled"${prefs.emotions_enabled ? " checked" : ""}> Show emotion analytics</label>`, {
       onOk: async (r) => {
         const f = readFields(r);

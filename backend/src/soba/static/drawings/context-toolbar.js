@@ -10,26 +10,26 @@ import { MGMT_ICONS, MOD, esc } from "./toolbar.js";
 export const PALETTE = ["#ff7a1a", "#ffb067", "#ffffff", "#c9ced6", "#8b93a1", "#f5b942", "#26a69a", "#3fe0b0", "#3b82f6", "#6ea8ff", "#a78bfa", "#ef5350"];
 
 const CSS = `
-  .drw-ctx { position:absolute; z-index:6; display:flex; align-items:center; gap:2px; padding:3px; border-radius:8px;
-    background:#1d2029; border:1px solid #2e3442; box-shadow:0 6px 18px rgba(0,0,0,.45); font-size:12px; color:#e6e8eb; }
+  .drw-ctx { position:absolute; z-index:6; display:flex; align-items:center; gap:2px; padding:calc(3px*var(--d,1)); border-radius:8px;
+    background:var(--bg3); border:1px solid var(--bg6); box-shadow:0 6px 18px rgba(0,0,0,.45); font-size:calc(12px*var(--fs,1)); color:var(--tx0); }
   .drw-ctx[hidden] { display:none; }
-  .drw-ctx > button, .drw-ctx .pop > button { height:28px; min-width:28px; padding:0 6px; display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  .drw-ctx > button, .drw-ctx .pop > button { height:28px; min-width:28px; padding:0 calc(6px*var(--d,1)); display:inline-flex; align-items:center; justify-content:center; gap:calc(4px*var(--d,1));
     border:none; border-radius:6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
-  .drw-ctx button:hover { background:rgba(255,255,255,.08); }
-  .drw-ctx button:focus-visible { outline:2px solid #ff7a1a; outline-offset:-2px; }
-  .drw-ctx button.on { color:#ff7a1a; }
-  .drw-ctx button.txt { width:auto; padding:0 8px; color:#ff7a1a; font-weight:600; white-space:nowrap; }
+  .drw-ctx button:hover { background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .drw-ctx button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .drw-ctx button.on { color:var(--accent-fg); }
+  .drw-ctx button.txt { width:auto; padding:0 calc(8px*var(--d,1)); color:var(--accent-fg); font-weight:600; white-space:nowrap; }
   .drw-ctx svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  .drw-ctx .sw { width:16px; height:16px; border-radius:4px; border:1px solid rgba(255,255,255,.3); }
-  .drw-ctx .sep { width:1px; height:18px; background:#2e3442; margin:0 2px; }
-  .drw-ctx .pop { position:absolute; top:calc(100% + 4px); left:0; display:flex; flex-wrap:wrap; gap:4px; padding:6px; background:#1d2029;
-    border:1px solid #2e3442; border-radius:8px; box-shadow:0 8px 22px rgba(0,0,0,.5); }
+  .drw-ctx .sw { width:16px; height:16px; border-radius:4px; border:1px solid color-mix(in srgb, var(--ink) 30%, transparent); }
+  .drw-ctx .sep { width:1px; height:18px; background:var(--bg6); margin:0 2px; }
+  .drw-ctx .pop { position:absolute; top:calc(100% + 4px); left:0; display:flex; flex-wrap:wrap; gap:calc(4px*var(--d,1)); padding:calc(6px*var(--d,1)); background:var(--bg3);
+    border:1px solid var(--bg6); border-radius:8px; box-shadow:0 8px 22px rgba(0,0,0,.5); }
   .drw-ctx .pop.col { flex-direction:column; min-width:120px; }
   .drw-ctx .pop .chip { width:22px; height:22px; min-width:0; padding:0; border-radius:5px; border:2px solid transparent; }
   .drw-ctx .pop .chip.on { border-color:#fff; }
-  .drw-ctx .pop label { display:flex; align-items:center; gap:8px; width:100%; padding:4px 2px; color:#8b93a1; }
+  .drw-ctx .pop label { display:flex; align-items:center; gap:calc(8px*var(--d,1)); width:100%; padding:calc(4px*var(--d,1)) 2px; color:var(--tx3); }
   @media (pointer: coarse) { .drw-ctx > button, .drw-ctx .pop > button { height:38px; min-width:38px; } }
-  .drw-ctx .pop input[type=range] { flex:1; accent-color:#ff7a1a; }
+  .drw-ctx .pop input[type=range] { flex:1; accent-color:var(--accent); }
 `;
 const svg = (inner) => `<svg viewBox="0 0 28 28" aria-hidden="true">${inner}</svg>`;
 const ICON = {
@@ -173,7 +173,7 @@ export function createContextToolbar(wrap, { controller, store, prefs, editText,
 
   function flash(text) {
     const t = document.createElement("span");
-    t.textContent = text; t.style.cssText = "padding:0 8px;color:#ff7a1a";
+    t.textContent = text; t.style.cssText = "padding:0 8px;color:var(--accent-fg)";
     bar.appendChild(t);
     setTimeout(() => t.remove(), 1400);
   }
