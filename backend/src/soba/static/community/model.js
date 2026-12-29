@@ -65,7 +65,7 @@ export function notificationText(n) {
   const who = n.people?.[0]?.name ?? "", more = Math.max(0, (n.count ?? 1) - 1);
   const p = more ? `${who} and ${plural(more, "other")}` : who, d = n.data ?? {}, t = d.title ? `“${d.title}”` : "";
   switch (n.kind) {
-    case "follow": return d.request ? `${p} asked to follow you` : d.accepted ? `${p} accepted your follow request` : `${p} follows you now`;
+    case "follow": return d.request ? `${p} asked to follow you` : d.accepted ? `${p} accepted your follow request` : `${p} ${more ? "follow" : "follows"} you now`;
     case "comment": return { reply: `${p} replied to you in ${t}`, review: `${p} reviewed your idea ${t}` }[d.what] ?? `${p} commented on ${t}`;
     case "mention": return `${p} mentioned you in ${t || "a post"}`;
     case "reaction": return d.what === "accepted" ? `${p} accepted your answer in ${t}` : `${p} found your contribution to ${t || "a discussion"} helpful`;

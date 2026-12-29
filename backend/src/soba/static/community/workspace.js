@@ -19,7 +19,7 @@ export function createWorkspace(ctx) {
   root.className = "ch-ws cm-ws"; root.hidden = true;
   root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Social & Community");
   root.innerHTML = `<div class="jr-ws-top"><h1>${COMMUNITY_ICON}Social & Community</h1><button type="button" class="jr-ibtn bk" disabled>Back</button><span class="grow"></span><button type="button" class="jr-ibtn se">Search</button><button type="button" class="jr-ibtn no">Notifications</button><button type="button" class="jr-ibtn cr">Create post</button><button type="button" class="jr-btn close">Back to chart</button></div>
-    <div class="jr-ws-main"><nav class="jr-ws-nav" aria-label="Community sections">${NAV.map(([id, l]) => `<button type="button" data-nav="${id}">${esc(l)}</button>`).join("")}<hr><button type="button" data-nav="guidelines">Guidelines</button><button type="button" data-nav="moderation" hidden>Moderation</button></nav><main class="jr-ws-content" tabindex="-1"></main></div>`;
+    <div class="jr-ws-main"><nav class="jr-ws-nav" aria-label="Community sections">${NAV.map(([id, l]) => `<button type="button" data-nav="${id}">${esc(l)}</button>`).join("")}<hr><button type="button" data-nav="guidelines">Guidelines</button><button type="button" data-nav="moderation" hidden>Moderation</button></nav><main class="jr-ws-content" tabindex="0" aria-label="Community page"></main></div>`;
   document.body.append(root);
   const main = root.querySelector("main"), $ = (s) => root.querySelector(s);
   let cur = { sec: "home", arg: null, opts: {} }, trail = [], page = null, showing = 0, before = null;

@@ -251,7 +251,10 @@ def test_an_assessment_reaches_the_academy_once(app: App) -> None:  # noqa: F811
         wait(app, 130_000, 5000)
         for pos in x.get(f"/v1/accounts/{me['account_id']}/positions")["positions"]:
             x.post(f"/v1/accounts/{me['account_id']}/positions/{pos['id']}/close", {})
-            done += 1
+        # The market is a new random one each time, so now and then the stop loss was faster than
+        # we are. Such a trade counts as well.
+        made = x.get(f"/v1/accounts/{me['account_id']}/orders/{r.json()['order']['id']}")
+        done += made["order"]["status"] == "filled"
         wait(app, 3000, 1000)
     wait(app, 700_000, 10_000)
     got = x.get(f"{V}/results")["items"][0]
