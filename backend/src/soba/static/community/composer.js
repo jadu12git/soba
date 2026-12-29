@@ -120,7 +120,7 @@ export async function composerPage(main, ctx) {
     $(".pv").onclick = async () => {
       const m = missing(draft.data, typeOf(ctx, draft.data.type)); if (m) return fail(m);
       if (!(await ctx.need())) return;
-      preview = true; draw(); main.scrollTop = 0;
+      preview = true; draw(); ctx.scroller.scrollTop = 0;
     };
   }
   function drawPreview(t) {

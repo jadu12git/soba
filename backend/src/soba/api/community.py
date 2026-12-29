@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
@@ -54,11 +55,28 @@ def _down() -> Problem:
 
 def _run[T](fn: Callable[..., T], *args: Any, **kw: Any) -> T:
     try:
-        return fn(*args, **kw)
+        try:
+            return fn(*args, **kw)
+        except sqlite3.IntegrityError:
+            # Somebody else took it (a name, a place) between our look and our write. The whole
+            # transaction was rolled back, and running it again gives the proper answer.
+            return fn(*args, **kw)
     except (JournalError, BrokerError, AcademyError) as e:
         raise Problem(e.status, e.code, e.message) from None
     except sqlite3.Error:
         raise _down() from None
+
+
+# Two requests with the same Idempotency-Key wait for each other: the second one finds the first
+# one's result. Always the outermost lock, so it can't take part in a deadlock.
+_TURNS = tuple(threading.Lock() for _ in range(64))
+
+
+def _once[T](fn: Callable[..., T], user: str, *args: Any, key: str | None) -> T:
+    if key is None:
+        return _run(fn, user, *args, key)
+    with _TURNS[hash((user, key)) % len(_TURNS)]:
+        return _run(fn, user, *args, key)
 
 
 def _w(request: Request, authorization: str | None) -> tuple[Community, Any]:
@@ -377,7 +395,7 @@ class DraftIn(_In):
 @router.post("/posts", status_code=201)
 def create_post(body: PostIn, request: Request, authorization: Auth = None, key: Key = None) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.posts.create, w.user, body.model_dump(), key)
+    return _once(svc.posts.create, w.user, body.model_dump(), key=key)
 
 
 @router.get("/posts/{pid}")
@@ -474,7 +492,7 @@ def comment(
     pid: Id, body: CommentIn, request: Request, authorization: Auth = None, key: Key = None
 ) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.talk.add, w.user, pid, body.model_dump(), key)
+    return _once(svc.talk.add, w.user, pid, body.model_dump(), key=key)
 
 
 @router.get("/comments/{cid}/thread")
@@ -728,7 +746,7 @@ def create_group(
     body: GroupIn, request: Request, authorization: Auth = None, key: Key = None
 ) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.groups.create, w.user, body.model_dump(), key)
+    return _once(svc.groups.create, w.user, body.model_dump(), key=key)
 
 
 @router.get("/groups/{gid}")
@@ -873,7 +891,7 @@ def create_event(
     body: EventIn, request: Request, authorization: Auth = None, key: Key = None
 ) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.events.create, w.user, body.model_dump(), key)
+    return _once(svc.events.create, w.user, body.model_dump(), key=key)
 
 
 @router.get("/events/{eid}")
@@ -897,7 +915,7 @@ def cancel_event(eid: Id, request: Request, authorization: Auth = None) -> Out:
 @router.post("/rooms", status_code=201)
 def create_room(body: RoomIn, request: Request, authorization: Auth = None, key: Key = None) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.rooms.create, w.user, body.model_dump(), key)
+    return _once(svc.rooms.create, w.user, body.model_dump(), key=key)
 
 
 @router.get("/rooms/{rid}")
@@ -949,7 +967,7 @@ def write_to(
     handle: Id, body: MessageIn, request: Request, authorization: Auth = None, key: Key = None
 ) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.messages.start, w.user, handle, body.model_dump(), key)
+    return _once(svc.messages.start, w.user, handle, body.model_dump(), key=key)
 
 
 @router.get("/conversations/{cid}")
@@ -966,7 +984,7 @@ def send(
     cid: Id, body: MessageIn, request: Request, authorization: Auth = None, key: Key = None
 ) -> Out:
     svc, w = _w(request, authorization)
-    return _run(svc.messages.send, w.user, cid, body.model_dump(), key)
+    return _once(svc.messages.send, w.user, cid, body.model_dump(), key=key)
 
 
 @router.put("/conversations/{cid}/request")

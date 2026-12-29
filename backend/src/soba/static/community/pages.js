@@ -82,18 +82,18 @@ export async function feedPage(main, ctx, sec, arg) {
     ${ctx.store.me?.limits.active ? `<div class="cm-state" role="note">${esc(ctx.store.me.limits.text)}</div>` : ""}<div class="welcome"></div>
     ${f.tabs ? `<div class="cm-tabs" role="group" aria-label="Feeds">${f.tabs.map(([k, l]) => `<button type="button" data-feed="${k}" aria-pressed="${mem.feed === k}">${l}</button>`).join("")}</div>` : ""}
     <div class="ch-row">${f.kinds ? `<label class="jr-small jr-muted">Show <select name="type" style="width:auto">${f.kinds.map(([k, l]) => `<option value="${k}"${mem.type === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}<label class="jr-small jr-muted ord">Order <select name="order" style="width:auto"><option value="ranked"${mem.order === "ranked" ? " selected" : ""}>Recommended</option><option value="latest"${mem.order === "latest" ? " selected" : ""}>Newest first</option></select></label><button type="button" class="ch-link why">How is this ordered?</button></div>
-    <button type="button" class="jr-ibtn fresh" hidden>Show new posts</button><div class="feed"></div></div><aside class="cm-side" aria-label="Discover"></aside></div>`;
+    <button type="button" class="jr-ibtn fresh" hidden>Show new posts</button><div class="posts"></div></div><aside class="cm-side" aria-label="Discover"></aside></div>`;
   const $ = (s) => main.querySelector(s);
   const ranked = () => !["latest", "following"].includes(mem.feed);
-  const list = createPostList($(".feed"), ctx, { none: "", load: (cursor) => ctx.api.feed(mem.feed, { order: ranked() ? mem.order : "latest", cursor, type: mem.type || null }) });
-  const go = async () => { $(".ord").hidden = $(".why").hidden = !ranked(); const r = await list.reload(); if (!r.items.length) $(".feed .list").innerHTML = noneHtml(mem.feed); };
+  const list = createPostList($(".posts"), ctx, { none: "", load: (cursor) => ctx.api.feed(mem.feed, { order: ranked() ? mem.order : "latest", cursor, type: mem.type || null }) });
+  const go = async () => { $(".ord").hidden = $(".why").hidden = !ranked(); const r = await list.reload(); if (!r.items.length) $(".posts .list").innerHTML = noneHtml(mem.feed); };
   if (sec === "home") $(".welcome").innerHTML = welcome(ctx);
   $(".welcome").querySelector?.(".join")?.addEventListener("click", async () => { if (await ctx.need()) $(".welcome").innerHTML = welcome(ctx); });
   wireLinks(main.firstElementChild, ctx);
   main.querySelectorAll("[data-feed]").forEach((b) => (b.onclick = () => { mem.feed = b.dataset.feed; main.querySelectorAll("[data-feed]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); go().catch((x) => ctx.say(x.message, "warn")); }));
   main.querySelectorAll("select").forEach((s) => (s.onchange = () => { mem[s.name] = s.value; if (s.name === "order") ctx.memory.order = s.value; go().catch((x) => ctx.say(x.message, "warn")); }));
   $(".why").onclick = () => openDialog("How the recommended order works", RANKING, { cancelLabel: "Close" });
-  $(".fresh").onclick = () => { $(".fresh").hidden = true; go(); main.scrollTop = 0; };
+  $(".fresh").onclick = () => { $(".fresh").hidden = true; go(); ctx.scroller.scrollTop = 0; };
   await go();
   sideHtml(ctx).then((h) => { const a = $(".cm-side"); if (a) { a.innerHTML = h; fillMedia(a, ctx); } }).catch(() => {});
   const off = ctx.store.on((w) => { if (w === "again") go().catch(() => {}); if (w === "access") go().catch(() => {}); });

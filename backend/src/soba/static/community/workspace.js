@@ -31,6 +31,7 @@ export function createWorkspace(ctx) {
     profile: (m, a, o) => profilePage(m, ctx, a, o), settings: (m) => settingsPage(m, ctx), notifications: (m) => notificationsPage(m, ctx), decisions: (m) => decisionsPage(m, ctx), guidelines: (m) => guidelinesPage(m, ctx),
     post: (m, a, o) => postPage(m, ctx, a, o), compose: (m) => composerPage(m, ctx), moderation: (m, a) => moderationPage(m, ctx, a),
   };
+  ctx.scroller = main;
   function badges() {
     const me = store.me, n = me?.unread ?? { notifications: 0, messages: 0 };
     const b = (el, text, k, word) => { el.innerHTML = `<span>${text}</span>${k ? ` <span class="cm-n" aria-label="${k} ${word}">${k > 99 ? "99+" : k}</span>` : ""}`; };
@@ -67,16 +68,21 @@ export function createWorkspace(ctx) {
     root.querySelectorAll("[data-nav]").forEach((b) => { if (b.dataset.nav === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     if (!top) { main.innerHTML = '<p class="ch-empty" role="status">Loading…</p>'; main.scrollTop = 0; main.focus({ preventScroll: true }); }
     try {
-      if (!store.catalog || !store.me) await store.load();
+      // What is closed during a competition can change at any time, so these two ask again.
+      if (!store.catalog || !store.me || sec === "compose" || sec === "events") await store.load();
       if (my !== showing) return;
-      const p = await P[sec](main, arg, opts);
+      // Every page gets an element of its own, so a slow one can't write into the next one.
+      const box = document.createElement("div"); box.className = "cm-page"; const built = P[sec](box, arg, opts);
+      if (!top) main.replaceChildren(box);
+      const p = await built;
       if (my !== showing) { p?.destroy?.(); return; }
       page = p ?? { destroy() {} };
+      if (box.parentNode !== main) main.replaceChildren(box);
       if (top) main.scrollTop = top;
     } catch (e) {
       if (my !== showing) return;
       page = { destroy() {} };
-      main.innerHTML = `<div class="cm-cols one"><div class="cm-main"><p class="jr-warn" role="alert">${esc(e.status === 404 ? "This isn't available. It may have been deleted, or you may not have access." : e.message)}</p><p class="cm-help">Charts, trading and learning work as usual.</p><div class="ch-btns"><button type="button" class="jr-ibtn again">Try again</button><button type="button" class="jr-ibtn hm">Home</button></div></div></div>`;
+      main.innerHTML = `<div class="cm-cols one"><div class="cm-main"><p class="jr-warn" role="alert">${esc(e.status === 404 ? "This isn't available. It may have been deleted, or you may not have access." : e.message)}</p>${e.status === 503 ? "" : '<p class="cm-help">Charts, trading and learning work as usual.</p>'}<div class="ch-btns"><button type="button" class="jr-ibtn again">Try again</button><button type="button" class="jr-ibtn hm">Home</button></div></div></div>`;
       main.querySelector(".again").onclick = () => show(sec, arg, opts); main.querySelector(".hm").onclick = () => show("home");
     }
   }

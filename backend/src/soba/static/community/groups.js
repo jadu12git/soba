@@ -96,7 +96,7 @@ export async function groupPage(main, ctx, id) {
   main.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => show(b.dataset.t)));
   if (g.content) await show(tabs.some(([k]) => k === ctx.memory[`g${id}`]) ? ctx.memory[`g${id}`] : "posts");
   store.watch(`group:${id}`);
-  const off = store.on((w, ev) => { if (w === "again" || (w === "access" && (!ev.group || ev.group === id))) { store.watch(null); ctx.reload(); } if (w === "group" && ev.group === id && list && main.scrollTop < 200) list.reload().catch(() => {}); });
+  const off = store.on((w, ev) => { if (w === "again" || (w === "access" && (!ev.group || ev.group === id))) { store.watch(null); ctx.reload(); } if (w === "group" && ev.group === id && list && ctx.scroller.scrollTop < 200) list.reload().catch(() => {}); });
   return { title: g.name, destroy() { off(); store.watch(null); list?.destroy(); media.destroy(); } };
 }
 
@@ -109,7 +109,7 @@ export async function eventsPage(main, ctx, id) {
     ${lim ? `<div class="cm-state" role="note">${esc(ctx.store.me.limits.text)}</div>` : ""}${roomsHtml(r.rooms)}${going.length ? `<h3 class="sec">You are registered</h3><div class="cm-list">${going.map((e) => eventRow(e, ctx)).join("")}</div>` : ""}<h3 class="sec">Coming up</h3>${other.length ? `<div class="cm-list">${other.map((e) => eventRow(e, ctx)).join("")}</div>` : '<p class="cm-help">No events are planned.</p>'}
     <h3 class="sec">Challenges and competitions</h3><p class="cm-help">They have their own pages with their own rules. Here you can talk about the ones that are over.</p><div class="ch-btns"><button type="button" class="jr-ibtn ch">Trading Challenges</button><button type="button" class="jr-ibtn co">Competitions</button><button type="button" class="jr-ibtn" data-create="challenge">Talk about a finished one</button></div><div class="feed"></div></div></div>`;
   wireLinks(main.firstElementChild, ctx);
-  main.querySelector(".ne").onclick = async () => { if (await ctx.need()) eventForm(ctx, null, (e) => ctx.go("events", e.id)); };
+  main.querySelector(".ne").onclick = async () => { if (await ctx.need()) await planEvent(ctx); };
   if (main.querySelector(".nr")) main.querySelector(".nr").onclick = async () => { if (await ctx.need()) roomForm(ctx, {}); };
   main.querySelector(".ch").onclick = () => ctx.openOther("challenges"); main.querySelector(".co").onclick = () => ctx.openOther("competitions");
   const list = createPostList(main.querySelector(".feed"), ctx, { compact: true, none: "", load: (cursor) => ctx.api.feed("latest", { type: "challenge", cursor }) });
@@ -127,10 +127,16 @@ async function eventPage(main, ctx, id) {
   on(".cx", async () => { if (await confirm("Cancel this event?", "Everybody who registered gets a notification.", "Cancel the event")) { await api.cancelEvent(id); ctx.reload(); } }); on(".nr", () => roomForm(ctx, { event_id: id, group_id: e.group?.id ?? null, title: e.title })); on(".rp", () => reportDialog(ctx, "event", id));
   return null;
 }
-function eventForm(ctx, group_id, done) {
+// An event belongs to a group you help to run. Only the community's moderators plan one for everybody.
+async function planEvent(ctx) {
+  const mine = (await ctx.api.groups({})).mine.member.filter((g) => g.status === "active" && ["owner", "admin", "moderator"].includes(g.role)), all = ctx.store.me.moderator;
+  if (!mine.length && !all) return openDialog("Plan an event", '<p>An event belongs to a study group, so that people know who organizes it. Start a group of your own, or ask to help run one you are in.</p>', { okLabel: "See study groups", onOk: () => ctx.go("groups") });
+  eventForm(ctx, all ? null : mine[0].id, (e) => ctx.go("events", e.id), [...(all ? [["", "Everybody on SOBA"]] : []), ...mine.map((g) => [g.id, g.name])]);
+}
+function eventForm(ctx, group_id, done, choices = null) {
   const c = ctx.store.catalog, tz = Intl.DateTimeFormat().resolvedOptions().timeZone, key = ctx.api.newKey();
-  openDialog("Plan an event", `<div class="cm-form"><label class="f">Title<input name="title" maxlength="140"></label><div class="jr-grid2"><label class="f">Kind<select name="kind">${Object.entries(c.event_kinds).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select></label><label class="f">Date and time (${esc(tz)})<input name="at" type="datetime-local"></label><label class="f">Length in minutes<input name="minutes" type="number" min="10" max="10080" value="60"></label><label class="f">Places (empty: no limit)<input name="capacity" type="number" min="2" max="1000"></label></div><label class="f">What will you do together?<textarea name="description" maxlength="3000"></textarea></label><label class="f">Lesson to prepare<select name="lesson">${options(c.lessons.map((l) => l.id), "", { blank: "None", label: (i) => c.lessons.find((l) => l.id === i).title })}</select></label><p class="cm-help">${group_id ? "Members of the group see it." : "Everybody on SOBA sees it."} Others see the time in their own time zone. SOBA has no voice or video.</p></div>`, {
-    wide: true, okLabel: "Plan it", onOk: async (r) => { const f = readFields(r), at = localToMs(f.at); if (!at) throw new Error("Choose a date and time."); done(await ctx.api.createEvent({ group_id, kind: f.kind, title: f.title.trim(), description: f.description.trim(), starts_at: at, minutes: +f.minutes || 60, tz, capacity: f.capacity ? +f.capacity : null, lesson_id: f.lesson || null }, key)); },
+  openDialog("Plan an event", `<div class="cm-form"><label class="f">Title<input name="title" maxlength="140"></label>${choices ? `<label class="f">For<select name="group">${choices.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join("")}</select></label>` : ""}<div class="jr-grid2"><label class="f">Kind<select name="kind">${Object.entries(c.event_kinds).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select></label><label class="f">Date and time (${esc(tz)})<input name="at" type="datetime-local"></label><label class="f">Length in minutes<input name="minutes" type="number" min="10" max="10080" value="60"></label><label class="f">Places (empty: no limit)<input name="capacity" type="number" min="2" max="1000"></label></div><label class="f">What will you do together?<textarea name="description" maxlength="3000"></textarea></label><label class="f">Lesson to prepare<select name="lesson">${options(c.lessons.map((l) => l.id), "", { blank: "None", label: (i) => c.lessons.find((l) => l.id === i).title })}</select></label><p class="cm-help">${group_id ? "Members of the group see it." : "Everybody on SOBA sees it, unless you choose a group."} Others see the time in their own time zone. SOBA has no voice or video.</p></div>`, {
+    wide: true, okLabel: "Plan it", onOk: async (r) => { const f = readFields(r), at = localToMs(f.at); if (!at) throw new Error("Choose a date and time."); done(await ctx.api.createEvent({ group_id: choices ? f.group || null : group_id, kind: f.kind, title: f.title.trim(), description: f.description.trim(), starts_at: at, minutes: +f.minutes || 60, tz, capacity: f.capacity ? +f.capacity : null, lesson_id: f.lesson || null }, key)); },
   });
 }
 export function roomForm(ctx, { group_id = null, event_id = null, title = "" }) {

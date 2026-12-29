@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -199,6 +200,18 @@ def test_retries_and_duplicates(kit: Kit) -> None:  # noqa: F811
     assert ben.post(f"/posts/{a['id']}/comments", c, 201, **key)["id"] == x["id"]
     assert ben.post(f"/posts/{a['id']}/comments", c, 409)["code"] == "duplicate"
     assert ben.get(f"/posts/{a['id']}")["comments"] == 1
+
+
+def test_the_same_request_at_the_same_moment(kit: Kit) -> None:  # noqa: F811
+    """A double click must not end in "community unavailable" for the slower request."""
+    ana = kit.person("Ana")
+    for n in range(5):
+        body = {"type": "discussion", "title": "Once", "body": f"Sent four times at once, {n}."}
+        with ThreadPoolExecutor(4) as pool:
+            sent = [pool.submit(ana.post, "/posts", body, 201, **{"Idempotency-Key": f"same-{n}"})
+                    for _ in range(4)]  # fmt: skip
+        assert len({x.result()["id"] for x in sent}) == 1
+        assert ana.ids().count(sent[0].result()["id"]) == 1
 
 
 def test_audience(kit: Kit) -> None:  # noqa: F811
