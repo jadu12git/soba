@@ -8,6 +8,7 @@
 //   Soba's checks   rule-based process checks and observations, each with its evidence
 
 import { askButton } from "../coach/ask.js";
+import { shareButton } from "../community/share.js";
 import { LEARN, cap, cmpValue, esc, firstTradeSteps, fmtDuration, fmtMoney, fmtPractice, fmtR, fmtSignedMoney, fmtSim, outcomeHtml, renderMarkdown, statusHtml } from "./model.js";
 import { renderReviewForm } from "./review-form.js";
 import { mountHistoryChart } from "./history-chart.js";
@@ -65,7 +66,7 @@ export function renderTradeDetail(el, ctx) {
         <span class="jr-pill sim">Simulated</span>
         ${e.account?.archived_period ? '<span class="jr-pill">Earlier practice period</span>' : ""}
         <span class="grow" style="flex:1"></span>
-        ${askButton("trade", e.id)}${askButton("journal", e.id)}<button type="button" class="jr-ibtn revs">History of edits</button>
+        ${askButton("trade", e.id)}${askButton("journal", e.id)}${shareButton("lessonlearned", e.id)}<button type="button" class="jr-ibtn revs">History of edits</button>
       </div>
       ${steps}
       <div class="jr-ws-cols">

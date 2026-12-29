@@ -99,6 +99,8 @@ export function addCoach(opts) {
       return opts.openSymbol(symbol, tf);
     }
     leave();
+    if (kind === "post") return opts.community()?.openWorkspace("post", id);
+    if (kind === "draft") return opts.community()?.openDraft(id);
     if (kind === "trade") return opts.journal.openWorkspace("trade", id);
     if (kind === "day") return opts.journal.openWorkspace("daily", id);
     if (kind === "strategy") return opts.journal.openWorkspace("playbook", id);
@@ -184,6 +186,7 @@ export function addCoach(opts) {
     if (typeof t === "number" && TF_SECONDS[now.tf]) items.push(["Ask AI about the chart up to this candle", () => askChart({ to: (t + TF_SECONDS[now.tf]) * 1000 }, "What did the chart show up to this moment?")]);
     if (sel) items.push(["Ask AI about the selected drawing", () => askDrawing(sel.id)]);
     items.push(["Add this chart to my question", () => { openChat(); ctx.attachChart(); }]);
+    items.push(["Share this chart with the community", () => opts.community()?.share("chart")]);
     menu = document.createElement("div");
     menu.className = "co-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Chart");
     for (const [text, fn] of items) {

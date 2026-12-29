@@ -6,6 +6,7 @@
 // Reports. One filter bar applies to every section. Every number comes from /v1/analytics (the
 // server's single calculation layer, shared with reports); this file only lays it out.
 
+import { shareButton } from "../community/share.js";
 import {
   PRESETS, SECTIONS, CARDS, esc, fmtMoney, fmtR, fmtPct, fmtDuration, fmtPractice, fmtSim,
   signedHtml, changeText, valueText, toQuery, activeTradeFilters, scopeText, visibleCards,
@@ -54,7 +55,7 @@ export function createAnalyticsWorkspace(ctx) {
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-label", "Performance analytics");
   root.innerHTML = `
-    <div class="jr-ws-top"><h1>Performance analytics</h1><span class="jr-pill sim">Simulated practice</span>
+    <div class="jr-ws-top"><h1>Performance analytics</h1><span class="jr-pill sim">Simulated practice</span>${shareButton("performance")}
       <label class="jr-small jr-muted">Accounts <select class="scope" aria-label="Which account history">
         <option value="current">This practice period</option><option value="all">All periods of this account</option><option value="everything">All practice accounts</option><optgroup class="chs" label="Challenges" hidden></optgroup><optgroup class="cps" label="Competitions" hidden></optgroup></select></label>
       <span class="grow"></span>

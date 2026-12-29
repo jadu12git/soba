@@ -20,7 +20,7 @@ const REF = /\[\[([a-z]+):([^\][]+)\]\]/g;
 export const REF_KIND = {
   trade: "Trade", lesson: "Lesson", chart: "Chart", account: "Account", performance: "Performance",
   day: "Practice day", session: "Session", strategy: "Strategy", challenge: "Challenge", attempt: "Challenge attempt",
-  competition: "Competition", result: "Competition result", plan: "Plan",
+  post: "Community post", competition: "Competition", result: "Competition result", plan: "Plan",
 };
 
 /** A button that opens a record SOBA itself looked up. */
@@ -180,7 +180,7 @@ export function notesMismatch(card, page) {
 // ------------------------------------------------------------------------------------- texts
 export const CARD_TITLE = {
   trade_review: "Trade review", chart_notes: "Notes for your chart", plan: "Improvement plan", memory: "Something to remember",
-  strategy: "Strategy draft", exercise: "Practice question",
+  strategy: "Strategy draft", community: "Draft for the community", exercise: "Practice question",
 };
 export const CARD_STATUS = { open: "Waiting for you", accepted: "Accepted", dismissed: "Dismissed", answered: "Answered", info: "" };
 export const PLAN_STATE = { too_early: ["◔", "Too early to say"], running: ["◑", "In progress"], reached: ["✓", "Target reached"], missed: ["○", "Target not reached yet"] };
