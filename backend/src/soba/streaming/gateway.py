@@ -23,6 +23,8 @@ from starlette.websockets import WebSocketState
 from soba.broker.auth import Identity
 from soba.broker.errors import BrokerError
 from soba.broker.service import AccountEvent, AccountSnapshot, Broker, account_topic
+from soba.community.service import EVERYBODY, Community, CommunityUpdate, watch_topic
+from soba.community.service import user_topic as community_user_topic
 from soba.competitions.service import (
     Competitions,
     CompetitionUpdate,
@@ -47,6 +49,7 @@ from soba.streaming.protocol import (
     Ping,
     SubscribeAccount,
     SubscribeCandles,
+    SubscribeCommunity,
     SubscribeCompetitions,
     SubscribeOrderFlow,
     SubscribeQuotes,
@@ -96,11 +99,14 @@ class StreamConnection:
         broker: Broker | None = None,
         identity: Identity | None = None,
         competitions: Competitions | None = None,
+        community: Community | None = None,
     ) -> None:
         self.ws = ws
         self.broker = broker
         self.identity = identity
         self.competitions = competitions
+        self.community = community
+        self.checks: set[asyncio.Task[None]] = set()  # community access checks in worker threads
         self.registry = registry
         self.hub = hub
         self.settings = settings
@@ -123,6 +129,8 @@ class StreamConnection:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
+            for task in self.checks:
+                task.cancel()
             self._unsubscribe_all()
             if self.ws.application_state == WebSocketState.CONNECTED:
                 with contextlib.suppress(Exception):
@@ -162,6 +170,7 @@ class StreamConnection:
         | SubscribeAccount
         | SubscribeWatch
         | SubscribeCompetitions
+        | SubscribeCommunity
         | Unsubscribe
         | Ping,
     ) -> None:
@@ -180,6 +189,8 @@ class StreamConnection:
             self._subscribe_watch(msg)
         elif isinstance(msg, SubscribeCompetitions):
             self._subscribe_competitions(msg)
+        elif isinstance(msg, SubscribeCommunity):
+            self._subscribe_community(msg)
         else:
             self._subscribe(msg)
 
@@ -324,6 +335,68 @@ class StreamConnection:
             }
         )
 
+    def _subscribe_community(self, msg: SubscribeCommunity) -> None:
+        """Community: your own messages at once, the watched post or group after a check.
+
+        The check reads the community database in a worker thread, so a slow or broken community
+        can't hold up the prices on this connection. When somebody's rights change, the server
+        ends the watch by itself and the page has to ask again.
+        """
+        if msg.id in self.subs:
+            self._error(msg.id, "duplicate_id", "subscription id already in use")
+            return
+        if len(self.subs) >= self.settings.max_subscriptions:
+            self._error(msg.id, "too_many_subscriptions", "subscription limit reached")
+            return
+        svc = self.community
+        if svc is None or self.identity is None:
+            self._error(msg.id, "unavailable", "the community is not available right now")
+            return
+        user = self.identity.user_for(msg.token)
+        if user is None:
+            self._error(msg.id, "unauthorized", "invalid token")
+            return
+        mailbox = Mailbox(self.wake.set, self.settings.max_pending_finals)
+        topics: tuple[Topic, ...] = (community_user_topic(user), EVERYBODY)
+        for t in topics:
+            self.hub.subscribe(t, mailbox)
+        sub = _Subscription(
+            msg.id, "", topics[0], mailbox, PriceFormat(Decimal("1"), 1, 0), topics=topics
+        )
+        self.subs[msg.id] = sub
+        self._send_control({"type": "subscribed", "id": msg.id, "simulated": True})
+        if msg.watch is not None:
+            task = asyncio.create_task(self._watch_community(svc, sub, user, msg.watch))
+            self.checks.add(task)
+            task.add_done_callback(self.checks.discard)
+
+    async def _watch_community(
+        self, svc: Community, sub: _Subscription, user: str, ref: str
+    ) -> None:
+        for _ in range(5):
+            epoch = svc.epoch
+            try:
+                allowed = await asyncio.to_thread(svc.watchable, user, ref)
+            except Exception:
+                allowed = False
+            if self.subs.get(sub.id) is not sub:
+                return
+            if not allowed:
+                self._error(sub.id, "not_found", "nothing to watch there")
+                return
+            if epoch == svc.epoch:  # nobody lost access while we were looking
+                topic = watch_topic(ref)
+                sub.topics = (*sub.topics, topic)
+                self.hub.subscribe(topic, sub.mailbox)
+                self._send_control({"type": "watching", "id": sub.id, "watch": ref})
+                return
+
+    def _end_watch(self, sub: _Subscription) -> None:
+        for t in sub.topics:
+            if isinstance(t, tuple) and t[:2] == ("community", "watch"):
+                self.hub.unsubscribe(t, sub.mailbox)
+                sub.topics = tuple(x for x in sub.topics if x != t)
+
     def _subscribe(self, msg: SubscribeCandles | SubscribeQuotes | SubscribeOrderFlow) -> None:
         if msg.id in self.subs:
             self._error(msg.id, "duplicate_id", "subscription id already in use")
@@ -455,9 +528,16 @@ class StreamConnection:
                         sub.seq += 1
                         await send(_dumps(self._format_watch(sub, items)))
                     continue
+                ended = False
                 for item in sub.mailbox.drain():
                     if self.subs.get(sub.id) is not sub:
                         break
+                    if isinstance(item, CommunityUpdate):
+                        if item.data["type"] == "access":
+                            self._end_watch(sub)
+                            ended = True
+                        elif ended and item.data["type"] in ("post", "group"):
+                            continue
                     payload = self._format(sub, item)
                     if payload is None:
                         continue
@@ -521,6 +601,8 @@ class StreamConnection:
             return {"type": "account_event", "id": sub.id, "seq": sub.seq + 1, "event": item.event}
         if isinstance(item, AccountSnapshot):
             return {"type": "account", "id": sub.id, "seq": sub.seq + 1, **item.data}
+        if isinstance(item, CommunityUpdate):
+            return {"type": "community", "id": sub.id, "seq": sub.seq + 1, "event": item.data}
         if isinstance(item, CompetitionUpdate):
             return {
                 "type": "competition",

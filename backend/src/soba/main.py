@@ -26,6 +26,7 @@ from soba.api import analytics as analytics_api
 from soba.api import broker as broker_api
 from soba.api import challenges as challenges_api
 from soba.api import coach as coach_api
+from soba.api import community as community_api
 from soba.api import competitions as competitions_api
 from soba.api import journal as journal_api
 from soba.api import markets, problems
@@ -38,6 +39,7 @@ from soba.challenges.repo import AttemptRow
 from soba.challenges.service import Challenges
 from soba.coach.provider import Provider
 from soba.coach.service import Coach
+from soba.community.service import Community
 from soba.competitions.service import Competitions
 from soba.config import Settings
 from soba.journal.service import Journal
@@ -167,6 +169,17 @@ def create_app(
         broker, registry, journal, analytics, academy, challenges, competitions, settings.coach,
         wall, coach_provider, frozenset(settings.admin_users),
     )  # fmt: skip
+    # The community has its own database. If that can't be opened, everything else still starts.
+    community: Community | None = None
+    try:
+        community = Community(
+            settings.community_db, broker, registry, journal, analytics, academy, challenges,
+            competitions, hub,
+            frozenset(settings.admin_users) | frozenset(settings.community_moderators), wall,
+            settings.community_rate_factor,
+        )  # fmt: skip
+    except Exception:
+        log.exception("the community is off: its database could not be opened")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -176,7 +189,14 @@ def create_app(
         runner = asyncio.create_task(challenges.run_forever(), name="challenges")
         contests = asyncio.create_task(competitions.run_forever(), name="competitions")
         cleaner = asyncio.create_task(coach.run_forever(), name="coach")
+        social = None
+        if community is not None:
+            community.loop = asyncio.get_running_loop()
+            social = asyncio.create_task(community.run_forever(), name="community")
         yield
+        if social is not None:
+            social.cancel()
+            await asyncio.gather(social, return_exceptions=True)
         runner.cancel()
         contests.cancel()
         cleaner.cancel()
@@ -206,6 +226,7 @@ def create_app(
     app.state.challenge_locks = {}
     app.state.competitions = competitions
     app.state.coach = coach
+    app.state.community = community
     app.state.challenge_builds = asyncio.Semaphore(2)  # markets built at once; the rest wait
     app.state.identity = Identity(store, wall)
     app.state.rate_limiter = RateLimiter(wall=wall)
@@ -226,11 +247,19 @@ def create_app(
     app.include_router(challenges_api.router)
     app.include_router(competitions_api.router)
     app.include_router(coach_api.router)
+    app.include_router(community_api.router)
 
     @app.websocket("/v1/stream")
     async def stream(ws: WebSocket) -> None:
         await StreamConnection(
-            ws, registry, hub, settings, broker, app.state.identity, competitions
+            ws,
+            registry,
+            hub,
+            settings,
+            broker,
+            app.state.identity,
+            competitions,
+            app.state.community,
         ).serve()
 
     # Serve files in soba/static/ (like chart-view-controls.js) at /static/<name>.

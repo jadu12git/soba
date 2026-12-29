@@ -101,6 +101,17 @@ class SubscribeCompetitions(_Msg):
     competition: Annotated[str, Field(max_length=64)] | None = None
 
 
+class SubscribeCommunity(_Msg):
+    """Your community notifications and messages and, when ``watch`` is given, changes of the one
+    post, room or group you have open (``post:<id>`` or ``group:<id>``). Only ids are sent."""
+
+    op: Literal["subscribe"]
+    channel: Literal["community"]
+    id: Annotated[str, Field(pattern=ID_PATTERN)]
+    token: Annotated[str, Field(max_length=100)]
+    watch: Annotated[str, Field(max_length=70, pattern=r"^(post|group):[a-z0-9_]+$")] | None = None
+
+
 class Unsubscribe(_Msg):
     op: Literal["unsubscribe"]
     id: Annotated[str, Field(pattern=ID_PATTERN)]
@@ -117,6 +128,7 @@ ClientMessage = (
     | SubscribeAccount
     | SubscribeWatch
     | SubscribeCompetitions
+    | SubscribeCommunity
     | Unsubscribe
     | Ping
 )
@@ -142,10 +154,12 @@ def parse_client_message(data: object) -> ClientMessage:
             model = SubscribeWatch
         elif channel == "competitions":
             model = SubscribeCompetitions
+        elif channel == "community":
+            model = SubscribeCommunity
         else:
             raise ValueError(
-                "channel must be 'candles', 'quotes', 'orderflow', 'account', 'watch' or "
-                "'competitions'"
+                "channel must be 'candles', 'quotes', 'orderflow', 'account', 'watch', "
+                "'competitions' or 'community'"
             )
     elif op == "unsubscribe":
         model = Unsubscribe

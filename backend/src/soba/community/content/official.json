@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "grp_official_start",
+      "name": "SOBA First Steps",
+      "description": "An official place for people who are new to trading. Ask anything about candles, orders and risk. No question is too simple, and nobody needs to show results here.",
+      "rules": "Be patient. Explain words the first time you use them. No signals and no offers.",
+      "objective": "Understand what a candle, a spread and a stop loss are, and why position size matters more than being right.",
+      "topics": ["beginner", "academy", "risk-management"],
+      "lessons": ["what-is-a-market", "bid-ask-long-short", "candlestick-anatomy", "market-and-limit-orders"]
+    },
+    {
+      "id": "grp_official_risk",
+      "name": "SOBA Risk Workshop",
+      "description": "An official place to talk about position size, stops, drawdown and expectancy. Losing trades with a clear lesson are very welcome.",
+      "rules": "Talk about decisions and process, not about how much somebody made.",
+      "objective": "Write a personal risk rule, use it for ten simulated trades and discuss what was hard about it.",
+      "topics": ["risk-management", "psychology", "journaling"],
+      "lessons": ["planned-risk", "position-sizing", "drawdown", "expectancy", "account-risk-limits"]
+    }
+  ],
+  "posts": [
+    {
+      "id": "post_official_welcome",
+      "type": "education",
+      "title": "Welcome: how this community works",
+      "body": "This is a place to learn trading together. Everything on SOBA is simulated, so nobody can win or lose real money here.\n\n**What helps others**\n\n- Say what you see on a chart and why you read it that way.\n- Say what would prove you wrong.\n- Share the trades that went badly too. They often teach the most.\n\n**What is not allowed**\n\n- Signals, paid offers, promises of profit, or asking anybody for passwords or money.\n- Help with competitions or assessments that are still running.\n\nThe community is new. If a page is still empty, that is the honest state of it: we never invent people, posts or results. Your question may be the first one.",
+      "tags": ["beginner"],
+      "beginner": true
+    },
+    {
+      "id": "post_official_idea",
+      "type": "education",
+      "title": "How to write a chart idea others can learn from",
+      "body": "A useful chart idea is an explanation, not an instruction to buy or sell. Six short parts are enough, and you can leave some out:\n\n1. **Market structure.** Are the swings rising, falling or going sideways?\n2. **What you see.** Two or three facts from the chart.\n3. **Your interpretation.** What could this mean?\n4. **Another way to read it.** What would somebody say who disagrees?\n5. **What would prove you wrong.** A price or an event that ends the idea.\n6. **What others can learn.** The concept behind it.\n\nThe chart is frozen when you publish. Later you can add updates below it, for example when the idea turned out to be wrong. That is not embarrassing. It is the most useful part.",
+      "tags": ["technical-analysis", "market-structure"],
+      "beginner": true
+    },
+    {
+      "id": "post_official_question",
+      "type": "education",
+      "title": "How to ask a question that gets a good answer",
+      "body": "Good questions are small. Try this:\n\n- **Say what you already understand.** Then people know where to start.\n- **Ask one thing.** Two questions are two posts.\n- **Add a chart** if it is about something you saw.\n\nFor example: *I understand that a stop loss closes my trade at a price I choose. Why did mine close slightly below that price?*\n\nWhen an answer helped you, mark it as accepted. That shows others what worked for you. It doesn't mean that the answer is always right.",
+      "tags": ["beginner", "academy"],
+      "beginner": true
+    }
+  ],
+  "prompts": [
+    {"type": "question", "title": "Ask your first question", "text": "Which word or idea about trading is still unclear to you?", "tags": ["beginner"]},
+    {"type": "idea", "title": "Share your first chart idea", "text": "Open a chart, mark one swing high and one swing low, and explain what they show.", "tags": ["market-structure"]},
+    {"type": "lesson", "title": "Share a lesson from a trade", "text": "Which trade taught you something, and what will you do differently?", "tags": ["journaling"]},
+    {"type": "discussion", "title": "Start a discussion", "text": "How do you decide how much to risk on one simulated trade?", "tags": ["risk-management"]}
+  ]
+}

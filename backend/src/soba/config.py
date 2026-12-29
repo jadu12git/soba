@@ -56,6 +56,13 @@ class Settings:
     # User ids that may review competitions (integrity queue, appeals) and see the AI coach's
     # total usage. Nobody by default.
     admin_users: tuple[str, ...] = ()
+    # Social & Community (SQLite file), apart from the broker database so that neither can hold up
+    # the other. ":memory:" for tests.
+    community_db: str = ":memory:"
+    # User ids that may moderate the community. ``admin_users`` may do it too.
+    community_moderators: tuple[str, ...] = ()
+    # Multiplies the community's speed limits. Only for tests and local demos.
+    community_rate_factor: int = 1
     # The AI coach (``SOBA_AI_*``, see soba/coach/settings.py). Off by default.
     coach: CoachSettings = field(default_factory=CoachSettings)
 
@@ -89,6 +96,13 @@ class Settings:
             admin_users=tuple(
                 s.strip() for s in os.environ.get("SOBA_ADMIN_USERS", "").split(",") if s.strip()
             ),
+            community_db=os.environ.get("SOBA_COMMUNITY_DB", "data/soba-community.db"),
+            community_moderators=tuple(
+                s.strip()
+                for s in os.environ.get("SOBA_COMMUNITY_MODERATORS", "").split(",")
+                if s.strip()
+            ),
+            community_rate_factor=_int("SOBA_COMMUNITY_RATE_FACTOR", 1),
             instruments=tuple(
                 s.strip().upper()
                 for s in os.environ.get("SOBA_INSTRUMENTS", "").split(",")
