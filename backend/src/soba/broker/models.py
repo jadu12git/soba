@@ -126,6 +126,7 @@ class AccountStatus(StrEnum):
     MARGIN_CALL = "margin_call"  # equity below used margin: no new risk
     RESTRICTED = "restricted"  # e.g. a cooldown after a loss limit
     CLOSED = "closed"
+    ARCHIVED = "archived"  # put away by its owner; can be restored
 
 
 class LedgerType(StrEnum):
@@ -330,7 +331,8 @@ class LedgerEntry:
 
 @dataclass(slots=True)
 class RiskSettings:
-    """Optional practice limits. ``enforce`` False = warn only (practice accounts)."""
+    """Optional practice limits. ``modes`` holds off/warn/enforce per rule (see broker/risk.py);
+    a rule without one follows ``enforce``, the single switch of earlier versions."""
 
     max_risk_pct: Decimal | None = None
     max_daily_loss: Decimal | None = None
@@ -340,6 +342,15 @@ class RiskSettings:
     cooldown_minutes: int | None = None
     require_stop_loss: bool = False
     enforce: bool = False
+    max_open_risk_pct: Decimal | None = None
+    daily_loss_basis: str = "realized"  # realized | equity
+    max_drawdown: Decimal | None = None
+    drawdown_type: str = "static"  # static | trailing
+    max_trades_per_day: int | None = None
+    cooldown_loss: Decimal | None = None
+    require_plan: bool = False
+    require_review: bool = False
+    modes: dict[str, str] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
         def s(v: Decimal | None) -> str | None:
@@ -354,6 +365,15 @@ class RiskSettings:
             "cooldown_minutes": self.cooldown_minutes,
             "require_stop_loss": self.require_stop_loss,
             "enforce": self.enforce,
+            "max_open_risk_pct": s(self.max_open_risk_pct),
+            "daily_loss_basis": self.daily_loss_basis,
+            "max_drawdown": s(self.max_drawdown),
+            "drawdown_type": self.drawdown_type,
+            "max_trades_per_day": self.max_trades_per_day,
+            "cooldown_loss": s(self.cooldown_loss),
+            "require_plan": self.require_plan,
+            "require_review": self.require_review,
+            "modes": dict(self.modes),
         }
 
     @classmethod
@@ -370,6 +390,15 @@ class RiskSettings:
             cooldown_minutes=d.get("cooldown_minutes"),
             require_stop_loss=bool(d.get("require_stop_loss", False)),
             enforce=bool(d.get("enforce", False)),
+            max_open_risk_pct=dd(d.get("max_open_risk_pct")),
+            daily_loss_basis=str(d.get("daily_loss_basis", "realized")),
+            max_drawdown=dd(d.get("max_drawdown")),
+            drawdown_type=str(d.get("drawdown_type", "static")),
+            max_trades_per_day=d.get("max_trades_per_day"),
+            cooldown_loss=dd(d.get("cooldown_loss")),
+            require_plan=bool(d.get("require_plan", False)),
+            require_review=bool(d.get("require_review", False)),
+            modes=dict(d.get("modes") or {}),
         )
 
 
@@ -389,3 +418,8 @@ class Account:
     created_at: int
     risk: RiskSettings = field(default_factory=RiskSettings)
     cooldown_until_sim: int | None = None
+
+    @property
+    def retired(self) -> bool:
+        """Closed for good or archived: no orders, not counted as in use."""
+        return self.status in (AccountStatus.CLOSED, AccountStatus.ARCHIVED)
