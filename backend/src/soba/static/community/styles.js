@@ -10,7 +10,7 @@ const CSS = `
 .cm-ws { z-index:62; }
 .cm-ws h1 svg { stroke:#ff7a1a; }
 .cm-ws .jr-ws-nav { width:176px; } .cm-ws .jr-ws-nav hr { width:100%; border:0; border-top:1px solid #222733; margin:6px 0; }
-.cm-ws main:focus { outline:none; } .cm-ws [hidden], .cm [hidden] { display:none !important; } .cm-page { display:contents; } .cm .cm-main { gap:0; } .cm-preview .cm-acts, .cm-preview .cm-why, .cm-preview [data-cm="detach"] { display:none; }
+.cm-ws.ch-ws main:focus, .cm-ws.ch-ws main:focus-visible { outline:none; } .cm-ws.ch-ws main:focus-visible { box-shadow:inset 0 0 0 1px #3a4150; } .cm-ws [hidden], .cm [hidden] { display:none !important; } .cm-page { display:contents; } .cm .cm-main { gap:0; } .cm-preview .cm-acts, .cm-preview .cm-why, .cm-preview [data-cm="detach"] { display:none; }
 .cm-ws :is(textarea, input, select) { background:#12151b; color:#e6e8eb; border:1px solid #2e3442; border-radius:7px; padding:7px 9px; font:inherit; width:100%; box-sizing:border-box; } .cm-ws :is(input[type=checkbox], input[type=radio]), .cm input[type=checkbox], .cm input[type=radio] { width:auto; accent-color:#ff7a1a; }
 .cm :is(textarea, input:not([type=checkbox], [type=radio]), select) { background:#12151b; color:#e6e8eb; border:1px solid #2e3442; border-radius:7px; padding:6px 8px; font:inherit; width:100%; box-sizing:border-box; }
 .cm-ws :is(textarea, input, select):focus-visible, .cm :is(textarea, input, select):focus-visible { outline:2px solid #ff7a1a; outline-offset:-1px; }
